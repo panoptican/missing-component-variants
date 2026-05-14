@@ -33,3 +33,26 @@ Ask Jason for a Figma file containing the fixtures listed in `specs/probe-plan.m
 - Whether sibling variants are discoverable for the missing-variant case.
 - Whether `swapComponent()` clears Figma's missing-variant state and preserves useful overrides.
 - Whether Cmd+Z reverses the swap cleanly.
+
+## 2026-05-14 real-file detection probe
+
+Tested against Jason's Figma file `Test` (`[private file key removed]`) through Figma Console MCP and the live Plugin API.
+
+Observed fixtures:
+
+- `Button`: component set with 63 child components. Variant properties are exposed through `componentPropertyDefinitions` and `variantGroupProperties`.
+- `healthy-variant`: ordinary instance. `getMainComponentAsync()` returns a component whose parent is the `Button` component set. `componentProperties` includes `VARIANT` entries, and `variantProperties` contains `{ type, size, state }`.
+- `missing-variant`: instance whose selected variant was deleted. `getMainComponentAsync()` still returns a `COMPONENT`, but that component is orphaned with `parent: null`. The instance no longer exposes variant values through `componentProperties` or `variantProperties`. The returned main component name is `Button/.btn-primary/.btn-extra-large/.btn :enabled`, which encodes the deleted component set name and variant values.
+- `missing-component`: instance whose main component is missing. Property reads throw `Component set for node has existing errors`. `getMainComponentAsync()` returns/encounters an errored component-set state rather than the clean orphan-component shape seen for missing variants.
+- `healthy-variant-with-nested-missing-variant`: top-level instance is healthy. Its nested broken instances expose the same orphan-component shape as `missing-variant`, which confirms the scanner should skip nested contents of ordinary instances and only surface those children when scanning the main component source.
+
+Detection viability:
+
+1. Missing main components can be excluded by treating property/getMain errors containing component-set errors as not repairable missing-main cases.
+2. Missing variants can be included when `getMainComponentAsync()` returns a `COMPONENT` with `parent: null` and an orphan variant-style name that can be mapped back to an existing component set.
+3. Valid sibling variants can be listed from the matching component set.
+
+Repair viability remains unproven. A safe clone-based swap test failed because Figma could not load `SF Pro Text Medium` while cloning the fixture. The next repair test should either:
+
+- Run a live swap on `missing-variant`, then immediately swap it back to the orphan component in a `finally` block, with manual Cmd+Z as fallback.
+- Use a fixture that only uses fonts the plugin runtime can load, so a clone/swap/remove test can run without touching the original fixture.
