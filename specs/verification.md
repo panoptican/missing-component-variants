@@ -52,7 +52,32 @@ Detection viability:
 2. Missing variants can be included when `getMainComponentAsync()` returns a `COMPONENT` with `parent: null` and an orphan variant-style name that can be mapped back to an existing component set.
 3. Valid sibling variants can be listed from the matching component set.
 
-Repair viability remains unproven. A safe clone-based swap test failed because Figma could not load `SF Pro Text Medium` while cloning the fixture. The next repair test should either:
+## 2026-05-14 real-file repair probe
+
+After Jason fixed the missing font, reran the safe clone-based repair test against `missing-variant`.
+
+Test method:
+
+1. Removed any stale temporary node named `probe-temp-swap-test`.
+2. Loaded fonts used by `missing-variant`.
+3. Cloned `missing-variant`.
+4. Swapped the clone to valid sibling variant `type=.btn-primary, size=.btn-extra-large, state=.btn :hover`.
+5. Captured before/after API state.
+6. Removed the clone.
+
+Result:
+
+- `swapComponent()` succeeded with no error.
+- Before swap, the clone had the missing-variant orphan component shape: main component `Button/.btn-primary/.btn-extra-large/.btn :enabled`, `parent: null`, and no `variantProperties`.
+- After swap, the clone became a healthy `Button` instance: main component `1:159`, parent component set `Button`, and `variantProperties` `{ type: ".btn-primary", size: ".btn-extra-large", state: ".btn :hover" }`.
+- Text content override `Label` remained present after swap.
+- Boolean and instance-swap component properties were present after swap, though their internal property ids changed to the replacement component's property ids.
+
+Repair viability is good enough for a one-at-a-time experimental repair action. The plugin should still avoid bulk repair until more fixture variations prove override preservation across text overrides, nested swaps, visibility booleans, and more complex component properties.
+
+Previous blocked repair note: the first safe clone-based swap test failed because Figma could not load `SF Pro Text Medium` while cloning the fixture. That was resolved by replacing/fixing the font; the successful rerun loaded `Inter Medium`.
+
+If further proof is needed, the next repair test should either:
 
 - Run a live swap on `missing-variant`, then immediately swap it back to the orphan component in a `finally` block, with manual Cmd+Z as fallback.
 - Use a fixture that only uses fonts the plugin runtime can load, so a clone/swap/remove test can run without touching the original fixture.
