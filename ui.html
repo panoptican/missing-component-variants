@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: Inter, Helvetica, Arial, sans-serif;
+      font-size: 12px;
+    }
+
+    body {
+      margin: 0;
+      background: var(--figma-color-bg);
+      color: var(--figma-color-text);
+    }
+
+    button,
+    select {
+      font: inherit;
+    }
+
+    .app {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px;
+      border-bottom: 1px solid var(--figma-color-border);
+      background: var(--figma-color-bg-secondary);
+    }
+
+    .toolbar button {
+      border: 1px solid var(--figma-color-border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      background: var(--figma-color-bg);
+      color: var(--figma-color-text);
+      cursor: pointer;
+    }
+
+    .toolbar button.primary {
+      border-color: var(--figma-color-bg-brand);
+      background: var(--figma-color-bg-brand);
+      color: var(--figma-color-text-onbrand);
+    }
+
+    .status {
+      margin-left: auto;
+      color: var(--figma-color-text-secondary);
+    }
+
+    .content {
+      display: grid;
+      grid-template-columns: minmax(360px, 1.1fr) minmax(320px, 0.9fr);
+      min-height: 0;
+    }
+
+    .panel {
+      min-height: 0;
+      overflow: auto;
+      border-right: 1px solid var(--figma-color-border);
+    }
+
+    .panel:last-child {
+      border-right: 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th,
+    td {
+      padding: 8px;
+      border-bottom: 1px solid var(--figma-color-border);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--figma-color-bg-secondary);
+      z-index: 1;
+    }
+
+    tr {
+      cursor: pointer;
+    }
+
+    tr.selected {
+      background: var(--figma-color-bg-selected);
+    }
+
+    .classification {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 7px;
+      background: var(--figma-color-bg-tertiary);
+      white-space: nowrap;
+    }
+
+    .classification.possible-missing-variant {
+      background: var(--figma-color-bg-warning);
+      color: var(--figma-color-text-warning);
+    }
+
+    .classification.healthy-instance {
+      background: var(--figma-color-bg-success);
+      color: var(--figma-color-text-success);
+    }
+
+    .classification.missing-main-component-or-inaccessible {
+      background: var(--figma-color-bg-danger);
+      color: var(--figma-color-text-danger);
+    }
+
+    .detail {
+      padding: 12px;
+    }
+
+    .detail h2 {
+      margin: 0 0 8px;
+      font-size: 14px;
+    }
+
+    .detail-section {
+      margin-top: 14px;
+    }
+
+    .detail-section h3 {
+      margin: 0 0 6px;
+      font-size: 12px;
+      color: var(--figma-color-text-secondary);
+      text-transform: uppercase;
+    }
+
+    pre {
+      overflow: auto;
+      max-height: 360px;
+      padding: 10px;
+      border: 1px solid var(--figma-color-border);
+      border-radius: 6px;
+      background: var(--figma-color-bg-secondary);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .variant-list {
+      display: grid;
+      gap: 6px;
+    }
+
+    .variant-option {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: center;
+      padding: 8px;
+      border: 1px solid var(--figma-color-border);
+      border-radius: 6px;
+    }
+
+    .variant-option button {
+      border: 1px solid var(--figma-color-border);
+      border-radius: 5px;
+      padding: 5px 8px;
+      background: var(--figma-color-bg);
+      color: var(--figma-color-text);
+      cursor: pointer;
+    }
+
+    .muted {
+      color: var(--figma-color-text-secondary);
+    }
+
+    @media (max-width: 760px) {
+      .content {
+        grid-template-columns: 1fr;
+      }
+
+      .panel {
+        border-right: 0;
+        border-bottom: 1px solid var(--figma-color-border);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="toolbar">
+      <button class="primary" id="inspect">Inspect selection</button>
+      <span class="muted">Probe only. Select instances, frames, components, or component sets.</span>
+      <span class="status" id="status">Idle</span>
+    </div>
+    <div class="content">
+      <section class="panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Node</th>
+              <th>Type</th>
+              <th>Main component</th>
+              <th>Classification</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </section>
+      <section class="panel detail" id="detail">
+        <h2>No node selected</h2>
+        <p class="muted">Run the probe and select a row to inspect raw API output.</p>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const inspectButton = document.getElementById("inspect");
+    const rows = document.getElementById("rows");
+    const detail = document.getElementById("detail");
+    const status = document.getElementById("status");
+
+    let diagnostics = [];
+    let selectedId = null;
+
+    inspectButton.addEventListener("click", () => {
+      status.textContent = "Inspecting selection...";
+      parent.postMessage({ pluginMessage: { type: "inspect-selection" } }, "*");
+    });
+
+    window.onmessage = (event) => {
+      const message = event.data.pluginMessage;
+
+      if (!message) {
+        return;
+      }
+
+      if (message.type === "inspection-result") {
+        diagnostics = message.payload.diagnostics;
+        selectedId = diagnostics[0] ? diagnostics[0].id : null;
+        renderRows();
+        renderDetail();
+
+        if (message.payload.error) {
+          status.textContent = message.payload.error;
+        } else {
+          status.textContent = `${diagnostics.length} instance(s), ${message.payload.skippedInstanceChildren} skipped nested node(s)`;
+        }
+      }
+
+      if (message.type === "swap-result") {
+        if (message.payload.ok) {
+          status.textContent = "Swap applied. Use Cmd+Z to undo.";
+          diagnostics = diagnostics.map((item) => {
+            return item.id === message.payload.after.id ? message.payload.after : item;
+          });
+          renderRows();
+          renderDetail();
+        } else {
+          status.textContent = `Swap failed: ${message.payload.error}`;
+        }
+      }
+    };
+
+    function renderRows() {
+      rows.innerHTML = "";
+
+      for (const item of diagnostics) {
+        const row = document.createElement("tr");
+        row.className = item.id === selectedId ? "selected" : "";
+        row.addEventListener("click", () => {
+          selectedId = item.id;
+          renderRows();
+          renderDetail();
+        });
+
+        row.innerHTML = `
+          <td><strong>${escapeHtml(item.name)}</strong><br><span class="muted">${escapeHtml(item.id)}</span></td>
+          <td>${escapeHtml(item.type)}</td>
+          <td>${escapeHtml(item.mainComponent && item.mainComponent.summary ? item.mainComponent.summary.name : "None")}</td>
+          <td><span class="classification ${escapeHtml(item.classification)}">${escapeHtml(item.classification)}</span></td>
+        `;
+        rows.appendChild(row);
+      }
+    }
+
+    function renderDetail() {
+      const item = diagnostics.find((diagnostic) => diagnostic.id === selectedId);
+
+      if (!item) {
+        detail.innerHTML = `
+          <h2>No node selected</h2>
+          <p class="muted">Run the probe and select a row to inspect raw API output.</p>
+        `;
+        return;
+      }
+
+      detail.innerHTML = `
+        <h2>${escapeHtml(item.name)}</h2>
+        <p><span class="classification ${escapeHtml(item.classification)}">${escapeHtml(item.classification)}</span></p>
+        <div class="detail-section">
+          <h3>Repair candidates</h3>
+          ${renderVariantOptions(item)}
+        </div>
+        <div class="detail-section">
+          <h3>Parent chain</h3>
+          <pre>${escapeHtml(JSON.stringify(item.parentChain, null, 2))}</pre>
+        </div>
+        <div class="detail-section">
+          <h3>Raw diagnostic JSON</h3>
+          <pre>${escapeHtml(JSON.stringify(item, null, 2))}</pre>
+        </div>
+      `;
+
+      for (const button of detail.querySelectorAll("[data-component-id]")) {
+        button.addEventListener("click", () => {
+          parent.postMessage({
+            pluginMessage: {
+              type: "swap-instance",
+              instanceId: item.id,
+              componentId: button.dataset.componentId
+            }
+          }, "*");
+        });
+      }
+    }
+
+    function renderVariantOptions(item) {
+      if (!item.siblingVariants || item.siblingVariants.length === 0) {
+        return `<p class="muted">No sibling variants discovered.</p>`;
+      }
+
+      return `
+        <div class="variant-list">
+          ${item.siblingVariants.map((variant) => `
+            <div class="variant-option">
+              <div>
+                <strong>${escapeHtml(variant.name)}</strong>
+                <pre>${escapeHtml(JSON.stringify(variant.variantProperties, null, 2))}</pre>
+              </div>
+              <button data-component-id="${escapeHtml(variant.id)}">Swap</button>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+  </script>
+</body>
+</html>
