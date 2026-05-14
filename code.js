@@ -25,6 +25,7 @@ figma.ui.onmessage = async (message) => {
 };
 
 async function inspectSelection() {
+  await figma.loadAllPagesAsync();
   const selection = figma.currentPage.selection;
 
   if (selection.length === 0) {
@@ -110,6 +111,25 @@ async function inspectNode(node) {
   diagnostic.siblingVariants = getSiblingVariants(mainResult.component.parent);
   diagnostic.validVariantMatches = getValidVariantMatches(node, diagnostic.siblingVariants);
 
+  if (isOrphanVariantComponent(mainResult.component)) {
+    const parsedVariantName = parseOrphanVariantName(mainResult.component.name);
+    const componentSet = parsedVariantName ? findComponentSetByName(parsedVariantName.componentSetName) : null;
+    const parsedVariant = parsedVariantName
+      ? mapOrphanVariantParts(parsedVariantName, componentSet)
+      : null;
+
+    diagnostic.orphanVariant = parsedVariant;
+    diagnostic.componentSet = summarizeComponentSet(componentSet);
+    diagnostic.componentPropertyDefinitions = getComponentPropertyDefinitions(componentSet);
+    diagnostic.siblingVariants = getSiblingVariants(componentSet);
+    diagnostic.validVariantMatches = parsedVariant
+      ? getValidVariantMatchesFromProperties(parsedVariant.variantProperties, diagnostic.siblingVariants)
+      : [];
+    diagnostic.classification = "missing-variant";
+    diagnostic.repairPossible = diagnostic.siblingVariants.length > 0 ? "yes" : "unknown";
+    return diagnostic;
+  }
+
   if (!diagnostic.componentSet) {
     diagnostic.classification = "healthy-instance-without-component-set";
     diagnostic.repairPossible = "no";
@@ -140,14 +160,15 @@ function baseDiagnostic(node) {
     type: node.type,
     page: figma.currentPage.name,
     parentChain: getParentChain(node),
-    componentProperties: clonePlain(node.componentProperties || null),
-    variantProperties: clonePlain(node.variantProperties || null),
+    componentProperties: readPlain(() => node.componentProperties || null),
+    variantProperties: readPlain(() => node.variantProperties || null),
     mainComponent: null,
     associatedComponent: null,
     componentSet: null,
     componentPropertyDefinitions: null,
     siblingVariants: [],
     validVariantMatches: [],
+    orphanVariant: null,
     classification: "unknown",
     repairPossible: "unknown"
   };
@@ -184,7 +205,7 @@ function summarizeNode(node) {
     parentId: node.parent ? node.parent.id : null,
     parentName: node.parent ? node.parent.name : null,
     parentType: node.parent ? node.parent.type : null,
-    variantProperties: clonePlain(node.variantProperties || null)
+    variantProperties: readPlain(() => node.variantProperties || null)
   };
 }
 
@@ -199,7 +220,7 @@ function summarizeComponentSet(node) {
     type: node.type,
     defaultVariant: node.defaultVariant ? summarizeNode(node.defaultVariant) : null,
     childCount: node.children.length,
-    variantGroupProperties: clonePlain(node.variantGroupProperties || null)
+    variantGroupProperties: readPlain(() => node.variantGroupProperties || null)
   };
 }
 
@@ -208,7 +229,7 @@ function getComponentPropertyDefinitions(node) {
     return null;
   }
 
-  return clonePlain(node.componentPropertyDefinitions);
+  return readPlain(() => node.componentPropertyDefinitions);
 }
 
 function getSiblingVariants(node) {
@@ -221,12 +242,17 @@ function getSiblingVariants(node) {
     .map((component) => ({
       id: component.id,
       name: component.name,
-      variantProperties: clonePlain(component.variantProperties || null)
+      variantProperties: readPlain(() => component.variantProperties || null)
     }));
 }
 
 function getValidVariantMatches(instance, siblingVariants) {
-  const instanceProperties = instance.variantProperties || {};
+  const instanceProperties = readPlain(() => instance.variantProperties || {}) || {};
+
+  if (instanceProperties.error) {
+    return [];
+  }
+
   const propertyNames = Object.keys(instanceProperties);
 
   if (propertyNames.length === 0) {
@@ -237,6 +263,79 @@ function getValidVariantMatches(instance, siblingVariants) {
     const variantProperties = variant.variantProperties || {};
     return propertyNames.every((name) => variantProperties[name] === instanceProperties[name]);
   });
+}
+
+function getValidVariantMatchesFromProperties(properties, siblingVariants) {
+  if (!properties || properties.error) {
+    return [];
+  }
+
+  const propertyNames = Object.keys(properties || {});
+
+  if (propertyNames.length === 0) {
+    return [];
+  }
+
+  return siblingVariants.filter((variant) => {
+    const variantProperties = variant.variantProperties || {};
+    return propertyNames.every((name) => variantProperties[name] === properties[name]);
+  });
+}
+
+function isOrphanVariantComponent(component) {
+  return component && component.type === "COMPONENT" && !component.parent && component.name.includes("/");
+}
+
+function parseOrphanVariantName(name) {
+  const parts = name.split("/");
+
+  if (parts.length < 2) {
+    return null;
+  }
+
+  return {
+    componentSetName: parts[0],
+    rawVariantValues: parts.slice(1),
+    variantProperties: {}
+  };
+}
+
+function mapOrphanVariantParts(parsedVariantName, componentSet) {
+  if (!componentSet) {
+    return parsedVariantName;
+  }
+
+  const definitions = getComponentPropertyDefinitions(componentSet) || {};
+  if (definitions.error) {
+    return parsedVariantName;
+  }
+
+  const variantPropertyNames = Object.keys(definitions).filter((propertyName) => {
+    return definitions[propertyName] && definitions[propertyName].type === "VARIANT";
+  });
+
+  const variantProperties = {};
+  for (let index = 0; index < variantPropertyNames.length; index += 1) {
+    variantProperties[variantPropertyNames[index]] = parsedVariantName.rawVariantValues[index];
+  }
+
+  return {
+    componentSetName: parsedVariantName.componentSetName,
+    rawVariantValues: parsedVariantName.rawVariantValues,
+    variantProperties
+  };
+}
+
+function findComponentSetByName(name) {
+  for (const page of figma.root.children) {
+    const match = page.findOne((node) => node.type === "COMPONENT_SET" && node.name === name);
+
+    if (match) {
+      return match;
+    }
+  }
+
+  return null;
 }
 
 async function swapInstance(instanceId, componentId) {
@@ -308,5 +407,21 @@ function clonePlain(value) {
     return value;
   }
 
-  return JSON.parse(JSON.stringify(value));
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch (error) {
+    return {
+      error: error && error.message ? error.message : String(error)
+    };
+  }
+}
+
+function readPlain(readValue) {
+  try {
+    return clonePlain(readValue());
+  } catch (error) {
+    return {
+      error: error && error.message ? error.message : String(error)
+    };
+  }
 }
