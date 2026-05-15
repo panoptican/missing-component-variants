@@ -106,6 +106,8 @@ test("repair workflow UI requires explicit confirmation and handles post-swap re
 test("queue workflow UI checks current occurrence before next and gates typing controls", () => {
   assert.match(uiSource, /type: "check-occurrence"/);
   assert.match(uiSource, /type === "check-result"/);
+  assert.match(uiSource, /type === "go-to-result"/);
+  assert.match(uiSource, /Selected \$\{message\.payload\.name\}/);
   assert.ok(uiSource.includes('if (action === "next" && !payload.stillMissingVariant)'));
   assert.match(uiSource, /"INPUT", "TEXTAREA", "SELECT"/);
 });
@@ -145,6 +147,14 @@ test("scanner can reject virtual nested instance override ids without parent-cha
   assert.equal(isVirtualInstanceOverrideNode({ id: "I18349:21149;3285:385356" }), true);
   assert.equal(isVirtualInstanceOverrideNode({ id: "18349:21149" }), false);
   assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "../code.js"), "utf8"), /while \(current && current !== root\)/);
+});
+
+test("navigation uses async page switching and a visible focus target", () => {
+  const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
+  assert.match(codeSource, /setCurrentPageAsync/);
+  assert.match(codeSource, /getNavigationFocusNode/);
+  assert.match(codeSource, /scrollAndZoomIntoView\(\[focusNode\]\)/);
+  assert.match(codeSource, /figma\.currentPage\.selection = \[node\]/);
 });
 
 test("shipped plugin sources avoid object and array spread syntax for Figma parser compatibility", () => {
