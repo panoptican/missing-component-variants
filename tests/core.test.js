@@ -127,7 +127,12 @@ test("closest variant suggestion counts property matches and resolves ties by de
 });
 
 test("repair workflow UI requires explicit confirmation and handles post-swap reinspection", () => {
-  assert.match(uiSource, /window\.confirm/);
+  // Explicit confirmation is enforced via an inline two-step pendingSwap state
+  // rather than window.confirm so the prompt lives inside the plugin chrome.
+  assert.doesNotMatch(uiSource, /window\.confirm/);
+  assert.match(uiSource, /state\.pendingSwap/);
+  assert.match(uiSource, /Apply swap to /);
+  assert.match(uiSource, /id="cancel-swap"/);
   assert.match(uiSource, /type: "repair-occurrence"/);
   assert.match(uiSource, /type === "repair-result"/);
   assert.ok(uiSource.includes("payload.stillMissingVariant"));
@@ -138,7 +143,10 @@ test("queue workflow UI moves immediately and auto-checks the previous occurrenc
   assert.match(uiSource, /type: "check-occurrence"/);
   assert.match(uiSource, /type === "check-result"/);
   assert.match(uiSource, /type === "go-to-result"/);
-  assert.match(uiSource, /Selected \$\{message\.payload\.name\}/);
+  // The status bar no longer echoes the navigated row name; it falls back to
+  // the active scan summary so users do not see "Selected X" duplication.
+  assert.doesNotMatch(uiSource, /Selected \$\{message\.payload\.name\}/);
+  assert.match(uiSource, /findingsStatusText\(\)/);
   assert.ok(uiSource.includes('state.pendingChecks[requestId] = "auto-check";\n      move("next");'));
   assert.ok(uiSource.includes('if (action === "auto-check" && !payload.stillMissingVariant)'));
   assert.match(uiSource, /"INPUT", "TEXTAREA", "SELECT"/);
