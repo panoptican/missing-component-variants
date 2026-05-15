@@ -1504,7 +1504,7 @@
           <div class="diagnostics-footer">
             <div class="diagnostics-header">
               <span>${headline}</span>
-              <button id="show-diagnostics" class="link" type="button">Show details</button>
+              <button id="show-diagnostics" class="link" type="button">Show</button>
             </div>
           </div>
         `;
@@ -1610,11 +1610,11 @@
       });
       bind("show-diagnostics", () => {
         state.diagnosticsExpanded = true;
-        renderWorkspace();
+        renderWorkspace({ preserveResultsScroll: true });
       });
       bind("hide-diagnostics", () => {
         state.diagnosticsExpanded = false;
-        renderWorkspace();
+        renderWorkspace({ preserveResultsScroll: true });
       });
       setupPanelSplitter();
     }
