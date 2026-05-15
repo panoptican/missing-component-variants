@@ -60,7 +60,12 @@
       position: relative;
       display: grid;
       grid-template-rows: auto minmax(0, 1fr);
-      min-height: 100vh;
+      height: 100vh;
+      min-height: 0;
+    }
+
+    main {
+      min-height: 0;
     }
 
     .topbar {
@@ -202,7 +207,8 @@
 
     .workspace {
       display: grid;
-      grid-template-columns: minmax(300px, 1fr) minmax(300px, 0.86fr);
+      grid-template-columns: minmax(240px, var(--results-width, 42%)) 6px minmax(320px, 1fr);
+      height: 100%;
       min-height: 0;
     }
 
@@ -213,7 +219,24 @@
     }
 
     .results {
+      min-width: 0;
+    }
+
+    .panel-splitter {
+      width: 6px;
+      border: 0;
+      border-left: 1px solid var(--figma-color-border);
       border-right: 1px solid var(--figma-color-border);
+      border-radius: 0;
+      padding: 0;
+      background: var(--figma-color-bg-secondary);
+      cursor: col-resize;
+    }
+
+    .panel-splitter:hover,
+    .panel-splitter:focus-visible,
+    .panel-splitter.dragging {
+      background: var(--figma-color-bg-brand);
     }
 
     .active-rail {
@@ -260,7 +283,7 @@
 
     .group-header {
       position: sticky;
-      top: 86px;
+      top: var(--active-rail-height, 86px);
       z-index: 1;
       display: flex;
       align-items: center;
@@ -404,6 +427,7 @@
       display: grid;
       grid-template-rows: auto minmax(0, 1fr) auto;
       overflow: hidden;
+      min-width: 0;
     }
 
     .details h2 {
@@ -442,13 +466,13 @@
     }
 
     .chip.warning {
-      background: var(--figma-color-bg-warning);
-      color: var(--figma-color-text-warning);
+      background: var(--figma-color-bg-warning-secondary, var(--figma-color-bg-tertiary));
+      color: var(--figma-color-text);
     }
 
     .chip.danger {
-      background: var(--figma-color-bg-danger);
-      color: var(--figma-color-text-danger);
+      background: var(--figma-color-bg-danger-secondary, var(--figma-color-bg-tertiary));
+      color: var(--figma-color-text);
     }
 
     .missing-variant-list {
@@ -469,10 +493,12 @@
 
     .missing-variant-row.warning {
       background: var(--figma-color-bg-warning-secondary, var(--figma-color-bg-secondary));
+      color: var(--figma-color-text);
     }
 
     .missing-variant-row.danger {
       background: var(--figma-color-bg-danger-secondary, var(--figma-color-bg-secondary));
+      color: var(--figma-color-text);
     }
 
     .missing-variant-name {
@@ -499,12 +525,12 @@
 
     .missing-variant-status.warning {
       background: var(--figma-color-bg-secondary);
-      color: var(--figma-color-text-warning);
+      color: var(--figma-color-text);
     }
 
     .missing-variant-status.danger {
       background: var(--figma-color-bg-secondary);
-      color: var(--figma-color-text-danger);
+      color: var(--figma-color-text);
     }
 
     .missing-variant-note {
@@ -814,7 +840,8 @@
       collapsedSubgroups: {},
       pendingSwap: null,
       diagnosticsExpanded: false,
-      activeRowVisible: true
+      activeRowVisible: true,
+      resultsWidth: 42
     };
 
     setupWindowControls();
@@ -993,6 +1020,14 @@
       `;
 
       bind("back", () => {
+        state.findings = [];
+        state.diagnostics = [];
+        state.activeId = null;
+        state.selectedVariantId = null;
+        state.pendingSwap = null;
+        state.collapsedGroups = {};
+        state.collapsedSubgroups = {};
+        state.diagnosticsExpanded = false;
         state.scanStatus = "idle";
         render();
       });
@@ -1079,8 +1114,9 @@
     function renderWorkspace() {
       renderTopbar();
       main.innerHTML = `
-        <div class="workspace">
+        <div class="workspace" style="--results-width: ${state.resultsWidth}%">
           <section class="results" id="results">${renderActiveRail()}${renderGroups()}${renderDiagnostics()}</section>
+          <button class="panel-splitter" id="panel-splitter" type="button" aria-label="Resize panels" title="Drag to resize panels"></button>
           <section class="details">${renderDetails()}</section>
         </div>
       `;
@@ -1218,7 +1254,8 @@
             <button id="rail-go-to" type="button">Go to</button>
             <button id="rail-toggle-done" type="button">${doneLabel}</button>
             <button id="rail-next" type="button">Next</button>
-            <button id="return-to-active" class="link ${state.activeRowVisible ? "hidden" : ""}" type="button">Return to active</button>
+            <button id="return-to-active" type="button">Return to active</button>
+            <button id="collapse-all" type="button">Collapse all</button>
           </div>
         </section>
       `;
@@ -1253,14 +1290,16 @@
 
     function renderGroup(group) {
       const subgroups = buildSubgroups(group);
+      const groupHasActive = group.items.some((item) => item.id === state.activeId);
+      const groupCollapsed = groupHasActive ? false : Boolean(state.collapsedGroups[group.name]);
       return `
         <section class="group">
           <button class="group-header" data-group-name="${escapeHtml(group.name)}">
-            <span class="group-caret">${state.collapsedGroups[group.name] ? ">" : "v"}</span>
+            <span class="group-caret">${groupCollapsed ? ">" : "v"}</span>
             <span>${escapeHtml(group.name)}</span>
             <span class="progress">${group.doneCount}/${group.items.length} done</span>
           </button>
-          ${state.collapsedGroups[group.name] ? "" : subgroups ? renderSubgroups(subgroups, group.items) : group.items.map((item) => renderResultRow(item, group.items)).join("")}
+          ${groupCollapsed ? "" : subgroups ? renderSubgroups(subgroups, group.items) : group.items.map((item) => renderResultRow(item, group.items)).join("")}
         </section>
       `;
     }
@@ -1523,6 +1562,7 @@
       bind("rail-toggle-done", () => toggleDone(state.activeId));
       bind("rail-next", () => nextItem());
       bind("return-to-active", () => scrollActiveRowIntoView());
+      bind("collapse-all", () => collapseAllGroups());
       bind("repair", () => repairActive());
       bind("cancel-swap", () => {
         state.pendingSwap = null;
@@ -1536,22 +1576,69 @@
         state.diagnosticsExpanded = false;
         renderWorkspace();
       });
+      setupPanelSplitter();
+    }
+
+    function collapseAllGroups() {
+      for (const group of groupFindings()) {
+        state.collapsedGroups[group.name] = true;
+      }
+      const subgroups = main.querySelectorAll("[data-subgroup-key]");
+      for (const subgroup of subgroups) {
+        state.collapsedSubgroups[subgroup.dataset.subgroupKey] = true;
+      }
+      renderWorkspace();
+    }
+
+    function setupPanelSplitter() {
+      const splitter = document.getElementById("panel-splitter");
+      const workspace = splitter ? splitter.closest(".workspace") : null;
+      if (!splitter || !workspace) {
+        return;
+      }
+
+      splitter.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        splitter.classList.add("dragging");
+        splitter.setPointerCapture(event.pointerId);
+
+        const onPointerMove = (moveEvent) => {
+          const rect = workspace.getBoundingClientRect();
+          const rawPercent = ((moveEvent.clientX - rect.left) / rect.width) * 100;
+          state.resultsWidth = Math.max(28, Math.min(64, rawPercent));
+          workspace.style.setProperty("--results-width", `${state.resultsWidth}%`);
+        };
+
+        const onPointerUp = (upEvent) => {
+          splitter.classList.remove("dragging");
+          splitter.releasePointerCapture(upEvent.pointerId);
+          splitter.removeEventListener("pointermove", onPointerMove);
+          splitter.removeEventListener("pointerup", onPointerUp);
+          splitter.removeEventListener("pointercancel", onPointerUp);
+        };
+
+        splitter.addEventListener("pointermove", onPointerMove);
+        splitter.addEventListener("pointerup", onPointerUp);
+        splitter.addEventListener("pointercancel", onPointerUp);
+      });
     }
 
     function updateActiveRowVisibility() {
       const results = document.getElementById("results");
       const row = results ? results.querySelector(`[data-row-id="${cssEscape(state.activeId)}"]`) : null;
+      const rail = results ? results.querySelector(".active-rail") : null;
       const button = document.getElementById("return-to-active");
       if (!results || !button) {
         return;
       }
+      if (rail) {
+        results.style.setProperty("--active-rail-height", `${rail.offsetHeight}px`);
+      }
       const visible = isElementVisibleInside(row, results);
       state.activeRowVisible = visible;
-      button.classList.toggle("hidden", visible);
       results.addEventListener("scroll", () => {
         const nextVisible = isElementVisibleInside(row, results);
         state.activeRowVisible = nextVisible;
-        button.classList.toggle("hidden", nextVisible);
       }, { passive: true });
     }
 

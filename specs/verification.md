@@ -228,3 +228,25 @@ Automated checks:
 Detector note:
 
 - `npx impeccable detect --json ui.html` still reports the known Inter/Helvetica/Arial font-stack findings, which remain accepted false positives for a native-feeling Figma plugin.
+
+## 2026-05-15 long-list polish follow-up tweaks
+
+Addressed Jason's follow-up QA on the long-list polish pass:
+
+- Bounded the workspace to the plugin viewport so the active occurrence rail can stay sticky inside the results pane.
+- Made `Scan options` clear result state before returning to the launch screen.
+- Added a draggable splitter between the results pane and details pane.
+- Changed the default split so the details pane is wider than the results pane.
+- Added a `Collapse all` control to the active rail.
+- Kept `Return to active` visible in the active rail.
+- Adjusted warning/danger chip and missing-row colors so dark-mode yellow backgrounds no longer rely on white warning text.
+
+Automated checks:
+
+- `npm test` passed with 25 tests.
+- `node --check code.js` passed.
+- Extracted `ui.html` script parsed successfully with `new Function(...)`.
+
+Detector note:
+
+- `npx impeccable detect --json ui.html` still reports only the known font-stack false positives.
