@@ -68,7 +68,8 @@
       grid-template-rows: minmax(0, 1fr);
     }
 
-    .app.launch-mode .topbar {
+    .app.launch-mode .topbar,
+    .app.loading-mode .topbar {
       display: none;
     }
 
@@ -154,6 +155,49 @@
     .launch h1 {
       margin: 0;
       font-size: 18px;
+    }
+
+    .loading-screen {
+      display: grid;
+      place-items: center;
+      min-height: 100%;
+      padding: 32px;
+    }
+
+    .loading-panel {
+      display: grid;
+      justify-items: center;
+      gap: 12px;
+      max-width: 320px;
+      color: var(--figma-color-text-secondary);
+      text-align: center;
+    }
+
+    .loading-spinner {
+      width: 32px;
+      height: 32px;
+      border: 3px solid var(--figma-color-border);
+      border-top-color: var(--figma-color-bg-brand);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    .loading-title {
+      margin: 0;
+      color: var(--figma-color-text);
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .loading-copy {
+      margin: 0;
+      line-height: 1.4;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
     }
 
     .launch-header {
@@ -853,6 +897,7 @@
     };
 
     setupWindowControls();
+    renderLoading();
     parent.postMessage({ pluginMessage: { type: "ui-ready" } }, "*");
 
     window.onmessage = (event) => {
@@ -1011,13 +1056,32 @@
 
     function render() {
       renderTopbar();
-      if (!state.findings.length && state.scanStatus === "idle") {
+      if (!state.launch) {
+        renderLoading();
+      } else if (!state.findings.length && state.scanStatus === "idle") {
         app.classList.add("launch-mode");
+        app.classList.remove("loading-mode");
         renderLaunch();
       } else {
         app.classList.remove("launch-mode");
+        app.classList.remove("loading-mode");
         renderWorkspace();
       }
+    }
+
+    function renderLoading() {
+      app.classList.add("loading-mode");
+      app.classList.remove("launch-mode");
+      status.textContent = "Loading file...";
+      main.innerHTML = `
+        <section class="loading-screen" aria-live="polite" aria-busy="true">
+          <div class="loading-panel">
+            <div class="loading-spinner" aria-hidden="true"></div>
+            <h1 class="loading-title">Loading file</h1>
+            <p class="loading-copy">Preparing pages before scan options appear.</p>
+          </div>
+        </section>
+      `;
     }
 
     function renderTopbar() {

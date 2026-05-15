@@ -295,3 +295,21 @@ Implemented GitHub issue #20's excluded-instance grouping:
 Automated checks:
 
 - `npm test` passed with 27 tests.
+
+## 2026-05-15 issue #21 startup loading screen
+
+Implemented GitHub issue #21's dedicated pre-launch loading state:
+
+- The plugin now renders a loading-only screen immediately after startup, before the Figma launch state has finished loading.
+- The topbar, window controls, and inactive scan options stay hidden while `state.launch` is still unavailable.
+- Once launch state arrives, the existing launch screen renders normally and removes loading mode.
+
+Automated checks:
+
+- `npm test` passed with 28 tests.
+- `git diff --check` passed.
+
+Manual render check:
+
+- Served the plugin locally at `http://127.0.0.1:8000/ui.html`.
+- Verified with Playwright's bundled Chromium that the startup screen has `loading-mode`, hides the topbar, shows `Loading file`, and has no horizontal overflow.

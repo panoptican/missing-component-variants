@@ -255,7 +255,7 @@ test("whole-file checklist includes select all and deselect all controls", () =>
 
 test("launch screen removes redundant chrome and gives the page picker room", () => {
   const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
-  assert.match(uiSource, /\.app\.launch-mode \.topbar \{\n\s+display: none;/);
+  assert.match(uiSource, /\.app\.launch-mode \.topbar,\n\s+\.app\.loading-mode \.topbar \{\n\s+display: none;/);
   assert.match(uiSource, /app\.classList\.add\("launch-mode"\)/);
   assert.match(uiSource, /app\.classList\.remove\("launch-mode"\)/);
   assert.match(uiSource, /grid-template-rows: auto auto minmax\(0, auto\) auto;/);
@@ -270,6 +270,16 @@ test("launch screen removes redundant chrome and gives the page picker room", ()
   assert.match(uiSource, /launchScanSummary/);
   assert.match(codeSource, /PLUGIN_SIZE = \{ width: 720, height: 680 \}/);
   assert.match(codeSource, /MIN_PLUGIN_SIZE = \{ width: 520, height: 420 \}/);
+});
+
+test("startup shows only a dedicated loading screen before launch state arrives", () => {
+  assert.match(uiSource, /renderLoading\(\);\n\s+parent\.postMessage/);
+  assert.match(uiSource, /if \(!state\.launch\) \{\n\s+renderLoading\(\);/);
+  assert.match(uiSource, /\.app\.loading-mode \.topbar \{\n\s+display: none;/);
+  assert.match(uiSource, /class="loading-screen"/);
+  assert.match(uiSource, /aria-busy="true"/);
+  assert.match(uiSource, /Loading file/);
+  assert.match(uiSource, /Preparing pages before scan options appear\./);
 });
 
 test("scanner traversal can stream before collecting the whole tree", () => {
