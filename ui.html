@@ -10,6 +10,10 @@
       font-size: 12px;
     }
 
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
       background: var(--figma-color-bg);
@@ -17,26 +21,11 @@
     }
 
     button,
-    select {
+    input {
       font: inherit;
     }
 
-    .app {
-      display: grid;
-      grid-template-rows: auto minmax(0, 1fr);
-      min-height: 100vh;
-    }
-
-    .toolbar {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 12px;
-      border-bottom: 1px solid var(--figma-color-border);
-      background: var(--figma-color-bg-secondary);
-    }
-
-    .toolbar button {
+    button {
       border: 1px solid var(--figma-color-border);
       border-radius: 6px;
       padding: 7px 10px;
@@ -45,317 +34,788 @@
       cursor: pointer;
     }
 
-    .toolbar button.primary {
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    .primary {
       border-color: var(--figma-color-bg-brand);
       background: var(--figma-color-bg-brand);
       color: var(--figma-color-text-onbrand);
     }
 
-    .status {
-      margin-left: auto;
-      color: var(--figma-color-text-secondary);
-    }
-
-    .content {
-      display: grid;
-      grid-template-columns: minmax(360px, 1.1fr) minmax(320px, 0.9fr);
-      min-height: 0;
-    }
-
-    .panel {
-      min-height: 0;
-      overflow: auto;
-      border-right: 1px solid var(--figma-color-border);
-    }
-
-    .panel:last-child {
-      border-right: 0;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    th,
-    td {
-      padding: 8px;
-      border-bottom: 1px solid var(--figma-color-border);
-      text-align: left;
-      vertical-align: top;
-    }
-
-    th {
-      position: sticky;
-      top: 0;
-      background: var(--figma-color-bg-secondary);
-      z-index: 1;
-    }
-
-    tr {
-      cursor: pointer;
-    }
-
-    tr.selected {
-      background: var(--figma-color-bg-selected);
-    }
-
-    .classification {
-      display: inline-block;
-      border-radius: 999px;
-      padding: 2px 7px;
-      background: var(--figma-color-bg-tertiary);
-      white-space: nowrap;
-    }
-
-    .classification.possible-missing-variant {
-      background: var(--figma-color-bg-warning);
-      color: var(--figma-color-text-warning);
-    }
-
-    .classification.missing-variant {
-      background: var(--figma-color-bg-warning);
-      color: var(--figma-color-text-warning);
-    }
-
-    .classification.healthy-instance {
-      background: var(--figma-color-bg-success);
-      color: var(--figma-color-text-success);
-    }
-
-    .classification.missing-main-component-or-inaccessible {
-      background: var(--figma-color-bg-danger);
+    .danger {
+      border-color: var(--figma-color-border-danger);
       color: var(--figma-color-text-danger);
     }
 
-    .detail {
-      padding: 12px;
-    }
-
-    .detail h2 {
-      margin: 0 0 8px;
-      font-size: 14px;
-    }
-
-    .detail-section {
-      margin-top: 14px;
-    }
-
-    .detail-section h3 {
-      margin: 0 0 6px;
-      font-size: 12px;
-      color: var(--figma-color-text-secondary);
-      text-transform: uppercase;
-    }
-
-    pre {
-      overflow: auto;
-      max-height: 360px;
-      padding: 10px;
-      border: 1px solid var(--figma-color-border);
-      border-radius: 6px;
-      background: var(--figma-color-bg-secondary);
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    .variant-list {
+    .app {
       display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--figma-color-border);
+      background: var(--figma-color-bg-secondary);
+    }
+
+    .topbar-actions {
+      display: flex;
+      flex-wrap: wrap;
       gap: 6px;
     }
 
-    .variant-option {
+    .status {
+      margin-left: auto;
+      min-width: 120px;
+      color: var(--figma-color-text-secondary);
+      text-align: right;
+    }
+
+    .launch {
       display: grid;
-      grid-template-columns: 1fr auto;
+      gap: 16px;
+      max-width: 640px;
+      padding: 22px;
+    }
+
+    .launch h1 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .scope-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 8px;
+    }
+
+    .scope-card {
+      display: grid;
+      gap: 4px;
+      min-height: 86px;
+      padding: 10px;
+      border: 1px solid var(--figma-color-border);
+      border-radius: 8px;
+      background: var(--figma-color-bg-secondary);
+      text-align: left;
+    }
+
+    .scope-card.selected {
+      border-color: var(--figma-color-bg-brand);
+      box-shadow: inset 0 0 0 1px var(--figma-color-bg-brand);
+    }
+
+    .page-list {
+      display: grid;
+      gap: 6px;
+      max-height: 180px;
+      overflow: auto;
+      padding: 10px;
+      border: 1px solid var(--figma-color-border);
+      border-radius: 8px;
+      background: var(--figma-color-bg-secondary);
+    }
+
+    .page-option,
+    .row-main {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(300px, 1fr) minmax(300px, 0.86fr);
+      min-height: 0;
+    }
+
+    .results,
+    .details {
+      min-height: 0;
+      overflow: auto;
+    }
+
+    .results {
+      border-right: 1px solid var(--figma-color-border);
+    }
+
+    .group {
+      border-bottom: 1px solid var(--figma-color-border);
+    }
+
+    .group-header {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      display: flex;
       align-items: center;
-      padding: 8px;
-      border: 1px solid var(--figma-color-border);
-      border-radius: 6px;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--figma-color-bg-secondary);
+      font-weight: 600;
     }
 
-    .variant-option button {
-      border: 1px solid var(--figma-color-border);
-      border-radius: 5px;
-      padding: 5px 8px;
-      background: var(--figma-color-bg);
-      color: var(--figma-color-text);
-      cursor: pointer;
+    .group-header .progress {
+      margin-left: auto;
+      color: var(--figma-color-text-secondary);
+      font-weight: 400;
     }
 
+    .result-row {
+      display: grid;
+      gap: 5px;
+      width: 100%;
+      padding: 9px 10px;
+      border: 0;
+      border-radius: 0;
+      border-top: 1px solid var(--figma-color-border);
+      background: transparent;
+      text-align: left;
+    }
+
+    .result-row.selected {
+      background: var(--figma-color-bg-selected);
+    }
+
+    .result-row.done {
+      opacity: 0.62;
+    }
+
+    .row-title {
+      min-width: 0;
+      font-weight: 600;
+    }
+
+    .row-meta,
     .muted {
       color: var(--figma-color-text-secondary);
     }
 
-    @media (max-width: 760px) {
-      .content {
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 2px 7px;
+      background: var(--figma-color-bg-tertiary);
+      color: var(--figma-color-text-secondary);
+      white-space: nowrap;
+    }
+
+    .badge.warning {
+      background: var(--figma-color-bg-warning);
+      color: var(--figma-color-text-warning);
+    }
+
+    .details {
+      padding: 12px;
+    }
+
+    .details h2 {
+      margin: 0 0 6px;
+      font-size: 15px;
+    }
+
+    .section {
+      display: grid;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .section h3 {
+      margin: 0;
+      color: var(--figma-color-text-secondary);
+      font-size: 11px;
+      letter-spacing: 0;
+      text-transform: uppercase;
+    }
+
+    .chip-list,
+    .button-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      display: inline-flex;
+      gap: 4px;
+      max-width: 100%;
+      border-radius: 999px;
+      padding: 3px 7px;
+      background: var(--figma-color-bg-tertiary);
+    }
+
+    .variant-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .variant-option {
+      display: grid;
+      gap: 8px;
+      padding: 8px;
+      border: 1px solid var(--figma-color-border);
+      border-radius: 8px;
+      background: var(--figma-color-bg-secondary);
+    }
+
+    .variant-option.selected {
+      border-color: var(--figma-color-bg-brand);
+    }
+
+    .skip-note {
+      padding: 8px 10px;
+      border-top: 1px solid var(--figma-color-border);
+      color: var(--figma-color-text-secondary);
+    }
+
+    .empty {
+      padding: 18px;
+      color: var(--figma-color-text-secondary);
+    }
+
+    @media (max-width: 700px) {
+      .workspace,
+      .scope-grid {
         grid-template-columns: 1fr;
       }
 
-      .panel {
+      .results {
         border-right: 0;
         border-bottom: 1px solid var(--figma-color-border);
+      }
+
+      .status {
+        width: 100%;
+        margin-left: 0;
+        text-align: left;
       }
     }
   </style>
 </head>
 <body>
   <div class="app">
-    <div class="toolbar">
-      <button class="primary" id="inspect">Inspect selection</button>
-      <span class="muted">Probe only. Select instances, frames, components, or component sets.</span>
-      <span class="status" id="status">Idle</span>
-    </div>
-    <div class="content">
-      <section class="panel">
-        <table>
-          <thead>
-            <tr>
-              <th>Node</th>
-              <th>Type</th>
-              <th>Main component</th>
-              <th>Classification</th>
-            </tr>
-          </thead>
-          <tbody id="rows"></tbody>
-        </table>
-      </section>
-      <section class="panel detail" id="detail">
-        <h2>No node selected</h2>
-        <p class="muted">Run the probe and select a row to inspect raw API output.</p>
-      </section>
-    </div>
+    <header class="topbar">
+      <div class="topbar-actions" id="topbar-actions"></div>
+      <div class="status" id="status">Loading...</div>
+    </header>
+    <main id="main"></main>
   </div>
 
   <script>
-    const inspectButton = document.getElementById("inspect");
-    const rows = document.getElementById("rows");
-    const detail = document.getElementById("detail");
+    const main = document.getElementById("main");
     const status = document.getElementById("status");
+    const topbarActions = document.getElementById("topbar-actions");
 
-    let diagnostics = [];
-    let selectedId = null;
+    const state = {
+      launch: null,
+      scope: "current-page",
+      selectedPageIds: new Set(),
+      scanStatus: "idle",
+      findings: [],
+      diagnostics: [],
+      doneById: {},
+      activeId: null,
+      selectedVariantId: null,
+      skippedInstanceChildren: 0,
+      pendingChecks: {}
+    };
 
-    inspectButton.addEventListener("click", () => {
-      status.textContent = "Inspecting selection...";
-      parent.postMessage({ pluginMessage: { type: "inspect-selection" } }, "*");
-    });
+    parent.postMessage({ pluginMessage: { type: "ui-ready" } }, "*");
 
     window.onmessage = (event) => {
       const message = event.data.pluginMessage;
-
       if (!message) {
         return;
       }
 
-      if (message.type === "inspection-result") {
-        diagnostics = message.payload.diagnostics;
-        selectedId = diagnostics[0] ? diagnostics[0].id : null;
-        renderRows();
-        renderDetail();
-
-        if (message.payload.error) {
-          status.textContent = message.payload.error;
-        } else {
-          status.textContent = `${diagnostics.length} instance(s), ${message.payload.skippedInstanceChildren} skipped nested node(s)`;
-        }
+      if (message.type === "launch-state") {
+        state.launch = message.payload;
+        state.selectedPageIds = new Set(message.payload.pages.map((page) => page.id));
+        state.scope = message.payload.selectionCount > 0 ? "selection" : "current-page";
+        render();
       }
 
-      if (message.type === "swap-result") {
-        if (message.payload.ok) {
-          status.textContent = "Swap applied. Use Cmd+Z to undo.";
-          diagnostics = diagnostics.map((item) => {
-            return item.id === message.payload.after.id ? message.payload.after : item;
-          });
-          renderRows();
-          renderDetail();
-        } else {
-          status.textContent = `Swap failed: ${message.payload.error}`;
+      if (message.type === "scan-started") {
+        state.scanStatus = "scanning";
+        state.findings = [];
+        state.diagnostics = [];
+        state.activeId = null;
+        state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
+        status.textContent = `Scanning 0 of ${message.payload.totalCandidates}`;
+        render();
+      }
+
+      if (message.type === "scan-progress") {
+        appendFindings(message.payload.findings);
+        status.textContent = `Scanning ${message.payload.scannedCount}`;
+        renderWorkspace();
+      }
+
+      if (message.type === "scan-complete") {
+        state.scanStatus = "complete";
+        state.findings = reconcileFindings(message.payload.findings);
+        state.diagnostics = message.payload.diagnostics;
+        state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
+        if (!state.activeId && state.findings[0]) {
+          state.activeId = state.findings[0].id;
         }
+        status.textContent = `${state.findings.length} missing variant${state.findings.length === 1 ? "" : "s"}`;
+        render();
+      }
+
+      if (message.type === "scan-canceled") {
+        state.scanStatus = "complete";
+        state.findings = reconcileFindings(message.payload.findings);
+        state.diagnostics = message.payload.diagnostics;
+        status.textContent = `Canceled with ${state.findings.length} finding${state.findings.length === 1 ? "" : "s"}`;
+        render();
+      }
+
+      if (message.type === "scan-error") {
+        state.scanStatus = "idle";
+        status.textContent = `Scan failed: ${message.payload.error}`;
+        render();
+      }
+
+      if (message.type === "go-to-result" && !message.payload.ok) {
+        status.textContent = message.payload.error;
+      }
+
+      if (message.type === "check-result") {
+        handleCheckResult(message.payload);
+      }
+
+      if (message.type === "repair-result") {
+        handleRepairResult(message.payload);
       }
     };
 
-    function renderRows() {
-      rows.innerHTML = "";
-
-      for (const item of diagnostics) {
-        const row = document.createElement("tr");
-        row.className = item.id === selectedId ? "selected" : "";
-        row.addEventListener("click", () => {
-          selectedId = item.id;
-          renderRows();
-          renderDetail();
-        });
-
-        row.innerHTML = `
-          <td><strong>${escapeHtml(item.name)}</strong><br><span class="muted">${escapeHtml(item.id)}</span></td>
-          <td>${escapeHtml(item.type)}</td>
-          <td>${escapeHtml(item.mainComponent && item.mainComponent.summary ? item.mainComponent.summary.name : "None")}</td>
-          <td><span class="classification ${escapeHtml(item.classification)}">${escapeHtml(item.classification)}</span></td>
-        `;
-        rows.appendChild(row);
-      }
-    }
-
-    function renderDetail() {
-      const item = diagnostics.find((diagnostic) => diagnostic.id === selectedId);
-
-      if (!item) {
-        detail.innerHTML = `
-          <h2>No node selected</h2>
-          <p class="muted">Run the probe and select a row to inspect raw API output.</p>
-        `;
+    document.addEventListener("keydown", (event) => {
+      if (isFormControl(event.target) || state.findings.length === 0) {
         return;
       }
 
-      detail.innerHTML = `
-        <h2>${escapeHtml(item.name)}</h2>
-        <p><span class="classification ${escapeHtml(item.classification)}">${escapeHtml(item.classification)}</span></p>
-        <div class="detail-section">
-          <h3>Repair candidates</h3>
-          ${renderVariantOptions(item)}
-        </div>
-        <div class="detail-section">
-          <h3>Parent chain</h3>
-          <pre>${escapeHtml(JSON.stringify(item.parentChain, null, 2))}</pre>
-        </div>
-        <div class="detail-section">
-          <h3>Raw diagnostic JSON</h3>
-          <pre>${escapeHtml(JSON.stringify(item, null, 2))}</pre>
-        </div>
-      `;
+      if (event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        nextItem();
+      }
 
-      for (const button of detail.querySelectorAll("[data-component-id]")) {
-        button.addEventListener("click", () => {
-          parent.postMessage({
-            pluginMessage: {
-              type: "swap-instance",
-              instanceId: item.id,
-              componentId: button.dataset.componentId
-            }
-          }, "*");
-        });
+      if (event.key.toLowerCase() === "p") {
+        event.preventDefault();
+        previousItem();
+      }
+
+      if (event.code === "Space") {
+        event.preventDefault();
+        toggleDone(state.activeId);
+      }
+    });
+
+    function render() {
+      renderTopbar();
+      if (!state.findings.length && state.scanStatus === "idle") {
+        renderLaunch();
+      } else {
+        renderWorkspace();
       }
     }
 
-    function renderVariantOptions(item) {
-      if (!item.siblingVariants || item.siblingVariants.length === 0) {
-        return `<p class="muted">No sibling variants discovered.</p>`;
+    function renderTopbar() {
+      const isScanning = state.scanStatus === "scanning";
+      const hasResults = state.findings.length > 0 || state.scanStatus === "complete";
+      topbarActions.innerHTML = `
+        ${hasResults ? `<button id="back">Scan options</button>` : ""}
+        ${isScanning ? `<button class="danger" id="cancel">Cancel</button>` : ""}
+        ${state.scanStatus === "complete" ? `<button class="primary" id="rescan">Rescan</button>` : ""}
+        ${hasResults ? `<button id="previous">Previous</button><button id="next">Next</button>` : ""}
+      `;
+
+      bind("back", () => {
+        state.scanStatus = "idle";
+        render();
+      });
+      bind("cancel", () => parent.postMessage({ pluginMessage: { type: "cancel-scan" } }, "*"));
+      bind("rescan", () => startScan());
+      bind("previous", () => previousItem());
+      bind("next", () => nextItem());
+    }
+
+    function renderLaunch() {
+      main.innerHTML = `
+        <section class="launch">
+          <div>
+            <h1>Missing component variants</h1>
+            <p class="muted">This scans for instances whose component exists but selected variant is missing.</p>
+          </div>
+          <div class="scope-grid">
+            ${scopeCard("selection", "Selection", `${state.launch.selectionCount} selected`, state.launch.selectionCount === 0)}
+            ${scopeCard("current-page", "Current page", "Scan the active page", false)}
+            ${scopeCard("whole-file", "Whole file", "Choose pages before scanning", false)}
+          </div>
+          ${state.scope === "whole-file" ? renderPageChecklist() : ""}
+          <div class="button-row">
+            <button class="primary" id="start-scan">Start scan</button>
+          </div>
+        </section>
+      `;
+
+      for (const button of main.querySelectorAll("[data-scope]")) {
+        button.addEventListener("click", () => {
+          state.scope = button.dataset.scope;
+          render();
+        });
       }
 
+      for (const input of main.querySelectorAll("[data-page-id]")) {
+        input.addEventListener("change", () => {
+          if (input.checked) {
+            state.selectedPageIds.add(input.dataset.pageId);
+          } else {
+            state.selectedPageIds.delete(input.dataset.pageId);
+          }
+        });
+      }
+
+      bind("start-scan", () => startScan());
+      status.textContent = "Ready";
+    }
+
+    function scopeCard(scope, title, description, disabled) {
       return `
-        <div class="variant-list">
-          ${item.siblingVariants.map((variant) => `
-            <div class="variant-option">
-              <div>
-                <strong>${escapeHtml(variant.name)}</strong>
-                <pre>${escapeHtml(JSON.stringify(variant.variantProperties, null, 2))}</pre>
-              </div>
-              <button data-component-id="${escapeHtml(variant.id)}">Swap</button>
-            </div>
+        <button class="scope-card ${state.scope === scope ? "selected" : ""}" data-scope="${scope}" ${disabled ? "disabled" : ""}>
+          <strong>${escapeHtml(title)}</strong>
+          <span class="muted">${escapeHtml(description)}</span>
+        </button>
+      `;
+    }
+
+    function renderPageChecklist() {
+      return `
+        <div class="page-list">
+          ${state.launch.pages.map((page) => `
+            <label class="page-option">
+              <input type="checkbox" data-page-id="${escapeHtml(page.id)}" ${state.selectedPageIds.has(page.id) ? "checked" : ""}>
+              <span>${escapeHtml(page.name)}</span>
+            </label>
           `).join("")}
         </div>
       `;
+    }
+
+    function renderWorkspace() {
+      renderTopbar();
+      main.innerHTML = `
+        <div class="workspace">
+          <section class="results" id="results">${renderGroups()}</section>
+          <section class="details">${renderDetails()}</section>
+        </div>
+      `;
+      wireWorkspace();
+    }
+
+    function renderGroups() {
+      if (state.findings.length === 0) {
+        return `<div class="empty">No high-confidence missing variants found.</div>${renderSkipNote()}`;
+      }
+
+      return `${groupFindings().map((group) => `
+        <section class="group">
+          <div class="group-header">
+            <span>${escapeHtml(group.name)}</span>
+            <span class="progress">${group.doneCount}/${group.items.length} done</span>
+          </div>
+          ${group.items.map(renderResultRow).join("")}
+        </section>
+      `).join("")}${renderSkipNote()}`;
+    }
+
+    function renderResultRow(item) {
+      const parent = item.parentContext ? `${item.parentContext.name} (${item.parentContext.type})` : "No parent context";
+      return `
+        <button class="result-row ${item.id === state.activeId ? "selected" : ""} ${state.doneById[item.id] ? "done" : ""}" data-row-id="${escapeHtml(item.id)}">
+          <span class="row-main">
+            <input type="checkbox" data-done-id="${escapeHtml(item.id)}" ${state.doneById[item.id] ? "checked" : ""}>
+            <span class="row-title">${escapeHtml(item.name)}</span>
+            ${item.stillDetected ? `<span class="badge warning">Still detected</span>` : ""}
+          </span>
+          <span class="row-meta">${escapeHtml(item.pageName)} / ${escapeHtml(parent)}</span>
+        </button>
+      `;
+    }
+
+    function renderDetails() {
+      const item = activeItem();
+      if (!item) {
+        return `
+          <h2>No occurrence selected</h2>
+          <p class="muted">Select a result after scanning.</p>
+        `;
+      }
+
+      return `
+        <h2>${escapeHtml(item.name)}</h2>
+        <div class="button-row">
+          <button id="go-to">Go to</button>
+          <button id="toggle-done">${state.doneById[item.id] ? "Mark not done" : "Mark done"}</button>
+        </div>
+        <div class="section">
+          <h3>Missing variant</h3>
+          <div class="chip-list">${renderChips(item.missingVariantProperties)}</div>
+          <div class="muted">Raw orphan component: ${escapeHtml(item.rawOrphanName)}</div>
+        </div>
+        <div class="section">
+          <h3>Context</h3>
+          <div>${escapeHtml(item.breadcrumb.map((part) => part.name).join(" / "))}</div>
+        </div>
+        <div class="section">
+          <h3>Replacement</h3>
+          <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.</p>
+          <div class="variant-list">${item.siblingVariants.map((variant) => renderVariantOption(item, variant)).join("")}</div>
+          <button class="primary" id="repair" ${state.selectedVariantId ? "" : "disabled"}>Confirm swap</button>
+        </div>
+      `;
+    }
+
+    function renderVariantOption(item, variant) {
+      const isSuggested = item.suggestedVariantId === variant.id;
+      const selected = state.selectedVariantId === variant.id;
+      return `
+        <button class="variant-option ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}">
+          <strong>${escapeHtml(variant.name)} ${isSuggested ? "(suggested)" : ""}</strong>
+          ${isSuggested && item.suggestionExplanation ? `<span class="muted">${escapeHtml(item.suggestionExplanation)}</span>` : ""}
+          <span class="chip-list">${renderChips(variant.variantProperties)}</span>
+        </button>
+      `;
+    }
+
+    function renderChips(properties) {
+      const entries = Object.entries(properties || {});
+      if (entries.length === 0) {
+        return `<span class="muted">Raw name fallback only</span>`;
+      }
+      return entries.map(([name, value]) => `<span class="chip"><strong>${escapeHtml(name)}</strong>${escapeHtml(value)}</span>`).join("");
+    }
+
+    function renderSkipNote() {
+      if (!state.skippedInstanceChildren) {
+        return "";
+      }
+      return `
+        <div class="skip-note" title="Nested contents inside instances are skipped to avoid changing instance overrides. Select the main component to inspect its internals.">
+          Skipped nested contents of ${state.skippedInstanceChildren} component instance node${state.skippedInstanceChildren === 1 ? "" : "s"}
+        </div>
+      `;
+    }
+
+    function wireWorkspace() {
+      for (const row of main.querySelectorAll("[data-row-id]")) {
+        row.addEventListener("click", (event) => {
+          if (event.target.matches("input")) {
+            return;
+          }
+          activate(row.dataset.rowId, true);
+        });
+      }
+
+      for (const checkbox of main.querySelectorAll("[data-done-id]")) {
+        checkbox.addEventListener("click", (event) => {
+          event.stopPropagation();
+          toggleDone(checkbox.dataset.doneId);
+        });
+      }
+
+      for (const button of main.querySelectorAll("[data-variant-id]")) {
+        button.addEventListener("click", () => {
+          state.selectedVariantId = button.dataset.variantId;
+          renderWorkspace();
+        });
+      }
+
+      bind("go-to", () => activate(state.activeId, true));
+      bind("toggle-done", () => toggleDone(state.activeId));
+      bind("repair", () => repairActive());
+    }
+
+    function startScan() {
+      const pageIds = state.scope === "whole-file" ? Array.from(state.selectedPageIds) : [];
+      if (state.scope === "whole-file" && pageIds.length === 0) {
+        status.textContent = "Choose at least one page.";
+        return;
+      }
+      parent.postMessage({
+        pluginMessage: {
+          type: "start-scan",
+          payload: {
+            scope: state.scope,
+            pageIds
+          }
+        }
+      }, "*");
+    }
+
+    function appendFindings(findings) {
+      for (const finding of findings) {
+        if (!state.findings.some((item) => item.id === finding.id)) {
+          const withState = applyDoneState(finding);
+          state.findings.push(withState);
+          if (!state.activeId) {
+            state.activeId = withState.id;
+          }
+        }
+      }
+    }
+
+    function reconcileFindings(findings) {
+      const nextFindings = findings.map(applyDoneState);
+      const activeStillExists = nextFindings.some((item) => item.id === state.activeId);
+      if (!activeStillExists) {
+        state.activeId = nextFindings[0] ? nextFindings[0].id : null;
+      }
+      return nextFindings;
+    }
+
+    function applyDoneState(finding) {
+      return {
+        ...finding,
+        stillDetected: Boolean(state.doneById[finding.id])
+      };
+    }
+
+    function groupFindings() {
+      const groups = new Map();
+      for (const item of state.findings) {
+        const name = item.componentSet.name;
+        if (!groups.has(name)) {
+          groups.set(name, []);
+        }
+        groups.get(name).push(item);
+      }
+
+      return Array.from(groups.entries()).map(([name, items]) => ({
+        name,
+        items,
+        doneCount: items.filter((item) => state.doneById[item.id]).length
+      }));
+    }
+
+    function activate(id, navigate) {
+      state.activeId = id;
+      state.selectedVariantId = null;
+      if (navigate && id) {
+        parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: id } }, "*");
+      }
+      renderWorkspace();
+    }
+
+    function activeItem() {
+      return state.findings.find((item) => item.id === state.activeId) || null;
+    }
+
+    function toggleDone(id) {
+      if (!id) {
+        return;
+      }
+      state.doneById[id] = !state.doneById[id];
+      renderWorkspace();
+    }
+
+    function nextItem() {
+      const item = activeItem();
+      if (!item) {
+        return;
+      }
+      const requestId = String(Date.now());
+      state.pendingChecks[requestId] = "next";
+      parent.postMessage({ pluginMessage: { type: "check-occurrence", requestId, nodeId: item.id } }, "*");
+    }
+
+    function previousItem() {
+      move("previous");
+    }
+
+    function handleCheckResult(payload) {
+      const action = state.pendingChecks[payload.requestId];
+      delete state.pendingChecks[payload.requestId];
+      if (action === "next" && !payload.stillMissingVariant) {
+        state.doneById[payload.nodeId] = true;
+      }
+      move("next");
+    }
+
+    function move(direction) {
+      if (state.findings.length === 0) {
+        return;
+      }
+      const activeIndex = Math.max(0, state.findings.findIndex((item) => item.id === state.activeId));
+      const step = direction === "previous" ? -1 : 1;
+      for (let offset = 1; offset <= state.findings.length; offset += 1) {
+        const index = (activeIndex + offset * step + state.findings.length) % state.findings.length;
+        if (!state.doneById[state.findings[index].id]) {
+          activate(state.findings[index].id, true);
+          return;
+        }
+      }
+      renderWorkspace();
+    }
+
+    function repairActive() {
+      const item = activeItem();
+      if (!item || !state.selectedVariantId) {
+        return;
+      }
+      const variant = item.siblingVariants.find((candidate) => candidate.id === state.selectedVariantId);
+      const confirmed = window.confirm(`Swap "${item.name}" to "${variant ? variant.name : "selected variant"}"?`);
+      if (!confirmed) {
+        return;
+      }
+      const requestId = String(Date.now());
+      parent.postMessage({
+        pluginMessage: {
+          type: "repair-occurrence",
+          requestId,
+          nodeId: item.id,
+          componentId: state.selectedVariantId
+        }
+      }, "*");
+    }
+
+    function handleRepairResult(payload) {
+      if (!payload.ok) {
+        status.textContent = `Repair failed: ${payload.error}`;
+        return;
+      }
+
+      if (!payload.stillMissingVariant) {
+        state.doneById[payload.nodeId] = true;
+        const index = state.findings.findIndex((item) => item.id === payload.nodeId);
+        if (index >= 0) {
+          state.findings.splice(index, 1);
+        }
+        status.textContent = "Applied. Use Cmd+Z to undo.";
+      } else {
+        status.textContent = "Swap applied, but this occurrence is still detected.";
+      }
+      renderWorkspace();
+    }
+
+    function bind(id, handler) {
+      const element = document.getElementById(id);
+      if (element) {
+        element.addEventListener("click", handler);
+      }
+    }
+
+    function isFormControl(target) {
+      return ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName);
     }
 
     function escapeHtml(value) {

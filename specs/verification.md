@@ -81,3 +81,36 @@ If further proof is needed, the next repair test should either:
 
 - Run a live swap on `missing-variant`, then immediately swap it back to the orphan component in a `finally` block, with manual Cmd+Z as fallback.
 - Use a fixture that only uses fonts the plugin runtime can load, so a clone/swap/remove test can run without touching the original fixture.
+
+## 2026-05-15 v1 implementation checks
+
+Implemented the v1 plugin workflow for GitHub issues #2-#14:
+
+- Launch flow with Selection, Current page, and Whole file scan scopes.
+- Whole-file pre-scan page checklist.
+- Progressive, cancelable scan traversal with nested ordinary-instance child skipping.
+- High-confidence missing-variant detector using the verified orphan-component shape.
+- Diagnostics for excluded cases, including missing-main-component component-set errors.
+- Grouped results with component-set grouping, done progress, page context, parent context, and selected occurrence details.
+- Figma navigation by selecting and zooming to the target node.
+- Done state, next/previous queue flow, same-session rescan reconciliation, and still-detected flags.
+- Keyboard shortcuts for `N`, `P`, and `Space` when focus is not in a form control.
+- One-at-a-time repair using explicit replacement selection, confirmation, `swapComponent()`, post-swap re-inspection, and Cmd+Z guidance.
+- Closest sibling-variant suggestion by matching reconstructed variant property values.
+
+Automated checks:
+
+- `npm test` passed.
+- `node --check code.js` passed.
+
+Figma Console MCP smoke checks against disposable file `Test` (`[private file key removed]`):
+
+- Local component search found the expected `Button` component set with 63 variants.
+- Current-page scan simulation inspected 130 candidate instances and reported 409 skipped nested instance nodes.
+- Detection found one high-confidence missing variant: `missing-variant` (`1:772`) in component set `Button`, reconstructed as `type=.btn-primary`, `size=.btn-extra-large`, `state=.btn :enabled`.
+- Detection excluded `healthy-variant` and `healthy-variant-with-nested-missing-variant` from the queue.
+- Detection classified `missing-component` as a missing-main-component diagnostic after Figma threw `Component set for node has existing errors` while reading variant/component properties.
+- Navigation smoke selected and zoomed to `missing-variant`; screenshot export of node `1:772` succeeded.
+- Repair smoke cloned `missing-variant` into temporary node `mcv-v1-temp-repair-smoke`, swapped the clone to sibling variant `type=.btn-primary, size=.btn-extra-large, state=.btn :hover`, verified the clone reattached to parent component set `Button`, preserved visible text `Label`, exposed healthy `variantProperties`, and removed the temporary clone.
+
+Manual HITL issues #15-#17 remain open. The evidence above supports their future manual verification but does not close the required human checks for plugin loading, visual UI behavior, real keyboard handling, plugin resizing, native undo, and override preservation beyond the current clone fixture.

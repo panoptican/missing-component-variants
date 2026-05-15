@@ -1,5 +1,5 @@
-figma.showUI(__html__, { width: 920, height: 680, themeColors: true });
-
+const PLUGIN_SIZE = { width: 720, height: 640 };
+const SCAN_BATCH_SIZE = 20;
 const SCANNABLE_TYPES = new Set([
   "BOOLEAN_OPERATION",
   "COMPONENT",
@@ -10,276 +10,352 @@ const SCANNABLE_TYPES = new Set([
   "PAGE",
   "SECTION"
 ]);
+const MEANINGFUL_PARENT_TYPES = new Set(["FRAME", "SECTION", "COMPONENT", "COMPONENT_SET", "PAGE"]);
 
-const SKIP_INSTANCE_CHILDREN = true;
+let activeScan = null;
 
-figma.ui.onmessage = async (message) => {
-  if (message.type === "inspect-selection") {
-    await inspectSelection();
-    return;
-  }
+if (typeof figma !== "undefined") {
+  figma.showUI(__html__, { width: PLUGIN_SIZE.width, height: PLUGIN_SIZE.height, themeColors: true });
 
-  if (message.type === "swap-instance") {
-    await swapInstance(message.instanceId, message.componentId);
-  }
-};
+  figma.ui.onmessage = async (message) => {
+    if (message.type === "ui-ready") {
+      await postLaunchState();
+      return;
+    }
 
-async function inspectSelection() {
-  await figma.loadAllPagesAsync();
-  const selection = figma.currentPage.selection;
+    if (message.type === "start-scan") {
+      startScan(message.payload);
+      return;
+    }
 
-  if (selection.length === 0) {
-    figma.ui.postMessage({
-      type: "inspection-result",
-      payload: {
-        diagnostics: [],
-        skippedInstanceChildren: 0,
-        selectionCount: 0,
-        error: "Select one or more nodes, then run Inspect selection."
+    if (message.type === "cancel-scan") {
+      if (activeScan) {
+        activeScan.canceled = true;
       }
-    });
-    return;
-  }
+      return;
+    }
 
-  const scan = [];
-  const skipped = { instanceChildren: 0 };
+    if (message.type === "go-to-node") {
+      await goToNode(message.nodeId);
+      return;
+    }
 
-  for (const node of selection) {
-    collectInspectableNodes(node, scan, skipped, true);
-  }
+    if (message.type === "check-occurrence") {
+      await checkOccurrence(message.requestId, message.nodeId);
+      return;
+    }
 
-  const diagnostics = [];
-  for (const node of scan) {
-    diagnostics.push(await inspectNode(node));
-  }
+    if (message.type === "repair-occurrence") {
+      await repairOccurrence(message.requestId, message.nodeId, message.componentId);
+      return;
+    }
+  };
+}
 
+async function postLaunchState() {
+  await figma.loadAllPagesAsync();
   figma.ui.postMessage({
-    type: "inspection-result",
+    type: "launch-state",
     payload: {
-      diagnostics,
-      skippedInstanceChildren: skipped.instanceChildren,
-      selectionCount: selection.length,
-      error: null
+      selectionCount: figma.currentPage.selection.length,
+      currentPageId: figma.currentPage.id,
+      pages: figma.root.children.map((page) => ({
+        id: page.id,
+        name: page.name
+      }))
     }
   });
 }
 
-function collectInspectableNodes(node, results, skipped, isRootSelection) {
-  if (node.type === "INSTANCE") {
-    results.push(node);
+function startScan(payload) {
+  const scan = {
+    id: Date.now(),
+    canceled: false,
+    scope: payload.scope,
+    pageIds: payload.pageIds || []
+  };
+  activeScan = scan;
+  runScan(scan).catch((error) => {
+    figma.ui.postMessage({
+      type: "scan-error",
+      payload: {
+        scanId: scan.id,
+        error: formatError(error)
+      }
+    });
+  });
+}
 
-    if (SKIP_INSTANCE_CHILDREN) {
-      skipped.instanceChildren += countChildren(node);
+async function runScan(scan) {
+  await figma.loadAllPagesAsync();
+
+  const roots = getScanRoots(scan.scope, scan.pageIds);
+  const traversal = collectScanNodes(roots);
+  const findings = [];
+  const diagnostics = [];
+
+  figma.ui.postMessage({
+    type: "scan-started",
+    payload: {
+      scanId: scan.id,
+      totalCandidates: traversal.nodes.length,
+      skippedInstanceChildren: traversal.skippedInstanceChildren,
+      scope: scan.scope
+    }
+  });
+
+  for (let index = 0; index < traversal.nodes.length; index += 1) {
+    if (scan.canceled) {
+      figma.ui.postMessage({
+        type: "scan-canceled",
+        payload: {
+          scanId: scan.id,
+          findings,
+          diagnostics,
+          skippedInstanceChildren: traversal.skippedInstanceChildren
+        }
+      });
       return;
+    }
+
+    const candidate = traversal.nodes[index];
+    const inspected = await inspectCandidate(candidate.node, candidate.order);
+
+    if (inspected.occurrence) {
+      findings.push(inspected.occurrence);
+      figma.ui.postMessage({
+        type: "scan-progress",
+        payload: {
+          scanId: scan.id,
+          findings: [inspected.occurrence],
+          scannedCount: index + 1
+        }
+      });
+    }
+
+    if (inspected.diagnostic) {
+      diagnostics.push(inspected.diagnostic);
+    }
+
+    if ((index + 1) % SCAN_BATCH_SIZE === 0) {
+      await waitForUi();
     }
   }
 
-  if (!("children" in node)) {
-    return;
+  const sortedFindings = sortOccurrences(findings);
+  figma.ui.postMessage({
+    type: "scan-complete",
+    payload: {
+      scanId: scan.id,
+      findings: sortedFindings,
+      diagnostics,
+      skippedInstanceChildren: traversal.skippedInstanceChildren,
+      scannedCount: traversal.nodes.length
+    }
+  });
+}
+
+function getScanRoots(scope, pageIds) {
+  if (scope === "selection") {
+    return Array.from(figma.currentPage.selection);
   }
 
-  if (!SCANNABLE_TYPES.has(node.type) && !isRootSelection) {
-    return;
+  if (scope === "current-page") {
+    return [figma.currentPage];
   }
 
-  for (const child of node.children) {
-    collectInspectableNodes(child, results, skipped, false);
+  const selected = new Set(pageIds || []);
+  return figma.root.children.filter((page) => selected.has(page.id));
+}
+
+function collectScanNodes(roots) {
+  const nodes = [];
+  const skipped = { instanceChildren: 0 };
+  let order = 0;
+
+  for (const root of roots) {
+    walkScanNode(root, true);
+  }
+
+  return {
+    nodes,
+    skippedInstanceChildren: skipped.instanceChildren
+  };
+
+  function walkScanNode(node, isRoot) {
+    if (node.type === "INSTANCE") {
+      nodes.push({ node, order });
+      order += 1;
+      skipped.instanceChildren += countChildren(node);
+      return;
+    }
+
+    if (!("children" in node)) {
+      return;
+    }
+
+    if (!isRoot && !SCANNABLE_TYPES.has(node.type)) {
+      return;
+    }
+
+    for (const child of node.children) {
+      walkScanNode(child, false);
+    }
   }
 }
 
-async function inspectNode(node) {
-  const diagnostic = baseDiagnostic(node);
+async function inspectCandidate(node, order) {
+  const base = buildBaseOccurrence(node, order);
+  const classification = await classifyInstance(node);
+  const diagnostic = {
+    ...base,
+    classification: classification.classification,
+    reason: classification.reason,
+    rawOrphanName: classification.rawOrphanName || null,
+    error: classification.error || null
+  };
 
-  if (node.type !== "INSTANCE") {
-    diagnostic.classification = "not-instance";
-    diagnostic.repairPossible = "no";
-    return diagnostic;
+  if (classification.classification !== "missing-variant" || !classification.repairable) {
+    return { occurrence: null, diagnostic };
   }
 
-  const mainResult = await getMainComponentResult(node);
-  diagnostic.mainComponent = mainResult;
+  const suggestion = scoreClosestVariant(classification.missingVariantProperties, classification.siblingVariants, classification.defaultVariantId);
+  const occurrence = {
+    ...base,
+    classification: "missing-variant",
+    confidence: "high",
+    componentSet: classification.componentSet,
+    missingVariantProperties: classification.missingVariantProperties,
+    rawOrphanName: classification.rawOrphanName,
+    siblingVariants: classification.siblingVariants,
+    suggestedVariantId: suggestion ? suggestion.variant.id : null,
+    suggestionExplanation: suggestion ? suggestion.explanation : null
+  };
 
-  if (!mainResult.ok || !mainResult.component) {
-    diagnostic.classification = "missing-main-component-or-inaccessible";
-    diagnostic.repairPossible = "no";
-    return diagnostic;
-  }
-
-  diagnostic.associatedComponent = summarizeNode(mainResult.component);
-  diagnostic.componentSet = summarizeComponentSet(mainResult.component.parent);
-  diagnostic.componentPropertyDefinitions = getComponentPropertyDefinitions(mainResult.component.parent);
-  diagnostic.siblingVariants = getSiblingVariants(mainResult.component.parent);
-  diagnostic.validVariantMatches = getValidVariantMatches(node, diagnostic.siblingVariants);
-
-  if (isOrphanVariantComponent(mainResult.component)) {
-    const parsedVariantName = parseOrphanVariantName(mainResult.component.name);
-    const componentSet = parsedVariantName ? findComponentSetByName(parsedVariantName.componentSetName) : null;
-    const parsedVariant = parsedVariantName
-      ? mapOrphanVariantParts(parsedVariantName, componentSet)
-      : null;
-
-    diagnostic.orphanVariant = parsedVariant;
-    diagnostic.componentSet = summarizeComponentSet(componentSet);
-    diagnostic.componentPropertyDefinitions = getComponentPropertyDefinitions(componentSet);
-    diagnostic.siblingVariants = getSiblingVariants(componentSet);
-    diagnostic.validVariantMatches = parsedVariant
-      ? getValidVariantMatchesFromProperties(parsedVariant.variantProperties, diagnostic.siblingVariants)
-      : [];
-    diagnostic.classification = "missing-variant";
-    diagnostic.repairPossible = diagnostic.siblingVariants.length > 0 ? "yes" : "unknown";
-    return diagnostic;
-  }
-
-  if (!diagnostic.componentSet) {
-    diagnostic.classification = "healthy-instance-without-component-set";
-    diagnostic.repairPossible = "no";
-    return diagnostic;
-  }
-
-  if (diagnostic.validVariantMatches.length > 0) {
-    diagnostic.classification = "healthy-instance";
-    diagnostic.repairPossible = "no";
-    return diagnostic;
-  }
-
-  if (Object.keys(diagnostic.variantProperties || {}).length === 0) {
-    diagnostic.classification = "unknown-no-variant-properties";
-    diagnostic.repairPossible = diagnostic.siblingVariants.length > 0 ? "unknown" : "no";
-    return diagnostic;
-  }
-
-  diagnostic.classification = "possible-missing-variant";
-  diagnostic.repairPossible = diagnostic.siblingVariants.length > 0 ? "yes" : "unknown";
-  return diagnostic;
+  return { occurrence, diagnostic };
 }
 
-function baseDiagnostic(node) {
+function buildBaseOccurrence(node, order) {
+  const page = findPageForNode(node);
   return {
     id: node.id,
     name: node.name,
     type: node.type,
-    page: figma.currentPage.name,
-    parentChain: getParentChain(node),
-    componentProperties: readPlain(() => node.componentProperties || null),
-    variantProperties: readPlain(() => node.variantProperties || null),
-    mainComponent: null,
-    associatedComponent: null,
-    componentSet: null,
-    componentPropertyDefinitions: null,
-    siblingVariants: [],
-    validVariantMatches: [],
-    orphanVariant: null,
-    classification: "unknown",
-    repairPossible: "unknown"
+    pageId: page ? page.id : null,
+    pageName: page ? page.name : "Unknown page",
+    pageOrder: page ? figma.root.children.indexOf(page) : Number.MAX_SAFE_INTEGER,
+    documentOrder: order,
+    parentContext: getMeaningfulParent(node),
+    breadcrumb: getBreadcrumb(node)
+  };
+}
+
+async function classifyInstance(instance) {
+  if (!instance || instance.type !== "INSTANCE") {
+    return {
+      classification: "not-instance",
+      repairable: false,
+      reason: "Only component instances can have missing variants."
+    };
+  }
+
+  const mainResult = await getMainComponentResult(instance);
+  if (!mainResult.ok) {
+    return {
+      classification: isComponentSetError(mainResult.error) ? "missing-main-component" : "unknown",
+      repairable: false,
+      reason: isComponentSetError(mainResult.error)
+        ? "Excluded because this looks like a missing main component, not a missing variant."
+        : "Main component could not be read safely.",
+      error: mainResult.error
+    };
+  }
+
+  const component = mainResult.component;
+  if (!component) {
+    return {
+      classification: "missing-main-component",
+      repairable: false,
+      reason: "Excluded because the instance has no readable main component."
+    };
+  }
+
+  if (!isOrphanVariantComponent(component)) {
+    const variantProperties = readPlain(() => instance.variantProperties || {});
+    const componentProperties = readPlain(() => instance.componentProperties || {});
+    if (variantProperties && variantProperties.error || componentProperties && componentProperties.error) {
+      const error = variantProperties && variantProperties.error ? variantProperties.error : componentProperties.error;
+      if (isComponentSetError(error)) {
+        return {
+          classification: "missing-main-component",
+          repairable: false,
+          reason: "Excluded because component property reads match Figma's missing-main-component error shape.",
+          error
+        };
+      }
+    }
+
+    return {
+      classification: "healthy-or-nonvariant-instance",
+      repairable: false,
+      reason: "Main component is still attached to a component source."
+    };
+  }
+
+  const parsed = parseOrphanVariantName(component.name);
+  if (!parsed) {
+    return {
+      classification: "unknown",
+      repairable: false,
+      reason: "Orphan component name did not match the verified variant naming shape.",
+      rawOrphanName: component.name
+    };
+  }
+
+  const componentSet = findComponentSetByName(parsed.componentSetName);
+  if (!componentSet) {
+    return {
+      classification: "unknown",
+      repairable: false,
+      reason: "No component set with the parsed orphan name was found in this file.",
+      rawOrphanName: component.name
+    };
+  }
+
+  const siblingVariants = getSiblingVariants(componentSet);
+  if (siblingVariants.length === 0) {
+    return {
+      classification: "unknown",
+      repairable: false,
+      reason: "The matching component set has no enumerable sibling variants.",
+      rawOrphanName: component.name
+    };
+  }
+
+  const mapped = mapOrphanVariantParts(parsed, getVariantDefinitions(componentSet));
+  return {
+    classification: "missing-variant",
+    repairable: true,
+    reason: "High-confidence missing variant: orphan component plus matching component set and valid siblings.",
+    rawOrphanName: component.name,
+    componentSet: summarizeComponentSet(componentSet),
+    missingVariantProperties: mapped.variantProperties,
+    siblingVariants,
+    defaultVariantId: componentSet.defaultVariant ? componentSet.defaultVariant.id : null
   };
 }
 
 async function getMainComponentResult(instance) {
   try {
     const component = await instance.getMainComponentAsync();
-    return {
-      ok: true,
-      component: component || null,
-      summary: component ? summarizeNode(component) : null,
-      error: null
-    };
+    return { ok: true, component: component || null, error: null };
   } catch (error) {
-    return {
-      ok: false,
-      component: null,
-      summary: null,
-      error: error && error.message ? error.message : String(error)
-    };
+    return { ok: false, component: null, error: formatError(error) };
   }
 }
 
-function summarizeNode(node) {
-  if (!node) {
-    return null;
-  }
-
-  return {
-    id: node.id,
-    name: node.name,
-    type: node.type,
-    parentId: node.parent ? node.parent.id : null,
-    parentName: node.parent ? node.parent.name : null,
-    parentType: node.parent ? node.parent.type : null,
-    variantProperties: readPlain(() => node.variantProperties || null)
-  };
-}
-
-function summarizeComponentSet(node) {
-  if (!node || node.type !== "COMPONENT_SET") {
-    return null;
-  }
-
-  return {
-    id: node.id,
-    name: node.name,
-    type: node.type,
-    defaultVariant: node.defaultVariant ? summarizeNode(node.defaultVariant) : null,
-    childCount: node.children.length,
-    variantGroupProperties: readPlain(() => node.variantGroupProperties || null)
-  };
-}
-
-function getComponentPropertyDefinitions(node) {
-  if (!node || !("componentPropertyDefinitions" in node)) {
-    return null;
-  }
-
-  return readPlain(() => node.componentPropertyDefinitions);
-}
-
-function getSiblingVariants(node) {
-  if (!node || node.type !== "COMPONENT_SET") {
-    return [];
-  }
-
-  return node.children
-    .filter((child) => child.type === "COMPONENT")
-    .map((component) => ({
-      id: component.id,
-      name: component.name,
-      variantProperties: readPlain(() => component.variantProperties || null)
-    }));
-}
-
-function getValidVariantMatches(instance, siblingVariants) {
-  const instanceProperties = readPlain(() => instance.variantProperties || {}) || {};
-
-  if (instanceProperties.error) {
-    return [];
-  }
-
-  const propertyNames = Object.keys(instanceProperties);
-
-  if (propertyNames.length === 0) {
-    return [];
-  }
-
-  return siblingVariants.filter((variant) => {
-    const variantProperties = variant.variantProperties || {};
-    return propertyNames.every((name) => variantProperties[name] === instanceProperties[name]);
-  });
-}
-
-function getValidVariantMatchesFromProperties(properties, siblingVariants) {
-  if (!properties || properties.error) {
-    return [];
-  }
-
-  const propertyNames = Object.keys(properties || {});
-
-  if (propertyNames.length === 0) {
-    return [];
-  }
-
-  return siblingVariants.filter((variant) => {
-    const variantProperties = variant.variantProperties || {};
-    return propertyNames.every((name) => variantProperties[name] === properties[name]);
-  });
+function isComponentSetError(error) {
+  return String(error || "").toLowerCase().includes("component set");
 }
 
 function isOrphanVariantComponent(component) {
@@ -287,107 +363,291 @@ function isOrphanVariantComponent(component) {
 }
 
 function parseOrphanVariantName(name) {
-  const parts = name.split("/");
-
-  if (parts.length < 2) {
+  const parts = String(name || "").split("/");
+  if (parts.length < 2 || !parts[0]) {
     return null;
   }
 
   return {
     componentSetName: parts[0],
-    rawVariantValues: parts.slice(1),
-    variantProperties: {}
+    rawVariantValues: parts.slice(1).filter(Boolean)
   };
 }
 
-function mapOrphanVariantParts(parsedVariantName, componentSet) {
-  if (!componentSet) {
-    return parsedVariantName;
-  }
-
-  const definitions = getComponentPropertyDefinitions(componentSet) || {};
-  if (definitions.error) {
-    return parsedVariantName;
-  }
-
-  const variantPropertyNames = Object.keys(definitions).filter((propertyName) => {
-    return definitions[propertyName] && definitions[propertyName].type === "VARIANT";
-  });
-
+function mapOrphanVariantParts(parsed, definitions) {
+  const variantDefinitions = getVariantDefinitionEntries(definitions);
   const variantProperties = {};
-  for (let index = 0; index < variantPropertyNames.length; index += 1) {
-    variantProperties[variantPropertyNames[index]] = parsedVariantName.rawVariantValues[index];
+
+  for (let index = 0; index < parsed.rawVariantValues.length; index += 1) {
+    const definition = variantDefinitions[index];
+    const propertyName = definition ? definition.name : `Variant ${index + 1}`;
+    variantProperties[propertyName] = parsed.rawVariantValues[index];
   }
 
   return {
-    componentSetName: parsedVariantName.componentSetName,
-    rawVariantValues: parsedVariantName.rawVariantValues,
+    componentSetName: parsed.componentSetName,
+    rawVariantValues: parsed.rawVariantValues,
     variantProperties
   };
+}
+
+function getVariantDefinitionEntries(definitions) {
+  return Object.entries(definitions || {})
+    .filter(([, definition]) => definition && definition.type === "VARIANT")
+    .map(([name, definition]) => ({ name, definition }));
 }
 
 function findComponentSetByName(name) {
   for (const page of figma.root.children) {
     const match = page.findOne((node) => node.type === "COMPONENT_SET" && node.name === name);
-
     if (match) {
       return match;
     }
   }
-
   return null;
 }
 
-async function swapInstance(instanceId, componentId) {
+function getVariantDefinitions(componentSet) {
+  return readPlain(() => componentSet.componentPropertyDefinitions || componentSet.variantGroupProperties || {});
+}
+
+function summarizeComponentSet(componentSet) {
+  return {
+    id: componentSet.id,
+    name: componentSet.name,
+    defaultVariantId: componentSet.defaultVariant ? componentSet.defaultVariant.id : null,
+    childCount: componentSet.children.length
+  };
+}
+
+function getSiblingVariants(componentSet) {
+  const definitions = getVariantDefinitions(componentSet);
+  return componentSet.children
+    .filter((child) => child.type === "COMPONENT")
+    .map((component, index) => ({
+      id: component.id,
+      name: component.name,
+      documentOrder: index,
+      variantProperties: readPlain(() => component.variantProperties || {}) || {},
+      chips: variantPropertiesToChips(readPlain(() => component.variantProperties || {}) || {}, definitions)
+    }));
+}
+
+function variantPropertiesToChips(properties) {
+  return Object.entries(properties || {}).map(([name, value]) => ({ name, value }));
+}
+
+function scoreClosestVariant(missingProperties, siblingVariants, defaultVariantId) {
+  if (!siblingVariants || siblingVariants.length === 0) {
+    return null;
+  }
+
+  const missingEntries = Object.entries(missingProperties || {});
+  const scored = siblingVariants.map((variant, index) => {
+    let matches = 0;
+    for (const [name, value] of missingEntries) {
+      if (variant.variantProperties && variant.variantProperties[name] === value) {
+        matches += 1;
+      }
+    }
+
+    return {
+      variant,
+      matches,
+      isDefault: defaultVariantId && variant.id === defaultVariantId,
+      order: typeof variant.documentOrder === "number" ? variant.documentOrder : index
+    };
+  });
+
+  scored.sort((a, b) => {
+    if (b.matches !== a.matches) {
+      return b.matches - a.matches;
+    }
+    if (a.isDefault !== b.isDefault) {
+      return a.isDefault ? -1 : 1;
+    }
+    return a.order - b.order;
+  });
+
+  const winner = scored[0];
+  const total = missingEntries.length;
+  return {
+    variant: winner.variant,
+    score: winner.matches,
+    explanation: total > 0
+      ? `${winner.matches} of ${total} missing variant properties match. Ties prefer the default variant, then document order.`
+      : "No reconstructed properties were available. Suggestion falls back to default variant, then document order."
+  };
+}
+
+function sortOccurrences(occurrences) {
+  return [...occurrences].sort((a, b) => {
+    const groupCompare = a.componentSet.name.localeCompare(b.componentSet.name);
+    if (groupCompare !== 0) {
+      return groupCompare;
+    }
+    if (a.pageOrder !== b.pageOrder) {
+      return a.pageOrder - b.pageOrder;
+    }
+    return a.documentOrder - b.documentOrder;
+  });
+}
+
+function createQueueState(existingState, incomingOccurrences) {
+  const previousDone = existingState && existingState.doneById ? existingState.doneById : {};
+  const previousActiveId = existingState ? existingState.activeId : null;
+  const occurrences = incomingOccurrences.map((occurrence) => ({
+    ...occurrence,
+    done: Boolean(previousDone[occurrence.id]),
+    stillDetected: Boolean(previousDone[occurrence.id])
+  }));
+  const hasPreviousActive = occurrences.some((occurrence) => occurrence.id === previousActiveId);
+
+  return {
+    occurrences,
+    activeId: hasPreviousActive ? previousActiveId : occurrences[0] ? occurrences[0].id : null,
+    doneById: occurrences.reduce((doneById, occurrence) => {
+      doneById[occurrence.id] = occurrence.done;
+      return doneById;
+    }, {})
+  };
+}
+
+function moveQueue(occurrences, activeId, direction) {
+  if (occurrences.length === 0) {
+    return null;
+  }
+
+  const activeIndex = Math.max(0, occurrences.findIndex((item) => item.id === activeId));
+  const step = direction === "previous" ? -1 : 1;
+
+  for (let offset = 1; offset <= occurrences.length; offset += 1) {
+    const index = (activeIndex + offset * step + occurrences.length) % occurrences.length;
+    if (!occurrences[index].done) {
+      return occurrences[index].id;
+    }
+  }
+
+  return activeId || occurrences[0].id;
+}
+
+async function goToNode(nodeId) {
+  const node = await figma.getNodeByIdAsync(nodeId);
+  if (!node) {
+    figma.ui.postMessage({
+      type: "go-to-result",
+      payload: { ok: false, nodeId, error: "Node no longer exists." }
+    });
+    return;
+  }
+
+  const page = findPageForNode(node);
+  if (page) {
+    figma.currentPage = page;
+  }
+  figma.currentPage.selection = [node];
+  figma.viewport.scrollAndZoomIntoView([node]);
+  figma.ui.postMessage({
+    type: "go-to-result",
+    payload: { ok: true, nodeId }
+  });
+}
+
+async function checkOccurrence(requestId, nodeId) {
+  const node = await figma.getNodeByIdAsync(nodeId);
+  if (!node) {
+    figma.ui.postMessage({
+      type: "check-result",
+      payload: { requestId, nodeId, present: false, stillMissingVariant: false }
+    });
+    return;
+  }
+
+  const classification = await classifyInstance(node);
+  figma.ui.postMessage({
+    type: "check-result",
+    payload: {
+      requestId,
+      nodeId,
+      present: true,
+      stillMissingVariant: classification.classification === "missing-variant" && classification.repairable,
+      classification: classification.classification
+    }
+  });
+}
+
+async function repairOccurrence(requestId, nodeId, componentId) {
   try {
-    const instance = await figma.getNodeByIdAsync(instanceId);
+    const node = await figma.getNodeByIdAsync(nodeId);
     const component = await figma.getNodeByIdAsync(componentId);
 
-    if (!instance || instance.type !== "INSTANCE") {
+    if (!node || node.type !== "INSTANCE") {
       throw new Error("Target node is no longer an instance.");
     }
 
     if (!component || component.type !== "COMPONENT") {
-      throw new Error("Replacement node is no longer a component.");
+      throw new Error("Replacement variant is no longer available.");
     }
 
-    const before = await inspectNode(instance);
-    instance.swapComponent(component);
-    const after = await inspectNode(instance);
-
+    node.swapComponent(component);
+    const classification = await classifyInstance(node);
     figma.ui.postMessage({
-      type: "swap-result",
+      type: "repair-result",
       payload: {
+        requestId,
+        nodeId,
         ok: true,
-        before,
-        after
+        stillMissingVariant: classification.classification === "missing-variant" && classification.repairable
       }
     });
   } catch (error) {
     figma.ui.postMessage({
-      type: "swap-result",
+      type: "repair-result",
       payload: {
+        requestId,
+        nodeId,
         ok: false,
-        error: error && error.message ? error.message : String(error)
+        error: formatError(error)
       }
     });
   }
 }
 
-function getParentChain(node) {
-  const chain = [];
-  let current = node.parent;
+function findPageForNode(node) {
+  let current = node;
+  while (current && current.type !== "PAGE") {
+    current = current.parent;
+  }
+  return current || null;
+}
 
+function getMeaningfulParent(node) {
+  let current = node.parent;
   while (current) {
-    chain.push({
+    if (MEANINGFUL_PARENT_TYPES.has(current.type)) {
+      return {
+        id: current.id,
+        name: current.name,
+        type: current.type
+      };
+    }
+    current = current.parent;
+  }
+  return null;
+}
+
+function getBreadcrumb(node) {
+  const parts = [];
+  let current = node;
+  while (current) {
+    parts.unshift({
       id: current.id,
       name: current.name,
       type: current.type
     });
     current = current.parent;
   }
-
-  return chain;
+  return parts;
 }
 
 function countChildren(node) {
@@ -402,26 +662,33 @@ function countChildren(node) {
   return count;
 }
 
-function clonePlain(value) {
-  if (value === null || value === undefined) {
-    return value;
-  }
-
-  try {
-    return JSON.parse(JSON.stringify(value));
-  } catch (error) {
-    return {
-      error: error && error.message ? error.message : String(error)
-    };
-  }
+function waitForUi() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 function readPlain(readValue) {
   try {
-    return clonePlain(readValue());
+    const value = readValue();
+    return value === undefined ? null : JSON.parse(JSON.stringify(value));
   } catch (error) {
-    return {
-      error: error && error.message ? error.message : String(error)
-    };
+    return { error: formatError(error) };
   }
+}
+
+function formatError(error) {
+  return error && error.message ? error.message : String(error);
+}
+
+if (typeof module !== "undefined") {
+  module.exports = {
+    collectScanNodes,
+    createQueueState,
+    isComponentSetError,
+    isOrphanVariantComponent,
+    mapOrphanVariantParts,
+    moveQueue,
+    parseOrphanVariantName,
+    scoreClosestVariant,
+    sortOccurrences
+  };
 }
