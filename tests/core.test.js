@@ -113,6 +113,14 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
   assert.match(uiSource, /classification !== "missing-variant"/);
 });
 
+test("whole-file checklist includes select all and deselect all controls", () => {
+  assert.match(uiSource, /id="select-all-pages"/);
+  assert.match(uiSource, /id="deselect-all-pages"/);
+  assert.match(uiSource, /Select all/);
+  assert.match(uiSource, /Deselect all/);
+  assert.match(uiSource, /state\.selectedPageIds = new Set\(state\.launch\.pages\.map/);
+});
+
 test("shipped plugin sources avoid object and array spread syntax for Figma parser compatibility", () => {
   const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
   assert.doesNotMatch(codeSource, /(^|[,{[(]\s*)\.\.\.[A-Za-z_$]/m);
