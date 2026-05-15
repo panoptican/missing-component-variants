@@ -100,19 +100,6 @@
       text-align: right;
     }
 
-    .window-controls {
-      display: flex;
-      gap: 6px;
-    }
-
-    .window-controls button {
-      width: 32px;
-      height: 32px;
-      padding: 0;
-      font-size: 15px;
-      line-height: 1;
-    }
-
     .resize-grip {
       position: fixed;
       right: 0;
@@ -556,24 +543,44 @@
     }
 
     .missing-variant-row {
+      position: relative;
       display: grid;
       grid-template-columns: minmax(76px, 0.65fr) minmax(90px, 1fr) auto;
       gap: 4px 8px;
       align-items: start;
-      padding: 7px 8px;
+      overflow: hidden;
+      padding: 7px 8px 7px 12px;
       border: 1px solid var(--figma-color-border);
       border-radius: 6px;
       background: var(--figma-color-bg-secondary);
     }
 
+    .missing-variant-row::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 2px;
+      background: var(--figma-color-border);
+    }
+
     .missing-variant-row.warning {
-      background: var(--figma-color-bg-warning-secondary, var(--figma-color-bg-secondary));
+      border-color: var(--figma-color-border-warning, var(--figma-color-border));
+      background: var(--figma-color-bg-secondary);
       color: var(--figma-color-text);
     }
 
+    .missing-variant-row.warning::before {
+      background: var(--figma-color-bg-warning, var(--figma-color-border-warning, var(--figma-color-border)));
+    }
+
     .missing-variant-row.danger {
-      background: var(--figma-color-bg-danger-secondary, var(--figma-color-bg-secondary));
+      border-color: var(--figma-color-border-danger, var(--figma-color-border));
+      background: var(--figma-color-bg-secondary);
       color: var(--figma-color-text);
+    }
+
+    .missing-variant-row.danger::before {
+      background: var(--figma-color-bg-danger, var(--figma-color-border-danger, var(--figma-color-border)));
     }
 
     .missing-variant-name {
@@ -845,10 +852,6 @@
     <header class="topbar">
       <div class="topbar-actions" id="topbar-actions"></div>
       <div class="status" id="status" aria-live="polite">Loading...</div>
-      <div class="window-controls" aria-label="Window size controls">
-        <button id="compact-window" type="button" title="Compact window" aria-label="Compact window">↙</button>
-        <button id="large-window" type="button" title="Large window" aria-label="Large window">↗</button>
-      </div>
     </header>
     <main id="main"></main>
     <button class="resize-grip" id="resize-grip" type="button" title="Drag to resize" aria-label="Drag to resize"></button>
@@ -859,8 +862,6 @@
     const app = document.querySelector(".app");
     const status = document.getElementById("status");
     const topbarActions = document.getElementById("topbar-actions");
-    const compactWindow = document.getElementById("compact-window");
-    const largeWindow = document.getElementById("large-window");
     const resizeGrip = document.getElementById("resize-grip");
 
     const windowSize = {
@@ -1007,14 +1008,6 @@
     });
 
     function setupWindowControls() {
-      compactWindow.addEventListener("click", () => {
-        requestWindowResize(windowSize.defaultWidth, windowSize.defaultHeight);
-      });
-
-      largeWindow.addEventListener("click", () => {
-        requestWindowResize(windowSize.largeWidth, windowSize.largeHeight);
-      });
-
       resizeGrip.addEventListener("pointerdown", (event) => {
         event.preventDefault();
         const startX = event.clientX;
