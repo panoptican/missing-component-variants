@@ -182,6 +182,19 @@
       font-weight: 600;
     }
 
+    button.group-header {
+      width: 100%;
+      border: 0;
+      border-radius: 0;
+      color: var(--figma-color-text);
+      text-align: left;
+    }
+
+    .group-caret {
+      width: 12px;
+      color: var(--figma-color-text-secondary);
+    }
+
     .group-header .progress {
       margin-left: auto;
       color: var(--figma-color-text-secondary);
@@ -272,6 +285,22 @@
       background: var(--figma-color-bg-tertiary);
     }
 
+    .chip.warning {
+      background: var(--figma-color-bg-warning);
+      color: var(--figma-color-text-warning);
+    }
+
+    .chip.danger {
+      background: var(--figma-color-bg-danger);
+      color: var(--figma-color-text-danger);
+    }
+
+    .chip-note {
+      width: 100%;
+      color: var(--figma-color-text-secondary);
+      font-size: 11px;
+    }
+
     .variant-list {
       display: grid;
       gap: 8px;
@@ -345,7 +374,8 @@
       activeId: null,
       selectedVariantId: null,
       skippedInstanceChildren: 0,
-      pendingChecks: {}
+      pendingChecks: {},
+      collapsedGroups: {}
     };
 
     parent.postMessage({ pluginMessage: { type: "ui-ready" } }, "*");
@@ -566,11 +596,12 @@
 
       return `${groupFindings().map((group) => `
         <section class="group">
-          <div class="group-header">
+          <button class="group-header" data-group-name="${escapeHtml(group.name)}">
+            <span class="group-caret">${state.collapsedGroups[group.name] ? ">" : "v"}</span>
             <span>${escapeHtml(group.name)}</span>
             <span class="progress">${group.doneCount}/${group.items.length} done</span>
-          </div>
-          ${group.items.map(renderResultRow).join("")}
+          </button>
+          ${state.collapsedGroups[group.name] ? "" : group.items.map(renderResultRow).join("")}
         </section>
       `).join("")}${renderSkipNote()}`;
     }
@@ -606,7 +637,7 @@
         </div>
         <div class="section">
           <h3>Missing variant</h3>
-          <div class="chip-list">${renderChips(item.missingVariantProperties)}</div>
+          <div class="chip-list">${renderMissingVariantChips(item)}</div>
           <div class="muted">Raw orphan component: ${escapeHtml(item.rawOrphanName)}</div>
         </div>
         <div class="section">
@@ -664,6 +695,26 @@
       return entries.map(([name, value]) => `<span class="chip"><strong>${escapeHtml(name)}</strong>${escapeHtml(value)}</span>`).join("");
     }
 
+    function renderMissingVariantChips(item) {
+      const chips = item.missingVariantChips || Object.entries(item.missingVariantProperties || {}).map(([name, value]) => ({
+        name,
+        value,
+        status: "ok",
+        note: ""
+      }));
+      const notes = chips.filter((chip) => chip.status !== "ok" && chip.note);
+      return `
+        ${chips.map((chip) => `
+          <span class="chip ${chip.status === "missing-dimension" ? "danger" : chip.status === "missing-value" ? "warning" : ""}" title="${escapeHtml(chip.note || "")}">
+            <strong>${escapeHtml(chip.name)}</strong>${escapeHtml(chip.value)}
+          </span>
+        `).join("")}
+        ${notes.map((chip) => `
+          <span class="chip-note">${escapeHtml(chip.name)}: ${escapeHtml(chip.note)}</span>
+        `).join("")}
+      `;
+    }
+
     function renderSkipNote() {
       if (!state.skippedInstanceChildren) {
         return "";
@@ -676,6 +727,14 @@
     }
 
     function wireWorkspace() {
+      for (const header of main.querySelectorAll("[data-group-name]")) {
+        header.addEventListener("click", () => {
+          const groupName = header.dataset.groupName;
+          state.collapsedGroups[groupName] = !state.collapsedGroups[groupName];
+          renderWorkspace();
+        });
+      }
+
       for (const row of main.querySelectorAll("[data-row-id]")) {
         row.addEventListener("click", (event) => {
           if (event.target.matches("input")) {

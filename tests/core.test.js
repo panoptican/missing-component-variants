@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const {
+  buildMissingVariantChips,
   createTraversalState,
   createQueueState,
   isComponentSetError,
@@ -40,6 +41,36 @@ test("maps orphan variant parts using variant property definition order", () => 
     size: ".large",
     state: "enabled"
   });
+});
+
+test("missing variant chips identify unknown dimensions and invalid values", () => {
+  const mapped = mapOrphanVariantParts(
+    {
+      componentSetName: "Badge",
+      rawVariantValues: ["sm", "Pill", "False", "Gray"]
+    },
+    {
+      Size: { type: "VARIANT" },
+      Type: { type: "VARIANT" },
+      Color: { type: "VARIANT" }
+    }
+  );
+  const chips = buildMissingVariantChips(mapped, {
+    Size: { type: "VARIANT" },
+    Type: { type: "VARIANT" },
+    Color: { type: "VARIANT" }
+  }, [
+    variant("a", { Size: "md", Type: "Badge", Color: "Brand" }, 0),
+    variant("b", { Size: "md", Type: "Pill", Color: "Error" }, 1)
+  ]);
+
+  assert.deepEqual(chips.map((chip) => chip.status), [
+    "missing-value",
+    "ok",
+    "missing-value",
+    "missing-dimension"
+  ]);
+  assert.equal(chips[3].name, "Unknown dimension 4");
 });
 
 test("identifies component-set errors as missing main component diagnostics", () => {
@@ -116,6 +147,14 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
   assert.match(uiSource, /Diagnostics/);
   assert.match(uiSource, /excluded or unknown instance/);
   assert.match(uiSource, /classification !== "missing-variant"/);
+});
+
+test("results groups are collapsible and missing dimensions are visually called out", () => {
+  assert.match(uiSource, /collapsedGroups/);
+  assert.match(uiSource, /data-group-name/);
+  assert.match(uiSource, /renderMissingVariantChips/);
+  assert.match(uiSource, /missing-dimension/);
+  assert.match(uiSource, /missing-value/);
 });
 
 test("whole-file checklist includes select all and deselect all controls", () => {
