@@ -64,6 +64,14 @@
       min-height: 0;
     }
 
+    .app.launch-mode {
+      grid-template-rows: minmax(0, 1fr);
+    }
+
+    .app.launch-mode .topbar {
+      display: none;
+    }
+
     main {
       min-height: 0;
     }
@@ -136,14 +144,21 @@
 
     .launch {
       display: grid;
+      grid-template-rows: auto auto minmax(0, auto) auto;
       gap: 16px;
       max-width: 640px;
+      min-height: 0;
       padding: 22px;
     }
 
     .launch h1 {
       margin: 0;
       font-size: 18px;
+    }
+
+    .launch-header {
+      display: grid;
+      gap: 4px;
     }
 
     .scope-grid {
@@ -155,7 +170,8 @@
     .scope-card {
       display: grid;
       gap: 4px;
-      min-height: 86px;
+      min-height: 82px;
+      align-content: start;
       padding: 10px;
       border: 1px solid var(--figma-color-border);
       border-radius: 8px;
@@ -171,7 +187,8 @@
     .page-list {
       display: grid;
       gap: 6px;
-      max-height: 180px;
+      min-height: 220px;
+      max-height: min(320px, calc(100vh - 330px));
       overflow: auto;
       padding: 10px;
       border: 1px solid var(--figma-color-border);
@@ -181,9 +198,15 @@
 
     .page-list-actions {
       display: flex;
-      justify-content: flex-end;
+      align-items: center;
+      justify-content: space-between;
       gap: 6px;
       margin-bottom: 6px;
+    }
+
+    .page-list-count {
+      color: var(--figma-color-text-secondary);
+      font-size: 11px;
     }
 
     .page-list-actions button {
@@ -203,6 +226,17 @@
       display: flex;
       align-items: flex-start;
       gap: 8px;
+    }
+
+    .launch-footer {
+      position: sticky;
+      bottom: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 4px;
+      background: var(--figma-color-bg);
     }
 
     .workspace {
@@ -802,6 +836,7 @@
 
   <script>
     const main = document.getElementById("main");
+    const app = document.querySelector(".app");
     const status = document.getElementById("status");
     const topbarActions = document.getElementById("topbar-actions");
     const compactWindow = document.getElementById("compact-window");
@@ -812,7 +847,7 @@
       minWidth: 520,
       minHeight: 420,
       defaultWidth: 720,
-      defaultHeight: 640,
+      defaultHeight: 680,
       largeWidth: 1040,
       largeHeight: 760,
       maxWidth: 1200,
@@ -855,6 +890,7 @@
         state.selectedPageIds = new Set(message.payload.pages.map((page) => page.id));
         state.scope = message.payload.selectionCount > 0 ? "selection" : "current-page";
         render();
+        requestLaunchResize();
       }
 
       if (message.type === "scan-started") {
@@ -1000,8 +1036,10 @@
     function render() {
       renderTopbar();
       if (!state.findings.length && state.scanStatus === "idle") {
+        app.classList.add("launch-mode");
         renderLaunch();
       } else {
+        app.classList.remove("launch-mode");
         renderWorkspace();
       }
     }
@@ -1037,7 +1075,7 @@
     function renderLaunch() {
       main.innerHTML = `
         <section class="launch">
-          <div>
+          <div class="launch-header">
             <h1>Missing component variants</h1>
             <p class="muted">This scans for instances whose component exists but selected variant is missing.</p>
           </div>
@@ -1047,7 +1085,8 @@
             ${scopeCard("whole-file", "Whole file", "Choose pages before scanning", false)}
           </div>
           ${state.scope === "whole-file" ? renderPageChecklist() : ""}
-          <div class="button-row">
+          <div class="launch-footer">
+            <span class="muted">${escapeHtml(launchScanSummary())}</span>
             <button class="primary" id="start-scan">Start scan</button>
           </div>
         </section>
@@ -1057,6 +1096,7 @@
         button.addEventListener("click", () => {
           state.scope = button.dataset.scope;
           render();
+          requestLaunchResize();
         });
       }
 
@@ -1079,7 +1119,26 @@
         renderLaunch();
       });
       bind("start-scan", () => startScan());
-      status.textContent = "Ready";
+      status.textContent = launchScanSummary();
+    }
+
+    function requestLaunchResize() {
+      if (state.scope === "whole-file") {
+        requestWindowResize(windowSize.defaultWidth, windowSize.defaultHeight);
+        return;
+      }
+      requestWindowResize(windowSize.defaultWidth, windowSize.minHeight);
+    }
+
+    function launchScanSummary() {
+      if (state.scope === "selection") {
+        return `${state.launch.selectionCount} selected node${state.launch.selectionCount === 1 ? "" : "s"}`;
+      }
+      if (state.scope === "whole-file") {
+        const count = state.selectedPageIds.size;
+        return `${count} page${count === 1 ? "" : "s"} selected`;
+      }
+      return "Ready to scan the current page";
     }
 
     function scopeCard(scope, title, description, disabled) {
@@ -1092,10 +1151,15 @@
     }
 
     function renderPageChecklist() {
+      const selectedCount = state.selectedPageIds.size;
+      const totalCount = state.launch.pages.length;
       return `
         <div class="page-list-actions">
-          <button id="select-all-pages" type="button">Select all</button>
-          <button id="deselect-all-pages" type="button">Deselect all</button>
+          <span class="page-list-count">${selectedCount}/${totalCount} pages selected</span>
+          <span>
+            <button id="select-all-pages" type="button">Select all</button>
+            <button id="deselect-all-pages" type="button">Deselect all</button>
+          </span>
         </div>
         <div class="page-list">
           ${state.launch.pages.map((page) => `
