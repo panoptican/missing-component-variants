@@ -516,7 +516,7 @@
       main.innerHTML = `
         <div class="workspace">
           <section class="results" id="results">${renderGroups()}</section>
-          <section class="details">${renderDetails()}</section>
+          <section class="details">${renderDetails()}${renderDiagnostics()}</section>
         </div>
       `;
       wireWorkspace();
@@ -581,6 +581,28 @@
           <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.</p>
           <div class="variant-list">${item.siblingVariants.map((variant) => renderVariantOption(item, variant)).join("")}</div>
           <button class="primary" id="repair" ${state.selectedVariantId ? "" : "disabled"}>Confirm swap</button>
+        </div>
+      `;
+    }
+
+    function renderDiagnostics() {
+      if (!state.diagnostics.length) {
+        return "";
+      }
+
+      const excluded = state.diagnostics.filter((item) => item.classification !== "missing-variant");
+      return `
+        <div class="section">
+          <h3>Diagnostics</h3>
+          <p class="muted">${excluded.length} excluded or unknown instance${excluded.length === 1 ? "" : "s"} kept out of the v1 queue.</p>
+          <div class="variant-list">
+            ${excluded.slice(0, 6).map((item) => `
+              <div class="variant-option">
+                <strong>${escapeHtml(item.name)}</strong>
+                <span class="muted">${escapeHtml(item.classification || "unknown")}${item.reason ? ` / ${escapeHtml(item.reason)}` : ""}</span>
+              </div>
+            `).join("")}
+          </div>
         </div>
       `;
     }
@@ -815,7 +837,7 @@
     }
 
     function isFormControl(target) {
-      return ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName);
+      return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable;
     }
 
     function escapeHtml(value) {

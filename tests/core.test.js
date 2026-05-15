@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const {
   createQueueState,
@@ -10,6 +12,8 @@ const {
   scoreClosestVariant,
   sortOccurrences
 } = require("../code.js");
+
+const uiSource = fs.readFileSync(path.join(__dirname, "../ui.html"), "utf8");
 
 test("parses orphan component names into component set and raw variant values", () => {
   assert.deepEqual(parseOrphanVariantName("Button/.primary/.large/enabled"), {
@@ -86,6 +90,27 @@ test("closest variant suggestion counts property matches and resolves ties by de
 
   assert.equal(suggestion.variant.id, "best");
   assert.equal(suggestion.score, 2);
+});
+
+test("repair workflow UI requires explicit confirmation and handles post-swap reinspection", () => {
+  assert.match(uiSource, /window\.confirm/);
+  assert.match(uiSource, /type: "repair-occurrence"/);
+  assert.match(uiSource, /type === "repair-result"/);
+  assert.ok(uiSource.includes("payload.stillMissingVariant"));
+  assert.ok(uiSource.includes("Applied. Use Cmd+Z to undo."));
+});
+
+test("queue workflow UI checks current occurrence before next and gates typing controls", () => {
+  assert.match(uiSource, /type: "check-occurrence"/);
+  assert.match(uiSource, /type === "check-result"/);
+  assert.ok(uiSource.includes('if (action === "next" && !payload.stillMissingVariant)'));
+  assert.match(uiSource, /"INPUT", "TEXTAREA", "SELECT"/);
+});
+
+test("diagnostic surface keeps excluded cases visible outside the main queue", () => {
+  assert.match(uiSource, /Diagnostics/);
+  assert.match(uiSource, /excluded or unknown instance/);
+  assert.match(uiSource, /classification !== "missing-variant"/);
 });
 
 function occurrence(id, componentSetName, pageOrder, documentOrder) {
