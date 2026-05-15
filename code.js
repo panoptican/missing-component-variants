@@ -95,6 +95,11 @@ async function runScan(scan) {
   let order = 0;
   let pendingFindings = [];
   setSkipInvisibleInstanceChildren(true);
+  const scanContext = {
+    componentSetsByName: buildComponentSetIndex(),
+    componentSetSummaryById: {},
+    siblingVariantsById: {}
+  };
 
   figma.ui.postMessage({
     type: "scan-started",
@@ -144,11 +149,7 @@ async function runScan(scan) {
       }
 
       scannedCount += 1;
-      postScanProgress(scan.id, pendingFindings, scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]), getNodeLabel(candidates[index].node));
-      pendingFindings = [];
-      await waitForUi();
-
-      const inspected = await inspectCandidate(candidates[index].node, candidates[index].order);
+      const inspected = await inspectCandidate(candidates[index].node, candidates[index].order, scanContext);
 
       if (inspected.occurrence) {
         findings.push(inspected.occurrence);
@@ -160,7 +161,7 @@ async function runScan(scan) {
       }
 
       if (scannedCount % SCAN_BATCH_SIZE === 0 || pendingFindings.length > 0) {
-        postScanProgress(scan.id, pendingFindings, scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]), null);
+        postScanProgress(scan.id, pendingFindings, scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]), getNodeLabel(candidates[index].node));
         pendingFindings = [];
         await waitForUi();
       }
@@ -284,6 +285,21 @@ function setSkipInvisibleInstanceChildren(value) {
   }
 }
 
+function buildComponentSetIndex() {
+  const index = {};
+  for (const page of figma.root.children) {
+    const componentSets = "findAllWithCriteria" in page
+      ? page.findAllWithCriteria({ types: ["COMPONENT_SET"] })
+      : page.findAll((node) => node.type === "COMPONENT_SET");
+    for (const componentSet of componentSets) {
+      if (!index[componentSet.name]) {
+        index[componentSet.name] = componentSet;
+      }
+    }
+  }
+  return index;
+}
+
 function createTraversalState(roots) {
   return {
     stack: roots.slice().reverse().map((node) => ({
@@ -347,9 +363,9 @@ function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, 
   });
 }
 
-async function inspectCandidate(node, order) {
+async function inspectCandidate(node, order, scanContext) {
   const base = buildBaseOccurrence(node, order);
-  const classification = await classifyInstance(node);
+  const classification = await classifyInstance(node, scanContext);
   const diagnostic = Object.assign({}, base, {
     classification: classification.classification,
     reason: classification.reason,
@@ -391,7 +407,7 @@ function buildBaseOccurrence(node, order) {
   };
 }
 
-async function classifyInstance(instance) {
+async function classifyInstance(instance, scanContext) {
   if (!instance || instance.type !== "INSTANCE") {
     return {
       classification: "not-instance",
@@ -472,7 +488,7 @@ async function classifyInstance(instance) {
     };
   }
 
-  const componentSet = findComponentSetByName(parsed.componentSetName);
+  const componentSet = findComponentSetByName(parsed.componentSetName, scanContext);
   if (!componentSet) {
     return {
       classification: "unknown",
@@ -482,7 +498,7 @@ async function classifyInstance(instance) {
     };
   }
 
-  const siblingVariants = getSiblingVariants(componentSet);
+  const siblingVariants = getSiblingVariants(componentSet, scanContext);
   if (siblingVariants.length === 0) {
     return {
       classification: "unknown",
@@ -498,7 +514,7 @@ async function classifyInstance(instance) {
     repairable: true,
     reason: "High-confidence missing variant: orphan component plus matching component set and valid siblings.",
     rawOrphanName: component.name,
-    componentSet: summarizeComponentSet(componentSet),
+    componentSet: summarizeComponentSet(componentSet, scanContext),
     missingVariantProperties: mapped.variantProperties,
     siblingVariants,
     defaultVariantId: componentSet.defaultVariant ? componentSet.defaultVariant.id : null
@@ -557,7 +573,11 @@ function getVariantDefinitionEntries(definitions) {
     .map(([name, definition]) => ({ name, definition }));
 }
 
-function findComponentSetByName(name) {
+function findComponentSetByName(name, scanContext) {
+  if (scanContext && scanContext.componentSetsByName) {
+    return scanContext.componentSetsByName[name] || null;
+  }
+
   for (const page of figma.root.children) {
     const match = page.findOne((node) => node.type === "COMPONENT_SET" && node.name === name);
     if (match) {
@@ -571,18 +591,32 @@ function getVariantDefinitions(componentSet) {
   return readPlain(() => componentSet.componentPropertyDefinitions || componentSet.variantGroupProperties || {});
 }
 
-function summarizeComponentSet(componentSet) {
-  return {
+function summarizeComponentSet(componentSet, scanContext) {
+  if (scanContext && scanContext.componentSetSummaryById && scanContext.componentSetSummaryById[componentSet.id]) {
+    return scanContext.componentSetSummaryById[componentSet.id];
+  }
+
+  const summary = {
     id: componentSet.id,
     name: componentSet.name,
     defaultVariantId: componentSet.defaultVariant ? componentSet.defaultVariant.id : null,
     childCount: componentSet.children.length
   };
+
+  if (scanContext && scanContext.componentSetSummaryById) {
+    scanContext.componentSetSummaryById[componentSet.id] = summary;
+  }
+
+  return summary;
 }
 
-function getSiblingVariants(componentSet) {
+function getSiblingVariants(componentSet, scanContext) {
+  if (scanContext && scanContext.siblingVariantsById && scanContext.siblingVariantsById[componentSet.id]) {
+    return scanContext.siblingVariantsById[componentSet.id];
+  }
+
   const definitions = getVariantDefinitions(componentSet);
-  return componentSet.children
+  const variants = componentSet.children
     .filter((child) => child.type === "COMPONENT")
     .map((component, index) => ({
       id: component.id,
@@ -591,6 +625,12 @@ function getSiblingVariants(componentSet) {
       variantProperties: readPlain(() => component.variantProperties || {}) || {},
       chips: variantPropertiesToChips(readPlain(() => component.variantProperties || {}) || {}, definitions)
     }));
+
+  if (scanContext && scanContext.siblingVariantsById) {
+    scanContext.siblingVariantsById[componentSet.id] = variants;
+  }
+
+  return variants;
 }
 
 function variantPropertiesToChips(properties) {
