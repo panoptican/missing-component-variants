@@ -887,6 +887,8 @@
       activeId: null,
       selectedVariantId: null,
       skippedInstanceChildren: 0,
+      loadingTitle: "Loading file",
+      loadingDetail: "Preparing pages before scan options appear.",
       pendingChecks: {},
       collapsedGroups: {},
       collapsedSubgroups: {},
@@ -924,7 +926,9 @@
         state.selectedVariantId = null;
         state.collapsedSubgroups = {};
         state.diagnosticsExpanded = false;
-        status.textContent = "Scanning...";
+        state.loadingTitle = "Loading instances";
+        state.loadingDetail = "Checking instances before results appear.";
+        status.textContent = state.loadingDetail;
         render();
       }
 
@@ -932,8 +936,10 @@
         appendFindings(message.payload.findings);
         state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
         const nodeLabel = message.payload.currentNodeName ? ` / ${message.payload.currentNodeName}` : "";
-        status.textContent = `Scanning ${message.payload.rootIndex}/${message.payload.rootCount}: ${message.payload.currentRootName}${nodeLabel} / ${message.payload.scannedCount} candidate${message.payload.scannedCount === 1 ? "" : "s"} checked`;
-        renderWorkspace();
+        state.loadingTitle = "Loading instances";
+        state.loadingDetail = `Scanning ${message.payload.rootIndex}/${message.payload.rootCount}: ${message.payload.currentRootName}${nodeLabel} / ${message.payload.scannedCount} candidate${message.payload.scannedCount === 1 ? "" : "s"} checked`;
+        status.textContent = state.loadingDetail;
+        render();
       }
 
       if (message.type === "scan-complete") {
@@ -1058,6 +1064,8 @@
       renderTopbar();
       if (!state.launch) {
         renderLoading();
+      } else if (state.scanStatus === "scanning") {
+        renderLoading();
       } else if (!state.findings.length && state.scanStatus === "idle") {
         app.classList.add("launch-mode");
         app.classList.remove("loading-mode");
@@ -1072,13 +1080,13 @@
     function renderLoading() {
       app.classList.add("loading-mode");
       app.classList.remove("launch-mode");
-      status.textContent = "Loading file...";
+      status.textContent = state.loadingDetail;
       main.innerHTML = `
         <section class="loading-screen" aria-live="polite" aria-busy="true">
           <div class="loading-panel">
             <div class="loading-spinner" aria-hidden="true"></div>
-            <h1 class="loading-title">Loading file</h1>
-            <p class="loading-copy">Preparing pages before scan options appear.</p>
+            <h1 class="loading-title">${escapeHtml(state.loadingTitle)}</h1>
+            <p class="loading-copy">${escapeHtml(state.loadingDetail)}</p>
           </div>
         </section>
       `;

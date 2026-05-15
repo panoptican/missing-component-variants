@@ -313,3 +313,17 @@ Manual render check:
 
 - Served the plugin locally at `http://127.0.0.1:8000/ui.html`.
 - Verified with Playwright's bundled Chromium that the startup screen has `loading-mode`, hides the topbar, shows `Loading file`, and has no horizontal overflow.
+
+## 2026-05-15 issue #21 scan loading correction
+
+Corrected the issue #21 behavior after Jason tested Whole file scanning:
+
+- Scan start and scan progress now keep the plugin in the dedicated loading-only screen.
+- The inactive results workspace is not rendered while `scanStatus` is `scanning`.
+- Scan progress still updates the loading copy so the user can see which root is being checked.
+- Results render only after scan completion, cancellation, or error.
+
+Automated checks:
+
+- `npm test` passed with 29 tests.
+- `git diff --check` passed.
