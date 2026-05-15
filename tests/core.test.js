@@ -216,6 +216,9 @@ test("result rows use quieter neutral chips while details retain explicit warnin
   assert.match(uiSource, /row-chip\.warning::before/);
   assert.match(uiSource, /row-chip\.danger::before/);
   assert.match(uiSource, /missing-variant-row \$\{tone\}/);
+  assert.match(uiSource, /missing-variant-row::before/);
+  assert.match(uiSource, /width: 2px/);
+  assert.match(uiSource, /background: var\(--figma-color-bg-secondary\)/);
 });
 
 test("unknown dimensions are translated for designer-facing labels", () => {
@@ -325,11 +328,11 @@ test("navigation uses async page switching and a visible focus target", () => {
   assert.match(codeSource, /figma\.currentPage\.selection = \[node\]/);
 });
 
-test("plugin window exposes resize controls and clamps resize requests", () => {
+test("plugin window exposes the resize grip and clamps resize requests", () => {
   const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
   assert.match(uiSource, /id="resize-grip"/);
-  assert.match(uiSource, /id="compact-window"/);
-  assert.match(uiSource, /id="large-window"/);
+  assert.doesNotMatch(uiSource, /id="compact-window"/);
+  assert.doesNotMatch(uiSource, /id="large-window"/);
   assert.match(uiSource, /type: "resize-plugin"/);
   assert.match(uiSource, /setPointerCapture/);
   assert.match(codeSource, /figma\.ui\.resize/);
