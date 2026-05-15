@@ -772,6 +772,98 @@
       border-radius: 4px;
     }
 
+    .diagnostics-row.stat {
+      color: var(--figma-color-text-secondary);
+    }
+
+    .diagnostic-reason {
+      display: grid;
+      gap: 4px;
+    }
+
+    .diagnostic-reason .reason-header {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      border: none;
+      cursor: pointer;
+      color: inherit;
+      font: inherit;
+    }
+
+    .diagnostic-reason .reason-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .diagnostic-reason .reason-count {
+      color: var(--figma-color-text-secondary);
+    }
+
+    .diagnostic-subgroup {
+      display: grid;
+      gap: 2px;
+      margin-left: 14px;
+    }
+
+    .diagnostic-subgroup-header {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      color: inherit;
+      font: inherit;
+      padding: 4px 6px;
+    }
+
+    .diagnostic-row {
+      margin-left: 14px;
+    }
+
+    .diagnostic-detail-header .diagnostic-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--figma-color-bg-secondary);
+      color: var(--figma-color-text-secondary);
+      font-size: 11px;
+    }
+
+    .diagnostic-detail-grid {
+      display: grid;
+      gap: 6px;
+    }
+
+    .diagnostic-detail-row {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      gap: 8px;
+      align-items: baseline;
+    }
+
+    .diagnostic-detail-row code {
+      font-size: 11px;
+      word-break: break-all;
+    }
+
+    .diagnostic-detail-error {
+      margin-top: 8px;
+    }
+
+    .diagnostic-detail-error code {
+      display: block;
+      white-space: pre-wrap;
+      word-break: break-all;
+      font-size: 11px;
+    }
+
     .empty {
       padding: 18px;
       color: var(--figma-color-text-secondary);
@@ -848,6 +940,9 @@
       collapsedSubgroups: {},
       pendingSwap: null,
       diagnosticsExpanded: false,
+      expandedReasons: {},
+      expandedDiagnosticSubgroups: {},
+      selectedDiagnosticId: null,
       activeRowVisible: true,
       resultsWidth: 42
     };
@@ -878,7 +973,6 @@
         state.pendingSwap = null;
         state.selectedVariantId = null;
         state.collapsedSubgroups = {};
-        state.diagnosticsExpanded = false;
         status.textContent = "Scanning...";
         render();
       }
@@ -898,6 +992,9 @@
         state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
         if (!state.activeId && state.findings[0]) {
           state.activeId = state.findings[0].id;
+        }
+        if (state.selectedDiagnosticId && !state.diagnostics.some((d) => d.id === state.selectedDiagnosticId)) {
+          state.selectedDiagnosticId = null;
         }
         status.textContent = `${state.findings.length} missing variant${state.findings.length === 1 ? "" : "s"}`;
         render();
@@ -1039,6 +1136,9 @@
         state.collapsedGroups = {};
         state.collapsedSubgroups = {};
         state.diagnosticsExpanded = false;
+        state.expandedReasons = {};
+        state.expandedDiagnosticSubgroups = {};
+        state.selectedDiagnosticId = null;
         state.scanStatus = "idle";
         render();
       });
@@ -1155,9 +1255,9 @@
       renderTopbar();
       main.innerHTML = `
         <div class="workspace" style="--results-width: ${state.resultsWidth}%">
-          <section class="results" id="results">${renderActiveRail()}${renderGroups()}${renderDiagnostics()}</section>
+          <section class="results" id="results">${state.selectedDiagnosticId ? "" : renderActiveRail()}${renderGroups()}${renderDiagnostics()}</section>
           <button class="panel-splitter" id="panel-splitter" type="button" aria-label="Resize panels" title="Drag to resize panels"></button>
-          <section class="details">${renderDetails()}</section>
+          <section class="details">${state.selectedDiagnosticId ? renderDiagnosticDetail() : renderDetails()}</section>
         </div>
       `;
       wireWorkspace();
@@ -1491,6 +1591,65 @@
       `;
     }
 
+    function reasonKey(diag) {
+      return `${diag.classification || "unknown"}${diag.reason ? ` · ${diag.reason}` : ""}`;
+    }
+
+    function diagnosticSubgroupLabel(diag) {
+      const reason = diag.reason || "";
+      if (reason.indexOf("Main component is still attached") !== -1) {
+        return diag.mainComponentName || diag.name || "Unnamed";
+      }
+      if (reason.indexOf("Variant properties are readable") !== -1) {
+        return diag.name || "Unnamed";
+      }
+      if (diag.classification === "missing-main-component" || diag.classification === "unknown") {
+        return diag.rawOrphanName || diag.error || diag.name || "Unnamed";
+      }
+      return diag.name || "Unnamed";
+    }
+
+    function diagnosticSubgroupKey(reasonKeyValue, label) {
+      return `${reasonKeyValue}::${label}`;
+    }
+
+    function buildDiagnosticReasonGroups() {
+      const excluded = state.diagnostics.filter((item) => item.classification !== "missing-variant");
+      const groups = new Map();
+      for (const diag of excluded) {
+        const key = reasonKey(diag);
+        if (!groups.has(key)) {
+          groups.set(key, { key, label: key, items: [] });
+        }
+        groups.get(key).items.push(diag);
+      }
+      for (const group of groups.values()) {
+        group.items.sort((a, b) => {
+          if (a.pageOrder !== b.pageOrder) {
+            return a.pageOrder - b.pageOrder;
+          }
+          return a.documentOrder - b.documentOrder;
+        });
+      }
+      return Array.from(groups.values()).sort((a, b) => b.items.length - a.items.length);
+    }
+
+    function buildDiagnosticSubgroups(group) {
+      if (group.items.length <= 40) {
+        return null;
+      }
+      const subgroups = new Map();
+      for (const diag of group.items) {
+        const label = diagnosticSubgroupLabel(diag);
+        const key = diagnosticSubgroupKey(group.key, label);
+        if (!subgroups.has(key)) {
+          subgroups.set(key, { key, label, items: [] });
+        }
+        subgroups.get(key).items.push(diag);
+      }
+      return Array.from(subgroups.values()).sort((a, b) => b.items.length - a.items.length);
+    }
+
     function renderDiagnostics() {
       const excluded = state.diagnostics.filter((item) => item.classification !== "missing-variant");
       const skippedCount = state.skippedInstanceChildren || 0;
@@ -1509,15 +1668,10 @@
           </div>
         `;
       }
-      const reasonCounts = new Map();
-      if (skippedCount) {
-        reasonCounts.set("skipped nested contents", skippedCount);
-      }
-      for (const diag of excluded) {
-        const key = `${diag.classification || "unknown"}${diag.reason ? ` · ${diag.reason}` : ""}`;
-        reasonCounts.set(key, (reasonCounts.get(key) || 0) + 1);
-      }
-      const rows = Array.from(reasonCounts.entries()).sort((a, b) => b[1] - a[1]);
+      const reasonGroups = buildDiagnosticReasonGroups();
+      const skipRow = skippedCount
+        ? `<div class="diagnostics-row stat"><span>skipped nested contents</span><span>${skippedCount}</span></div>`
+        : "";
       return `
         <div class="diagnostics-footer">
           <div class="diagnostics-header">
@@ -1525,7 +1679,130 @@
             <button id="hide-diagnostics" class="link" type="button">Hide</button>
           </div>
           <div class="diagnostics-table">
-            ${rows.map(([key, count]) => `<div class="diagnostics-row"><span>${escapeHtml(key)}</span><span>${count}</span></div>`).join("")}
+            ${skipRow}
+            ${reasonGroups.map((group) => renderDiagnosticReasonGroup(group)).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDiagnosticReasonGroup(group) {
+      const expanded = Boolean(state.expandedReasons[group.key]);
+      const subgroups = expanded ? buildDiagnosticSubgroups(group) : null;
+      return `
+        <section class="diagnostic-reason ${expanded ? "expanded" : ""}">
+          <button class="diagnostics-row reason-header" data-reason-key="${escapeHtml(group.key)}" type="button">
+            <span class="group-caret">${expanded ? "v" : ">"}</span>
+            <span class="reason-label">${escapeHtml(group.label)}</span>
+            <span class="reason-count">${group.items.length}</span>
+          </button>
+          ${expanded
+            ? (subgroups
+              ? subgroups.map((subgroup) => renderDiagnosticSubgroup(group, subgroup)).join("")
+              : group.items.map((diag) => renderDiagnosticRow(diag)).join(""))
+            : ""}
+        </section>
+      `;
+    }
+
+    function renderDiagnosticSubgroup(group, subgroup) {
+      const stored = state.expandedDiagnosticSubgroups[subgroup.key];
+      const expanded = stored === undefined ? false : stored;
+      return `
+        <section class="diagnostic-subgroup">
+          <button class="subgroup-header diagnostic-subgroup-header" data-diagnostic-subgroup-key="${escapeHtml(subgroup.key)}" type="button">
+            <span class="group-caret">${expanded ? "v" : ">"}</span>
+            <span class="subgroup-title">${escapeHtml(subgroup.label)}</span>
+            <span class="progress">${subgroup.items.length}</span>
+          </button>
+          ${expanded ? subgroup.items.map((diag) => renderDiagnosticRow(diag)).join("") : ""}
+        </section>
+      `;
+    }
+
+    function renderDiagnosticRow(diag) {
+      const parentName = diag.parentContext ? diag.parentContext.name : null;
+      const meta = parentName ? `${diag.pageName} · ${parentName}` : diag.pageName;
+      const selected = state.selectedDiagnosticId === diag.id;
+      return `
+        <button class="result-row diagnostic-row ${selected ? "selected" : ""}" data-diagnostic-id="${escapeHtml(diag.id)}" type="button">
+          <span class="row-main">
+            <span class="row-title">${escapeHtml(diag.name || "Unnamed")}</span>
+          </span>
+          <span class="row-meta">${escapeHtml(meta)}</span>
+        </button>
+      `;
+    }
+
+    function activeDiagnostic() {
+      if (!state.selectedDiagnosticId) {
+        return null;
+      }
+      return state.diagnostics.find((item) => item.id === state.selectedDiagnosticId) || null;
+    }
+
+    function classificationBadgeLabel(classification) {
+      if (classification === "missing-main-component") {
+        return "Missing main component";
+      }
+      if (classification === "healthy-or-nonvariant-instance") {
+        return "Healthy / non-variant";
+      }
+      if (classification === "unknown") {
+        return "Unknown";
+      }
+      return classification || "Unknown";
+    }
+
+    function renderDiagnosticDetail() {
+      const item = activeDiagnostic();
+      if (!item) {
+        return "";
+      }
+      const breadcrumb = (item.breadcrumb || []).map((part) => part.name).join(" / ");
+      const parentLine = item.parentContext
+        ? `<div class="diagnostic-detail-row"><span class="muted">Parent</span><span>${escapeHtml(item.parentContext.name)} <span class="muted">(${escapeHtml(item.parentContext.type)})</span></span></div>`
+        : "";
+      const mainLine = item.mainComponentName
+        ? `<div class="diagnostic-detail-row"><span class="muted">Main component</span>${item.mainComponentId
+            ? `<button class="link" type="button" data-focus-main="${escapeHtml(item.mainComponentId)}">${escapeHtml(item.mainComponentName)}</button>`
+            : `<span>${escapeHtml(item.mainComponentName)}</span>`}</div>`
+        : "";
+      const setLine = item.componentSetName
+        ? `<div class="diagnostic-detail-row"><span class="muted">Component set</span><span>${escapeHtml(item.componentSetName)}</span></div>`
+        : "";
+      const rawLine = item.rawOrphanName
+        ? `<div class="diagnostic-detail-row"><span class="muted">Raw orphan name</span><code>${escapeHtml(item.rawOrphanName)}</code></div>`
+        : "";
+      const errorBlock = item.error
+        ? `<details class="diagnostic-detail-error"><summary>Raw error</summary><code>${escapeHtml(item.error)}</code></details>`
+        : "";
+      return `
+        <div class="details-header diagnostic-detail-header">
+          <div class="crumb muted">${escapeHtml(item.pageName || "")}</div>
+          <h2>${escapeHtml(item.name || "Unnamed")}</h2>
+          <div class="diagnostic-badge">${escapeHtml(classificationBadgeLabel(item.classification))}</div>
+          <div class="button-row">
+            <button id="diagnostic-reveal" type="button">Reveal in Figma</button>
+            <button id="diagnostic-close" class="link" type="button">Close</button>
+          </div>
+        </div>
+        <div class="details-body diagnostic-detail-body">
+          <div class="section">
+            <h3>Reason</h3>
+            <p>${escapeHtml(item.reason || "")}</p>
+          </div>
+          <div class="section">
+            <h3>Context</h3>
+            <div class="diagnostic-detail-grid">
+              <div class="diagnostic-detail-row"><span class="muted">Page</span><span>${escapeHtml(item.pageName || "")}</span></div>
+              ${parentLine}
+              ${mainLine}
+              ${setLine}
+              ${rawLine}
+            </div>
+            <div class="crumb muted">${escapeHtml(breadcrumb)}</div>
+            ${errorBlock}
           </div>
         </div>
       `;
@@ -1616,7 +1893,52 @@
         state.diagnosticsExpanded = false;
         renderWorkspace({ preserveResultsScroll: true });
       });
+      for (const header of main.querySelectorAll("[data-reason-key]")) {
+        header.addEventListener("click", () => {
+          const key = header.dataset.reasonKey;
+          state.expandedReasons[key] = !state.expandedReasons[key];
+          renderWorkspace({ preserveResultsScroll: true });
+        });
+      }
+      for (const header of main.querySelectorAll("[data-diagnostic-subgroup-key]")) {
+        header.addEventListener("click", () => {
+          const key = header.dataset.diagnosticSubgroupKey;
+          const stored = state.expandedDiagnosticSubgroups[key];
+          state.expandedDiagnosticSubgroups[key] = stored === undefined ? true : !stored;
+          renderWorkspace({ preserveResultsScroll: true });
+        });
+      }
+      for (const row of main.querySelectorAll("[data-diagnostic-id]")) {
+        row.addEventListener("click", () => {
+          activateDiagnostic(row.dataset.diagnosticId);
+        });
+      }
+      for (const button of main.querySelectorAll("[data-focus-main]")) {
+        button.addEventListener("click", () => {
+          parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: button.dataset.focusMain } }, "*");
+        });
+      }
+      bind("diagnostic-reveal", () => {
+        if (state.selectedDiagnosticId) {
+          parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: state.selectedDiagnosticId } }, "*");
+        }
+      });
+      bind("diagnostic-close", () => {
+        state.selectedDiagnosticId = null;
+        renderWorkspace({ preserveResultsScroll: true });
+      });
       setupPanelSplitter();
+    }
+
+    function activateDiagnostic(id) {
+      state.selectedDiagnosticId = id;
+      state.activeId = null;
+      state.selectedVariantId = null;
+      state.pendingSwap = null;
+      if (id) {
+        parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: id } }, "*");
+      }
+      renderWorkspace({ preserveResultsScroll: true });
     }
 
     function collapseAllGroups() {
@@ -1799,6 +2121,7 @@
 
     function activate(id, navigate) {
       state.activeId = id;
+      state.selectedDiagnosticId = null;
       state.selectedVariantId = null;
       state.pendingSwap = null;
       if (navigate && id) {

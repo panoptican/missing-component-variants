@@ -157,7 +157,7 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
   assert.match(uiSource, /id="show-diagnostics" class="link" type="button">Show<\/button>/);
   assert.match(uiSource, /classification !== "missing-variant"/);
   assert.match(uiSource, /const totalExcluded = excluded\.length \+ skippedCount/);
-  assert.match(uiSource, /reasonCounts\.set\("skipped nested contents", skippedCount\)/);
+  assert.match(uiSource, /skipped nested contents/);
   assert.ok(uiSource.includes(`bind("show-diagnostics", () => {
         state.diagnosticsExpanded = true;
         renderWorkspace({ preserveResultsScroll: true });
@@ -168,6 +168,36 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
       });`));
   assert.doesNotMatch(uiSource, /renderSkipNote/);
   assert.doesNotMatch(uiSource, /class="skip-note"/);
+});
+
+test("excluded instances can be browsed by reason with a read-only detail pane", () => {
+  const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
+  // Plumbing: classify result and diagnostic both carry main-component context.
+  assert.match(codeSource, /mainComponentName: component\.name/);
+  assert.match(codeSource, /componentSetName: component\.parent && component\.parent\.type === "COMPONENT_SET" \? component\.parent\.name : null/);
+  assert.match(codeSource, /mainComponentName: classification\.mainComponentName \|\| null/);
+  assert.match(codeSource, /componentSetName: classification\.componentSetName \|\| null/);
+  // UI: state, render, wire-up, mutual exclusion with active missing-variant id.
+  assert.match(uiSource, /selectedDiagnosticId: null/);
+  assert.match(uiSource, /expandedReasons: \{\}/);
+  assert.match(uiSource, /buildDiagnosticReasonGroups/);
+  assert.match(uiSource, /buildDiagnosticSubgroups/);
+  assert.match(uiSource, /group\.items\.length <= 40/);
+  assert.match(uiSource, /diagnosticSubgroupLabel/);
+  assert.match(uiSource, /renderDiagnosticReasonGroup/);
+  assert.match(uiSource, /renderDiagnosticRow/);
+  assert.match(uiSource, /renderDiagnosticDetail/);
+  assert.match(uiSource, /data-reason-key/);
+  assert.match(uiSource, /data-diagnostic-id/);
+  assert.match(uiSource, /id="diagnostic-reveal"/);
+  assert.match(uiSource, /function activateDiagnostic/);
+  // Sort order inside a reason group: pageOrder then documentOrder.
+  assert.match(uiSource, /a\.pageOrder - b\.pageOrder/);
+  // Activating a diagnostic clears the missing-variant active id and vice versa.
+  assert.match(uiSource, /state\.selectedDiagnosticId = null;\n\s+state\.selectedVariantId = null;/);
+  assert.match(uiSource, /state\.selectedDiagnosticId = id;\n\s+state\.activeId = null;/);
+  // Rescan persistence: selection cleared when its diagnostic no longer exists.
+  assert.match(uiSource, /state\.selectedDiagnosticId && !state\.diagnostics\.some/);
 });
 
 test("long-list UI keeps active work anchored and supports returning to the active row", () => {

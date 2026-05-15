@@ -391,7 +391,11 @@ async function inspectCandidate(node, order, scanContext) {
     classification: classification.classification,
     reason: classification.reason,
     rawOrphanName: classification.rawOrphanName || null,
-    error: classification.error || null
+    error: classification.error || null,
+    mainComponentName: classification.mainComponentName || null,
+    mainComponentId: classification.mainComponentId || null,
+    componentSetName: classification.componentSetName || null,
+    componentSetId: classification.componentSetId || null
   });
 
   if (classification.classification !== "missing-variant" || !classification.repairable) {
@@ -496,7 +500,11 @@ async function classifyInstance(instance, scanContext) {
     return {
       classification: "healthy-or-nonvariant-instance",
       repairable: false,
-      reason: "Main component is still attached to a component source."
+      reason: "Main component is still attached to a component source.",
+      mainComponentName: component.name,
+      mainComponentId: component.id,
+      componentSetName: component.parent && component.parent.type === "COMPONENT_SET" ? component.parent.name : null,
+      componentSetId: component.parent && component.parent.type === "COMPONENT_SET" ? component.parent.id : null
     };
   }
 
