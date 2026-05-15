@@ -229,6 +229,25 @@ Detector note:
 
 - `npx impeccable detect --json ui.html` still reports the known Inter/Helvetica/Arial font-stack findings, which remain accepted false positives for a native-feeling Figma plugin.
 
+## 2026-05-15 issue #19 launch-screen layout pass
+
+Implemented GitHub issue #19's start-screen restructuring:
+
+- The launch screen now hides the redundant top chrome so the scan setup is the first visible surface.
+- The default whole-file launch height is taller (`720 x 680`) and the minimum launch height is `520 x 420`.
+- The plugin automatically resizes the launch screen: whole-file mode gets the taller window, while Selection and Current page collapse back to the compact minimum height.
+- The whole-file page checklist is taller than the original cramped version but capped at 320px so it does not push the primary action below the viewport.
+- The page checklist now shows selected/total page count beside Select all and Deselect all.
+- The start button footer now includes the active scan scope summary inline, replaces the hidden launch-only status bar, and stays visible below the page list.
+- Scope cards now align content to the top so Selection and Current page no longer look vertically stretched when no page list is shown.
+
+Automated checks:
+
+- `npm test` passed with 27 tests.
+- `node --check code.js` passed.
+- `node --check tests/core.test.js` passed.
+- Extracted `ui.html` script parsed successfully with `new Function(...)`.
+
 ## 2026-05-15 long-list polish follow-up tweaks
 
 Addressed Jason's follow-up QA on the long-list polish pass:

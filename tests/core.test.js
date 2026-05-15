@@ -241,6 +241,25 @@ test("whole-file checklist includes select all and deselect all controls", () =>
   assert.match(uiSource, /state\.selectedPageIds = new Set\(state\.launch\.pages\.map/);
 });
 
+test("launch screen removes redundant chrome and gives the page picker room", () => {
+  const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
+  assert.match(uiSource, /\.app\.launch-mode \.topbar \{\n\s+display: none;/);
+  assert.match(uiSource, /app\.classList\.add\("launch-mode"\)/);
+  assert.match(uiSource, /app\.classList\.remove\("launch-mode"\)/);
+  assert.match(uiSource, /grid-template-rows: auto auto minmax\(0, auto\) auto;/);
+  assert.match(uiSource, /min-height: 220px;/);
+  assert.match(uiSource, /max-height: min\(320px, calc\(100vh - 330px\)\)/);
+  assert.match(uiSource, /\.launch-footer \{\n\s+position: sticky;\n\s+bottom: 0;/);
+  assert.match(uiSource, /align-content: start;/);
+  assert.match(uiSource, /requestLaunchResize/);
+  assert.match(uiSource, /windowSize\.minHeight/);
+  assert.match(uiSource, /minHeight: 420/);
+  assert.match(uiSource, /defaultHeight: 680/);
+  assert.match(uiSource, /launchScanSummary/);
+  assert.match(codeSource, /PLUGIN_SIZE = \{ width: 720, height: 680 \}/);
+  assert.match(codeSource, /MIN_PLUGIN_SIZE = \{ width: 520, height: 420 \}/);
+});
+
 test("scanner traversal can stream before collecting the whole tree", () => {
   const root = node("PAGE", "root", [
     node("FRAME", "frame", [
