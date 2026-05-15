@@ -132,3 +132,36 @@ Fix and checks:
 - `npm test` passed with 11 tests.
 - `node --check code.js` passed.
 - Extracted `ui.html` script parsed successfully with `new Function(...)`.
+
+## 2026-05-15 large-file scan responsiveness pass
+
+Jason tested the plugin against `❖ Design System Public Web (Copy)` (`[private file key removed]`) and reported that starting a scan locked the file with no progress indication for several minutes.
+
+Root causes found:
+
+- The scanner synchronously collected every candidate before posting progress, so the UI could not show progress during traversal.
+- The scanner called `figma.loadAllPagesAsync()` again at scan start even though launch had already loaded the page list.
+- Manual recursive `children` traversal timed out in the large file through Figma Console MCP.
+- Deep parent-chain filtering for nested instance overrides was also expensive in the large file.
+
+Fixes:
+
+- Removed the scan-start `figma.loadAllPagesAsync()` call.
+- Replaced manual recursive pre-collection in the live scanner with page/root-level `findAllWithCriteria({ types: ["INSTANCE"] })`.
+- Added progress messages before each selected root and before each candidate inspection, including current page/root name and candidate name.
+- Added a UI status format that shows root progress and candidates checked.
+- Added fast nested override filtering for Figma virtual instance ids (`I...` / semicolon ids), avoiding deep parent-chain walks.
+- Short-circuited readable healthy variant instances before calling the heavier `getMainComponentAsync()` path.
+
+Figma Console MCP evidence:
+
+- Active file was `❖ Design System Public Web (Copy)`.
+- Manual recursive traversal over the first five pages timed out after 30 seconds.
+- `findAllWithCriteria` over sampled pages returned quickly enough to report page-level progress; the sampled first five pages completed in about 3.7 seconds with 96 accepted candidate instances and 677 skipped nested override instances.
+- The `Design System` page showed 42 accepted top-level candidates after filtering virtual nested override instances.
+
+Automated checks:
+
+- `npm test` passed with 14 tests.
+- `node --check code.js` passed.
+- Extracted `ui.html` script parsed successfully with `new Function(...)`.

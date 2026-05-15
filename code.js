@@ -87,24 +87,28 @@ function startScan(payload) {
 }
 
 async function runScan(scan) {
-  await figma.loadAllPagesAsync();
-
   const roots = getScanRoots(scan.scope, scan.pageIds);
-  const traversal = collectScanNodes(roots);
   const findings = [];
   const diagnostics = [];
+  let scannedCount = 0;
+  let skippedInstanceChildren = 0;
+  let order = 0;
+  let pendingFindings = [];
+  setSkipInvisibleInstanceChildren(true);
 
   figma.ui.postMessage({
     type: "scan-started",
     payload: {
       scanId: scan.id,
-      totalCandidates: traversal.nodes.length,
-      skippedInstanceChildren: traversal.skippedInstanceChildren,
+      scannedCount,
+      rootCount: roots.length,
+      skippedInstanceChildren,
       scope: scan.scope
     }
   });
+  await waitForUi();
 
-  for (let index = 0; index < traversal.nodes.length; index += 1) {
+  for (let rootIndex = 0; rootIndex < roots.length; rootIndex += 1) {
     if (scan.canceled) {
       figma.ui.postMessage({
         type: "scan-canceled",
@@ -112,33 +116,54 @@ async function runScan(scan) {
           scanId: scan.id,
           findings,
           diagnostics,
-          skippedInstanceChildren: traversal.skippedInstanceChildren
+          skippedInstanceChildren
         }
       });
       return;
     }
 
-    const candidate = traversal.nodes[index];
-    const inspected = await inspectCandidate(candidate.node, candidate.order);
+    postScanProgress(scan.id, [], scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]));
+    await waitForUi();
 
-    if (inspected.occurrence) {
-      findings.push(inspected.occurrence);
-      figma.ui.postMessage({
-        type: "scan-progress",
-        payload: {
-          scanId: scan.id,
-          findings: [inspected.occurrence],
-          scannedCount: index + 1
-        }
-      });
-    }
+    const candidates = getScanCandidates(roots[rootIndex], order);
+    order += candidates.length;
+    skippedInstanceChildren += candidates.skippedNestedInstances;
 
-    if (inspected.diagnostic) {
-      diagnostics.push(inspected.diagnostic);
-    }
+    for (let index = 0; index < candidates.length; index += 1) {
+      if (scan.canceled) {
+        figma.ui.postMessage({
+          type: "scan-canceled",
+          payload: {
+            scanId: scan.id,
+            findings,
+            diagnostics,
+            skippedInstanceChildren
+          }
+        });
+        return;
+      }
 
-    if ((index + 1) % SCAN_BATCH_SIZE === 0) {
+      scannedCount += 1;
+      postScanProgress(scan.id, pendingFindings, scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]), getNodeLabel(candidates[index].node));
+      pendingFindings = [];
       await waitForUi();
+
+      const inspected = await inspectCandidate(candidates[index].node, candidates[index].order);
+
+      if (inspected.occurrence) {
+        findings.push(inspected.occurrence);
+        pendingFindings.push(inspected.occurrence);
+      }
+
+      if (inspected.diagnostic) {
+        diagnostics.push(inspected.diagnostic);
+      }
+
+      if (scannedCount % SCAN_BATCH_SIZE === 0 || pendingFindings.length > 0) {
+        postScanProgress(scan.id, pendingFindings, scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]), null);
+        pendingFindings = [];
+        await waitForUi();
+      }
     }
   }
 
@@ -149,8 +174,9 @@ async function runScan(scan) {
       scanId: scan.id,
       findings: sortedFindings,
       diagnostics,
-      skippedInstanceChildren: traversal.skippedInstanceChildren,
-      scannedCount: traversal.nodes.length
+      skippedInstanceChildren,
+      scannedCount,
+      rootCount: roots.length
     }
   });
 }
@@ -202,6 +228,123 @@ function collectScanNodes(roots) {
       walkScanNode(child, false);
     }
   }
+}
+
+function getScanCandidates(root, firstOrder) {
+  const matches = [];
+  const rawMatches = root.type === "INSTANCE"
+    ? [root]
+    : findInstances(root);
+  let skippedNestedInstances = 0;
+
+  for (let index = 0; index < rawMatches.length; index += 1) {
+    const node = rawMatches[index];
+    if (node !== root && hasInstanceAncestorBeforeRoot(node, root)) {
+      skippedNestedInstances += 1;
+    } else {
+      matches.push({
+        node,
+        order: firstOrder + matches.length
+      });
+      skippedNestedInstances += countImmediateChildren(node);
+    }
+  }
+
+  matches.skippedNestedInstances = skippedNestedInstances;
+  return matches;
+}
+
+function findInstances(root) {
+  if (!("findAllWithCriteria" in root)) {
+    return root.findAll((node) => node.type === "INSTANCE");
+  }
+
+  return root.findAllWithCriteria({
+    types: ["INSTANCE"]
+  });
+}
+
+function hasInstanceAncestorBeforeRoot(node, root) {
+  if (isVirtualInstanceOverrideNode(node)) {
+    return true;
+  }
+
+  return Boolean(node !== root && node.parent && node.parent.type === "INSTANCE");
+}
+
+function isVirtualInstanceOverrideNode(node) {
+  return Boolean(node && typeof node.id === "string" && (node.id.charAt(0) === "I" || node.id.indexOf(";") >= 0));
+}
+
+function setSkipInvisibleInstanceChildren(value) {
+  try {
+    figma.skipInvisibleInstanceChildren = value;
+  } catch (error) {
+    // Older runtimes may not expose this optimization.
+  }
+}
+
+function createTraversalState(roots) {
+  return {
+    stack: roots.slice().reverse().map((node) => ({
+      node,
+      isRoot: true
+    }))
+  };
+}
+
+function takeTraversalStep(traversal, order) {
+  const entry = traversal.stack.pop();
+  const node = entry.node;
+
+  if (node.type === "INSTANCE") {
+    return {
+      candidate: { node, order },
+      skippedInstanceChildren: countImmediateChildren(node)
+    };
+  }
+
+  if (!("children" in node)) {
+    return {
+      candidate: null,
+      skippedInstanceChildren: 0
+    };
+  }
+
+  if (!entry.isRoot && !SCANNABLE_TYPES.has(node.type)) {
+    return {
+      candidate: null,
+      skippedInstanceChildren: 0
+    };
+  }
+
+  for (let index = node.children.length - 1; index >= 0; index -= 1) {
+    traversal.stack.push({
+      node: node.children[index],
+      isRoot: false
+    });
+  }
+
+  return {
+    candidate: null,
+    skippedInstanceChildren: 0
+  };
+}
+
+function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, skippedInstanceChildren, currentRootName, currentNodeName) {
+  figma.ui.postMessage({
+    type: "scan-progress",
+    payload: {
+      scanId,
+      findings,
+      scannedCount,
+      rootIndex,
+      rootCount,
+      skippedInstanceChildren,
+      currentRootName,
+      currentNodeName
+    }
+  });
 }
 
 async function inspectCandidate(node, order) {
@@ -257,6 +400,26 @@ async function classifyInstance(instance) {
     };
   }
 
+  const variantProperties = readPlain(() => instance.variantProperties || null);
+  if (variantProperties && variantProperties.error) {
+    return {
+      classification: isComponentSetError(variantProperties.error) ? "missing-main-component" : "unknown",
+      repairable: false,
+      reason: isComponentSetError(variantProperties.error)
+        ? "Excluded because this looks like a missing main component, not a missing variant."
+        : "Variant properties could not be read safely.",
+      error: variantProperties.error
+    };
+  }
+
+  if (variantProperties && Object.keys(variantProperties).length > 0) {
+    return {
+      classification: "healthy-or-nonvariant-instance",
+      repairable: false,
+      reason: "Variant properties are readable, so this does not match the missing-variant orphan shape."
+    };
+  }
+
   const mainResult = await getMainComponentResult(instance);
   if (!mainResult.ok) {
     return {
@@ -279,10 +442,9 @@ async function classifyInstance(instance) {
   }
 
   if (!isOrphanVariantComponent(component)) {
-    const variantProperties = readPlain(() => instance.variantProperties || {});
     const componentProperties = readPlain(() => instance.componentProperties || {});
-    if (variantProperties && variantProperties.error || componentProperties && componentProperties.error) {
-      const error = variantProperties && variantProperties.error ? variantProperties.error : componentProperties.error;
+    if (componentProperties && componentProperties.error) {
+      const error = componentProperties.error;
       if (isComponentSetError(error)) {
         return {
           classification: "missing-main-component",
@@ -633,6 +795,10 @@ function getMeaningfulParent(node) {
   return null;
 }
 
+function getNodeLabel(node) {
+  return node && node.name ? node.name : "Current scope";
+}
+
 function getBreadcrumb(node) {
   const parts = [];
   let current = node;
@@ -659,6 +825,14 @@ function countChildren(node) {
   return count;
 }
 
+function countImmediateChildren(node) {
+  if (!("children" in node)) {
+    return 0;
+  }
+
+  return node.children.length;
+}
+
 function waitForUi() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -678,14 +852,17 @@ function formatError(error) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    createTraversalState,
     collectScanNodes,
     createQueueState,
     isComponentSetError,
     isOrphanVariantComponent,
+    isVirtualInstanceOverrideNode,
     mapOrphanVariantParts,
     moveQueue,
     parseOrphanVariantName,
     scoreClosestVariant,
-    sortOccurrences
+    sortOccurrences,
+    takeTraversalStep
   };
 }

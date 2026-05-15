@@ -4,13 +4,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const {
+  createTraversalState,
   createQueueState,
   isComponentSetError,
+  isVirtualInstanceOverrideNode,
   mapOrphanVariantParts,
   moveQueue,
   parseOrphanVariantName,
   scoreClosestVariant,
-  sortOccurrences
+  sortOccurrences,
+  takeTraversalStep
 } = require("../code.js");
 
 const uiSource = fs.readFileSync(path.join(__dirname, "../ui.html"), "utf8");
@@ -121,6 +124,29 @@ test("whole-file checklist includes select all and deselect all controls", () =>
   assert.match(uiSource, /state\.selectedPageIds = new Set\(state\.launch\.pages\.map/);
 });
 
+test("scanner traversal can stream before collecting the whole tree", () => {
+  const root = node("PAGE", "root", [
+    node("FRAME", "frame", [
+      node("INSTANCE", "first"),
+      node("FRAME", "nested", [
+        node("INSTANCE", "second")
+      ])
+    ])
+  ]);
+  const traversal = createTraversalState([root]);
+
+  assert.equal(takeTraversalStep(traversal, 0).candidate, null);
+  assert.equal(takeTraversalStep(traversal, 0).candidate, null);
+  assert.equal(takeTraversalStep(traversal, 0).candidate.node.name, "first");
+  assert.ok(traversal.stack.length > 0);
+});
+
+test("scanner can reject virtual nested instance override ids without parent-chain walking", () => {
+  assert.equal(isVirtualInstanceOverrideNode({ id: "I18349:21149;3285:385356" }), true);
+  assert.equal(isVirtualInstanceOverrideNode({ id: "18349:21149" }), false);
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "../code.js"), "utf8"), /while \(current && current !== root\)/);
+});
+
 test("shipped plugin sources avoid object and array spread syntax for Figma parser compatibility", () => {
   const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
   assert.doesNotMatch(codeSource, /(^|[,{[(]\s*)\.\.\.[A-Za-z_$]/m);
@@ -143,4 +169,18 @@ function variant(id, properties, documentOrder) {
     variantProperties: properties,
     documentOrder
   };
+}
+
+function node(type, name, children) {
+  const fakeNode = {
+    type,
+    name,
+    children: children || []
+  };
+
+  for (const child of fakeNode.children) {
+    child.parent = fakeNode;
+  }
+
+  return fakeNode;
 }
