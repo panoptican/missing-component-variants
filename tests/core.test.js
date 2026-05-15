@@ -217,13 +217,14 @@ test("result rows use quieter neutral chips while details retain explicit warnin
   assert.match(uiSource, /row-chip\.danger::before/);
   assert.match(uiSource, /missing-variant-row \$\{tone\}/);
   assert.match(uiSource, /missing-variant-row::before/);
+  assert.match(uiSource, /grid-template-columns: minmax\(132px, 168px\) minmax\(0, 1fr\) 112px/);
   assert.match(uiSource, /width: 2px/);
   assert.match(uiSource, /background: var\(--figma-color-bg-secondary\)/);
 });
 
 test("unknown dimensions are translated for designer-facing labels", () => {
   assert.match(uiSource, /designerFacingChipName/);
-  assert.match(uiSource, /Extra value from deleted variant/);
+  assert.match(uiSource, /Deleted variant/);
   assert.match(uiSource, /designerFacingChipName\(chip\.name\)/);
 });
 
