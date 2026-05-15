@@ -369,13 +369,15 @@
         state.diagnostics = [];
         state.activeId = null;
         state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
-        status.textContent = `Scanning 0 of ${message.payload.totalCandidates}`;
+        status.textContent = "Scanning...";
         render();
       }
 
       if (message.type === "scan-progress") {
         appendFindings(message.payload.findings);
-        status.textContent = `Scanning ${message.payload.scannedCount}`;
+        state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
+        const nodeLabel = message.payload.currentNodeName ? ` / ${message.payload.currentNodeName}` : "";
+        status.textContent = `Scanning ${message.payload.rootIndex}/${message.payload.rootCount}: ${message.payload.currentRootName}${nodeLabel} / ${message.payload.scannedCount} candidate${message.payload.scannedCount === 1 ? "" : "s"} checked`;
         renderWorkspace();
       }
 
