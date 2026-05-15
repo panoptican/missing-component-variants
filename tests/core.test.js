@@ -170,13 +170,15 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
   assert.doesNotMatch(uiSource, /class="skip-note"/);
 });
 
-test("long-list UI keeps active work anchored and supports returning to the active row", () => {
+test("long-list UI keeps selected work anchored with direct rail actions", () => {
   assert.match(uiSource, /class="active-rail"/);
-  assert.match(uiSource, /id="return-to-active"/);
-  assert.match(uiSource, /id="collapse-all"/);
-  assert.match(uiSource, /scrollActiveRowIntoView/);
-  assert.match(uiSource, /updateActiveRowVisibility/);
-  assert.match(uiSource, /isElementVisibleInside/);
+  assert.match(uiSource, /aria-label="Selected item"/);
+  assert.match(uiSource, /class="active-rail-eyebrow"/);
+  assert.match(uiSource, /id="rail-go-to"/);
+  assert.match(uiSource, /id="rail-toggle-done"/);
+  assert.match(uiSource, /id="rail-previous"/);
+  assert.match(uiSource, /id="rail-next"/);
+  assert.match(uiSource, /id="topbar-collapse-all"/);
   assert.match(uiSource, /aria-live="polite"/);
 });
 
@@ -189,11 +191,11 @@ test("large result groups are chunked by missing signature or parent context", (
   assert.match(uiSource, /collapseAllGroups/);
 });
 
-test("active details use a sticky workbench shape with footer confirmation", () => {
-  assert.match(uiSource, /details-header/);
+test("active details use a compact body with footer confirmation", () => {
+  assert.doesNotMatch(uiSource, /<div class="details-header">/);
   assert.match(uiSource, /details-body/);
   assert.match(uiSource, /details-footer/);
-  assert.match(uiSource, /grid-template-rows: auto minmax\(0, 1fr\) auto/);
+  assert.match(uiSource, /grid-template-rows: minmax\(0, 1fr\) auto/);
   assert.match(uiSource, /renderConfirmSwapRow\(item\)/);
 });
 
@@ -268,11 +270,15 @@ test("launch screen removes redundant chrome and gives the page picker room", ()
   assert.match(uiSource, /\.launch-footer \{\n\s+position: sticky;\n\s+bottom: 0;/);
   assert.match(uiSource, /align-content: start;/);
   assert.match(uiSource, /requestLaunchResize/);
-  assert.match(uiSource, /windowSize\.minHeight/);
+  assert.match(uiSource, /windowSize\.launchHeight/);
   assert.match(uiSource, /minHeight: 420/);
-  assert.match(uiSource, /defaultHeight: 680/);
+  assert.match(uiSource, /launchWidth: 560/);
+  assert.match(uiSource, /launchHeight: 440/);
+  assert.match(uiSource, /defaultWidth: 1040/);
+  assert.match(uiSource, /defaultHeight: 760/);
   assert.match(uiSource, /launchScanSummary/);
-  assert.match(codeSource, /PLUGIN_SIZE = \{ width: 720, height: 680 \}/);
+  assert.match(uiSource, /requestWindowResize\(windowSize\.defaultWidth, windowSize\.defaultHeight\)/);
+  assert.match(codeSource, /PLUGIN_SIZE = \{ width: 560, height: 440 \}/);
   assert.match(codeSource, /MIN_PLUGIN_SIZE = \{ width: 520, height: 420 \}/);
 });
 

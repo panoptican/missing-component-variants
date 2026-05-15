@@ -315,13 +315,37 @@
       background: var(--figma-color-bg);
     }
 
+    .active-rail-eyebrow {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--figma-color-text-secondary);
+    }
+
     .active-rail-title {
       display: flex;
       align-items: center;
-      justify-content: space-between;
       gap: 8px;
       min-width: 0;
       font-weight: 600;
+    }
+
+    .icon-text-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--figma-color-text);
+    }
+
+    .icon-text-button svg {
+      flex: none;
+    }
+
+    .icon-text-button.is-done {
+      background: var(--figma-color-bg-brand);
+      border-color: var(--figma-color-bg-brand);
+      color: var(--figma-color-text-onbrand);
     }
 
     .active-rail-summary {
@@ -516,9 +540,13 @@
 
     .details {
       display: grid;
-      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-rows: minmax(0, 1fr) auto;
       overflow: hidden;
       min-width: 0;
+    }
+
+    .details-body {
+      padding-top: 12px;
     }
 
     .details h2 {
@@ -864,7 +892,7 @@
       color: var(--figma-color-text-secondary);
     }
 
-    @media (max-width: 700px) {
+    @media (max-width: 540px) {
       .workspace,
       .scope-grid {
         grid-template-columns: 1fr;
@@ -903,14 +931,14 @@
     const windowSize = {
       minWidth: 520,
       minHeight: 420,
-      defaultWidth: 720,
-      defaultHeight: 680,
-      largeWidth: 1040,
-      largeHeight: 760,
+      launchWidth: 560,
+      launchHeight: 440,
+      defaultWidth: 1040,
+      defaultHeight: 760,
       maxWidth: 1200,
       maxHeight: 900,
       width: window.innerWidth || 720,
-      height: window.innerHeight || 640
+      height: window.innerHeight || 480
     };
 
     const state = {
@@ -1128,7 +1156,7 @@
         ${hasResults ? `<button id="back">Scan options</button>` : ""}
         ${isScanning ? `<button class="danger" id="cancel">Cancel</button>` : ""}
         ${state.scanStatus === "complete" ? `<button class="primary" id="rescan">Rescan</button>` : ""}
-        ${hasResults ? `<button id="previous">Previous</button><button id="next">Next</button>` : ""}
+        ${hasResults ? `<button id="topbar-collapse-all">Collapse all</button>` : ""}
       `;
 
       bind("back", () => {
@@ -1145,8 +1173,7 @@
       });
       bind("cancel", () => parent.postMessage({ pluginMessage: { type: "cancel-scan" } }, "*"));
       bind("rescan", () => startScan());
-      bind("previous", () => previousItem());
-      bind("next", () => nextItem());
+      bind("topbar-collapse-all", () => collapseAllGroups());
     }
 
     function renderLaunch() {
@@ -1201,10 +1228,10 @@
 
     function requestLaunchResize() {
       if (state.scope === "whole-file") {
-        requestWindowResize(windowSize.defaultWidth, windowSize.defaultHeight);
+        requestWindowResize(windowSize.launchWidth, windowSize.defaultHeight);
         return;
       }
-      requestWindowResize(windowSize.defaultWidth, windowSize.minHeight);
+      requestWindowResize(windowSize.launchWidth, windowSize.launchHeight);
     }
 
     function launchScanSummary() {
@@ -1390,23 +1417,39 @@
       if (!item) {
         return "";
       }
-      const doneLabel = state.doneById[item.id] ? "Mark not done" : "Mark done";
+      const isDone = Boolean(state.doneById[item.id]);
+      const doneLabel = isDone ? "Mark not done" : "Mark done";
       return `
-        <section class="active-rail" aria-label="Active occurrence">
+        <section class="active-rail" aria-label="Selected item">
+          <div class="active-rail-eyebrow">Selected item${isDone ? " · Done" : ""}</div>
           <div class="active-rail-title">
             <span>${escapeHtml(item.name)}</span>
-            <span class="muted">${state.doneById[item.id] ? "Done" : "Active"}</span>
           </div>
           <div class="active-rail-summary">${escapeHtml(decisionSummary(item))} · ${escapeHtml(pathCrumb(item))}</div>
           <div class="active-rail-actions">
-            <button id="rail-go-to" type="button">Go to</button>
-            <button id="rail-toggle-done" type="button">${doneLabel}</button>
-            <button id="rail-next" type="button">Next</button>
-            <button id="return-to-active" type="button">Return to active</button>
-            <button id="collapse-all" type="button">Collapse all</button>
+            <button class="icon-text-button" id="rail-go-to" type="button">${iconTarget()}<span>Go to</span></button>
+            <button class="icon-text-button ${isDone ? "is-done" : ""}" id="rail-toggle-done" type="button">${iconCheck()}<span>${doneLabel}</span></button>
+            <button class="icon-text-button" id="rail-previous" type="button">${iconArrowBack()}<span>Previous</span></button>
+            <button class="icon-text-button" id="rail-next" type="button">${iconArrowForward()}<span>Next</span></button>
           </div>
         </section>
       `;
+    }
+
+    function iconTarget() {
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="7" cy="7" r="4.25" stroke="currentColor" stroke-width="1.25"/><circle cx="7" cy="7" r="1" fill="currentColor"/><path d="M7 0.75V2.5M7 11.5V13.25M0.75 7H2.5M11.5 7H13.25" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>`;
+    }
+
+    function iconCheck() {
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 7.25L5.75 10.5L11.5 3.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    }
+
+    function iconArrowBack() {
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8.5 2.5L4 7L8.5 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    }
+
+    function iconArrowForward() {
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M5.5 2.5L10 7L5.5 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     }
 
     function distinguishingMissingChips(item, groupItems) {
@@ -1501,18 +1544,7 @@
         `;
       }
 
-      const doneLabel = state.doneById[item.id] ? "Mark not done" : "Mark done";
       return `
-        <div class="details-header">
-          <div class="crumb muted">${escapeHtml(pathCrumb(item))}</div>
-          <h2>${escapeHtml(decisionSummary(item))}</h2>
-          <div class="progress muted">${escapeHtml(groupProgressLine(item))}</div>
-          <div class="button-row">
-            <button id="go-to">Go to</button>
-            <button id="toggle-done">${doneLabel}</button>
-            <button id="next-in-details">Next</button>
-          </div>
-        </div>
         <div class="details-body">
           <div class="section">
             <h3>Missing variant</h3>
@@ -1700,14 +1732,10 @@
         });
       }
 
-      bind("go-to", () => activate(state.activeId, true));
-      bind("toggle-done", () => toggleDone(state.activeId));
-      bind("next-in-details", () => nextItem());
       bind("rail-go-to", () => activate(state.activeId, true));
       bind("rail-toggle-done", () => toggleDone(state.activeId));
+      bind("rail-previous", () => previousItem());
       bind("rail-next", () => nextItem());
-      bind("return-to-active", () => scrollActiveRowIntoView());
-      bind("collapse-all", () => collapseAllGroups());
       bind("repair", () => repairActive());
       bind("cancel-swap", () => {
         state.pendingSwap = null;
@@ -1847,6 +1875,7 @@
         status.textContent = "Choose at least one page.";
         return;
       }
+      requestWindowResize(windowSize.defaultWidth, windowSize.defaultHeight);
       parent.postMessage({
         pluginMessage: {
           type: "start-scan",
