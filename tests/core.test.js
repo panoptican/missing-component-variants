@@ -161,6 +161,7 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
 test("long-list UI keeps active work anchored and supports returning to the active row", () => {
   assert.match(uiSource, /class="active-rail"/);
   assert.match(uiSource, /id="return-to-active"/);
+  assert.match(uiSource, /id="collapse-all"/);
   assert.match(uiSource, /scrollActiveRowIntoView/);
   assert.match(uiSource, /updateActiveRowVisibility/);
   assert.match(uiSource, /isElementVisibleInside/);
@@ -173,6 +174,7 @@ test("large result groups are chunked by missing signature or parent context", (
   assert.match(uiSource, /missingSignature/);
   assert.match(uiSource, /collapsedSubgroups/);
   assert.match(uiSource, /data-subgroup-key/);
+  assert.match(uiSource, /collapseAllGroups/);
 });
 
 test("active details use a sticky workbench shape with footer confirmation", () => {
@@ -181,6 +183,20 @@ test("active details use a sticky workbench shape with footer confirmation", () 
   assert.match(uiSource, /details-footer/);
   assert.match(uiSource, /grid-template-rows: auto minmax\(0, 1fr\) auto/);
   assert.match(uiSource, /renderConfirmSwapRow\(item\)/);
+});
+
+test("workspace defaults to a larger details pane and supports dragging the split", () => {
+  assert.match(uiSource, /resultsWidth: 42/);
+  assert.match(uiSource, /grid-template-columns: minmax\(240px, var\(--results-width, 42%\)\) 6px minmax\(320px, 1fr\)/);
+  assert.match(uiSource, /id="panel-splitter"/);
+  assert.match(uiSource, /setupPanelSplitter/);
+  assert.match(uiSource, /cursor: col-resize/);
+});
+
+test("scan options resets result state before returning to launch", () => {
+  assert.match(uiSource, /state\.findings = \[\]/);
+  assert.match(uiSource, /state\.diagnostics = \[\]/);
+  assert.match(uiSource, /state\.scanStatus = "idle"/);
 });
 
 test("result rows use quieter neutral chips while details retain explicit warning rows", () => {
