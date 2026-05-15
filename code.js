@@ -1,4 +1,6 @@
 const PLUGIN_SIZE = { width: 720, height: 640 };
+const MIN_PLUGIN_SIZE = { width: 520, height: 420 };
+const MAX_PLUGIN_SIZE = { width: 1200, height: 900 };
 const SCAN_BATCH_SIZE = 20;
 const SCANNABLE_TYPES = new Set([
   "BOOLEAN_OPERATION",
@@ -35,6 +37,11 @@ if (typeof figma !== "undefined") {
       return;
     }
 
+    if (message.type === "resize-plugin") {
+      resizePlugin(message.width, message.height);
+      return;
+    }
+
     if (message.type === "go-to-node") {
       await goToNode(message.nodeId);
       return;
@@ -50,6 +57,20 @@ if (typeof figma !== "undefined") {
       return;
     }
   };
+}
+
+function resizePlugin(width, height) {
+  const nextWidth = clampSize(width, MIN_PLUGIN_SIZE.width, MAX_PLUGIN_SIZE.width);
+  const nextHeight = clampSize(height, MIN_PLUGIN_SIZE.height, MAX_PLUGIN_SIZE.height);
+  figma.ui.resize(nextWidth, nextHeight);
+}
+
+function clampSize(value, min, max) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return min;
+  }
+  return Math.max(min, Math.min(max, Math.round(numeric)));
 }
 
 async function postLaunchState() {

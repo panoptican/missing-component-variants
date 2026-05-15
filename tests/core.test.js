@@ -200,6 +200,18 @@ test("navigation uses async page switching and a visible focus target", () => {
   assert.match(codeSource, /figma\.currentPage\.selection = \[node\]/);
 });
 
+test("plugin window exposes resize controls and clamps resize requests", () => {
+  const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
+  assert.match(uiSource, /id="resize-grip"/);
+  assert.match(uiSource, /id="compact-window"/);
+  assert.match(uiSource, /id="large-window"/);
+  assert.match(uiSource, /type: "resize-plugin"/);
+  assert.match(uiSource, /setPointerCapture/);
+  assert.match(codeSource, /figma\.ui\.resize/);
+  assert.match(codeSource, /MIN_PLUGIN_SIZE/);
+  assert.match(codeSource, /MAX_PLUGIN_SIZE/);
+});
+
 test("shipped plugin sources avoid object and array spread syntax for Figma parser compatibility", () => {
   const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
   assert.doesNotMatch(codeSource, /(^|[,{[(]\s*)\.\.\.[A-Za-z_$]/m);
