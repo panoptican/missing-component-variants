@@ -1993,6 +1993,21 @@
       renderWorkspace();
     }
 
+    function nextUnresolvedIdAfter(id) {
+      if (state.findings.length === 0) {
+        return null;
+      }
+      const activeIndex = Math.max(0, state.findings.findIndex((item) => item.id === id));
+      for (let offset = 1; offset <= state.findings.length; offset += 1) {
+        const index = (activeIndex + offset) % state.findings.length;
+        const item = state.findings[index];
+        if (item.id !== id && !state.doneById[item.id]) {
+          return item.id;
+        }
+      }
+      return null;
+    }
+
     function repairActive() {
       const item = activeItem();
       if (!item || !state.selectedVariantId) {
@@ -2026,11 +2041,17 @@
 
       if (!payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
+        const nextId = nextUnresolvedIdAfter(payload.nodeId);
         const index = state.findings.findIndex((item) => item.id === payload.nodeId);
         if (index >= 0) {
           state.findings.splice(index, 1);
         }
+        state.activeId = nextId;
+        state.selectedVariantId = null;
         status.textContent = "Applied. Use Cmd+Z to undo.";
+        if (nextId) {
+          parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId } }, "*");
+        }
       } else {
         status.textContent = "Swap applied, but this occurrence is still detected.";
       }
