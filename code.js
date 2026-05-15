@@ -691,25 +691,46 @@ function moveQueue(occurrences, activeId, direction) {
 }
 
 async function goToNode(nodeId) {
-  const node = await figma.getNodeByIdAsync(nodeId);
-  if (!node) {
+  try {
+    const node = await figma.getNodeByIdAsync(nodeId);
+    if (!node) {
+      figma.ui.postMessage({
+        type: "go-to-result",
+        payload: { ok: false, nodeId, error: "Node no longer exists." }
+      });
+      return;
+    }
+
+    const page = findPageForNode(node);
+    if (page) {
+      if (typeof figma.setCurrentPageAsync === "function") {
+        await figma.setCurrentPageAsync(page);
+      } else {
+        figma.currentPage = page;
+      }
+    }
+
+    const focusNode = getNavigationFocusNode(node);
+    figma.currentPage.selection = [node];
+    figma.viewport.scrollAndZoomIntoView([focusNode]);
+    figma.currentPage.selection = [node];
     figma.ui.postMessage({
       type: "go-to-result",
-      payload: { ok: false, nodeId, error: "Node no longer exists." }
+      payload: {
+        ok: true,
+        nodeId,
+        name: node.name,
+        focusNodeId: focusNode.id,
+        focusNodeName: focusNode.name,
+        pageName: page ? page.name : null
+      }
     });
-    return;
+  } catch (error) {
+    figma.ui.postMessage({
+      type: "go-to-result",
+      payload: { ok: false, nodeId, error: formatError(error) }
+    });
   }
-
-  const page = findPageForNode(node);
-  if (page) {
-    figma.currentPage = page;
-  }
-  figma.currentPage.selection = [node];
-  figma.viewport.scrollAndZoomIntoView([node]);
-  figma.ui.postMessage({
-    type: "go-to-result",
-    payload: { ok: true, nodeId }
-  });
 }
 
 async function checkOccurrence(requestId, nodeId) {
@@ -793,6 +814,17 @@ function getMeaningfulParent(node) {
     current = current.parent;
   }
   return null;
+}
+
+function getNavigationFocusNode(node) {
+  let current = node.parent;
+  while (current && current.type !== "PAGE") {
+    if (current.type === "COMPONENT" || current.type === "FRAME" || current.type === "SECTION") {
+      return current;
+    }
+    current = current.parent;
+  }
+  return node;
 }
 
 function getNodeLabel(node) {

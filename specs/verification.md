@@ -165,3 +165,25 @@ Automated checks:
 - `npm test` passed with 14 tests.
 - `node --check code.js` passed.
 - Extracted `ui.html` script parsed successfully with `new Function(...)`.
+
+## 2026-05-15 large-file navigation fix
+
+Jason reported that clicking a missing-variant row and the explicit `Go to` button did not navigate to the occurrence in `❖ Design System Public Web (Copy)`.
+
+Fixes:
+
+- `goToNode` now uses `figma.setCurrentPageAsync(page)` when available before selecting.
+- Navigation scrolls to the nearest containing component, frame, or section for nested component-source findings, then selects the exact missing-variant instance.
+- The plugin reports successful navigation in the status bar, so failures are no longer silent.
+
+Figma Console MCP evidence:
+
+- Located `_Video actions bar` missing-variant source instances on page `↳ Video`.
+- Ran the hardened navigation path against node `9264:576679`.
+- Result: current page switched to `↳ Video`, selection became `_Video actions bar` (`9264:576679`), and viewport focused on containing component `Size=md` (`9264:576755`).
+
+Automated checks:
+
+- `npm test` passed with 15 tests.
+- `node --check code.js` passed.
+- Extracted `ui.html` script parsed successfully with `new Function(...)`.

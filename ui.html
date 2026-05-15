@@ -407,8 +407,12 @@
         render();
       }
 
-      if (message.type === "go-to-result" && !message.payload.ok) {
-        status.textContent = message.payload.error;
+      if (message.type === "go-to-result") {
+        if (message.payload.ok) {
+          status.textContent = `Selected ${message.payload.name}`;
+        } else {
+          status.textContent = message.payload.error;
+        }
       }
 
       if (message.type === "check-result") {
