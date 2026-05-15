@@ -201,6 +201,13 @@ test("active details use a compact body with footer confirmation", () => {
   assert.match(uiSource, /renderConfirmSwapRow\(item\)/);
 });
 
+test("replacement selection preserves details scroll in long candidate lists", () => {
+  assert.match(uiSource, /preserveDetailsScroll/);
+  assert.match(uiSource, /document\.querySelector\("\.details-body"\)/);
+  assert.ok(uiSource.includes("nextDetailsBody.scrollTop = previousDetailsScrollTop;"));
+  assert.ok(uiSource.includes("renderWorkspace({ preserveDetailsScroll: true });"));
+});
+
 test("workspace defaults to a larger details pane and supports dragging the split", () => {
   assert.match(uiSource, /resultsWidth: 42/);
   assert.match(uiSource, /grid-template-columns: minmax\(240px, var\(--results-width, 42%\)\) 6px minmax\(320px, 1fr\)/);
