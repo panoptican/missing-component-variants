@@ -153,9 +153,12 @@ test("queue workflow UI moves immediately and auto-checks the previous occurrenc
 });
 
 test("diagnostic surface keeps excluded cases visible outside the main queue", () => {
-  assert.match(uiSource, /Diagnostics/);
   assert.match(uiSource, /excluded or unknown instance/);
   assert.match(uiSource, /classification !== "missing-variant"/);
+  assert.match(uiSource, /const totalExcluded = excluded\.length \+ skippedCount/);
+  assert.match(uiSource, /reasonCounts\.set\("skipped nested contents", skippedCount\)/);
+  assert.doesNotMatch(uiSource, /renderSkipNote/);
+  assert.doesNotMatch(uiSource, /class="skip-note"/);
 });
 
 test("long-list UI keeps active work anchored and supports returning to the active row", () => {

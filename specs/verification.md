@@ -282,3 +282,16 @@ Addressed the Instance List regressions Jason reported after v1 verification:
 Automated checks:
 
 - `npm test` passed with 26 tests.
+
+## 2026-05-15 issue #20 excluded-instance grouping
+
+Implemented GitHub issue #20's excluded-instance grouping:
+
+- Removed the standalone skipped nested contents footer from the results list.
+- Folded skipped nested contents into the existing excluded/unknown disclosure.
+- The excluded/unknown headline now counts diagnostics plus skipped nested contents.
+- The expanded disclosure renders skipped nested contents as the same compact row style as other excluded/unknown reasons.
+
+Automated checks:
+
+- `npm test` passed with 27 tests.
