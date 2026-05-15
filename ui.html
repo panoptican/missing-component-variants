@@ -258,7 +258,8 @@
     }
 
     .result-row.selected {
-      background: var(--figma-color-bg-selected);
+      background: var(--figma-color-bg-secondary);
+      box-shadow: inset 2px 0 0 var(--figma-color-bg-brand);
     }
 
     .result-row.done {
@@ -267,7 +268,17 @@
 
     .row-title {
       min-width: 0;
-      font-weight: 600;
+    }
+
+    .row-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .row-chips .chip {
+      font-size: 11px;
+      padding: 1px 6px;
     }
 
     .row-meta,
@@ -356,11 +367,11 @@
     }
 
     .missing-variant-row.warning {
-      border-left: 3px solid var(--figma-color-bg-warning);
+      background: var(--figma-color-bg-warning-secondary, var(--figma-color-bg-secondary));
     }
 
     .missing-variant-row.danger {
-      border-left: 3px solid var(--figma-color-bg-danger);
+      background: var(--figma-color-bg-danger-secondary, var(--figma-color-bg-secondary));
     }
 
     .missing-variant-name {
@@ -419,10 +430,196 @@
       border-color: var(--figma-color-bg-brand);
     }
 
-    .skip-note {
+    .variant-table {
+      display: grid;
+      gap: 4px;
+    }
+
+    .variant-table-header,
+    .variant-table-row {
+      display: grid;
+      grid-template-columns: var(--variant-cols, auto 1fr auto);
+      gap: 8px;
+      align-items: center;
+    }
+
+    .variant-table-header {
+      padding: 4px 8px;
+      color: var(--figma-color-text-secondary);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    button.variant-table-row {
+      padding: 7px 8px;
+      border: 1px solid var(--figma-color-border);
+      border-radius: 6px;
+      background: var(--figma-color-bg-secondary);
+      text-align: left;
+      color: var(--figma-color-text);
+      cursor: pointer;
+    }
+
+    button.variant-table-row.selected {
+      border-color: var(--figma-color-bg-brand);
+      box-shadow: inset 0 0 0 1px var(--figma-color-bg-brand);
+    }
+
+    .variant-radio {
+      width: 12px;
+      height: 12px;
+      border: 1.5px solid var(--figma-color-text-secondary);
+      border-radius: 50%;
+      display: inline-block;
+      box-sizing: border-box;
+    }
+
+    button.variant-table-row.selected .variant-radio {
+      border-color: var(--figma-color-bg-brand);
+      box-shadow: inset 0 0 0 2px var(--figma-color-bg-brand);
+      background: var(--figma-color-bg);
+    }
+
+    .variant-score {
+      justify-self: end;
+      white-space: nowrap;
+      color: var(--figma-color-text-secondary);
+    }
+
+    .variant-score .star {
+      color: var(--figma-color-text-warning);
+    }
+
+    .variant-cell-text {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .details-header {
+      display: grid;
+      gap: 4px;
+      margin-bottom: 4px;
+    }
+
+    .details-header .crumb {
+      font-size: 11px;
+    }
+
+    .details-header h2 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .details-header .progress {
+      font-size: 11px;
+    }
+
+    .details-header .button-row {
+      margin-top: 8px;
+    }
+
+    .raw-orphan {
+      margin-top: 4px;
+      font-size: 11px;
+    }
+
+    .raw-orphan summary {
+      cursor: pointer;
+      color: var(--figma-color-text-secondary);
+      user-select: none;
+    }
+
+    .raw-orphan code {
+      display: block;
+      margin-top: 4px;
+      padding: 6px 8px;
+      background: var(--figma-color-bg-secondary);
+      border-radius: 4px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .confirm-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .primary:disabled {
+      background: var(--figma-color-bg-tertiary);
+      border-color: var(--figma-color-border);
+      color: var(--figma-color-text-tertiary);
+      opacity: 1;
+    }
+
+    .link {
+      border: 0;
+      background: transparent;
+      padding: 4px 6px;
+      color: var(--figma-color-text-secondary);
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    .link:hover {
+      color: var(--figma-color-text);
+    }
+
+    .diagnostics-footer {
+      display: grid;
+      gap: 6px;
       padding: 8px 10px;
       border-top: 1px solid var(--figma-color-border);
       color: var(--figma-color-text-secondary);
+      font-size: 11px;
+    }
+
+    .diagnostics-footer .diagnostics-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .diagnostics-table {
+      display: grid;
+      gap: 4px;
+    }
+
+    .diagnostics-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      padding: 4px 6px;
+      background: var(--figma-color-bg-secondary);
+      border-radius: 4px;
+    }
+
+    .skip-note {
+      padding: 6px 10px;
+      border-top: 1px solid var(--figma-color-border);
+      color: var(--figma-color-text-secondary);
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .skip-note::before {
+      content: "i";
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 12px;
+      height: 12px;
+      border: 1px solid currentColor;
+      border-radius: 50%;
+      font-style: italic;
+      font-size: 9px;
+      flex: 0 0 auto;
     }
 
     .empty {
@@ -496,7 +693,9 @@
       selectedVariantId: null,
       skippedInstanceChildren: 0,
       pendingChecks: {},
-      collapsedGroups: {}
+      collapsedGroups: {},
+      pendingSwap: null,
+      diagnosticsExpanded: false
     };
 
     setupWindowControls();
@@ -521,6 +720,9 @@
         state.diagnostics = [];
         state.activeId = null;
         state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
+        state.pendingSwap = null;
+        state.selectedVariantId = null;
+        state.diagnosticsExpanded = false;
         status.textContent = "Scanning...";
         render();
       }
@@ -561,7 +763,7 @@
 
       if (message.type === "go-to-result") {
         if (message.payload.ok) {
-          status.textContent = `Selected ${message.payload.name}`;
+          status.textContent = findingsStatusText();
         } else {
           status.textContent = message.payload.error;
         }
@@ -758,11 +960,88 @@
       renderTopbar();
       main.innerHTML = `
         <div class="workspace">
-          <section class="results" id="results">${renderGroups()}</section>
-          <section class="details">${renderDetails()}${renderDiagnostics()}</section>
+          <section class="results" id="results">${renderGroups()}${renderDiagnostics()}</section>
+          <section class="details">${renderDetails()}</section>
         </div>
       `;
       wireWorkspace();
+    }
+
+    function findingsStatusText() {
+      if (state.scanStatus !== "complete") {
+        return status.textContent || "";
+      }
+      const count = state.findings.length;
+      return `${count} missing variant${count === 1 ? "" : "s"}`;
+    }
+
+    function pathCrumb(item) {
+      const parts = [item.componentSet.name];
+      if (item.pageName) {
+        parts.push(item.pageName);
+      }
+      if (item.parentContext && item.parentContext.name) {
+        parts.push(item.parentContext.name);
+      }
+      return parts.join(" / ");
+    }
+
+    function decisionSummary(item) {
+      const chips = (item.missingVariantChips || []).filter((chip) => chip.status === "missing-value" || chip.status === "missing-dimension");
+      if (chips.length === 0) {
+        return "Missing variant";
+      }
+      return "Missing " + chips.map((chip) => `${chip.name}=${chip.value}`).join(", ");
+    }
+
+    function groupProgressLine(item) {
+      const groupItems = state.findings.filter((finding) => finding.componentSet.name === item.componentSet.name);
+      const done = groupItems.filter((finding) => state.doneById[finding.id]).length;
+      const total = groupItems.length;
+      return `${total} occurrence${total === 1 ? "" : "s"} in ${item.componentSet.name}, ${done} done`;
+    }
+
+    function variantScore(variant, missingProperties) {
+      let score = 0;
+      for (const [name, value] of Object.entries(missingProperties || {})) {
+        if (variant.variantProperties && variant.variantProperties[name] === value) {
+          score += 1;
+        }
+      }
+      return score;
+    }
+
+    function collectVariantPropertyNames(variants) {
+      const seen = new Set();
+      const order = [];
+      for (const variant of variants || []) {
+        for (const name of Object.keys(variant.variantProperties || {})) {
+          if (!seen.has(name)) {
+            seen.add(name);
+            order.push(name);
+          }
+        }
+      }
+      return order;
+    }
+
+    function distinguishingMissingChips(item, groupItems) {
+      if (!groupItems || groupItems.length <= 1) {
+        return null;
+      }
+      const chips = (item.missingVariantChips || []).filter((chip) => chip.status === "missing-value" || chip.status === "missing-dimension");
+      if (chips.length === 0) {
+        return null;
+      }
+      const mySignature = chips.map((chip) => `${chip.name}=${chip.value}`).sort().join("|");
+      const distinguishes = groupItems.some((other) => {
+        if (other.id === item.id) {
+          return false;
+        }
+        const otherChips = (other.missingVariantChips || []).filter((chip) => chip.status === "missing-value" || chip.status === "missing-dimension");
+        return otherChips.map((chip) => `${chip.name}=${chip.value}`).sort().join("|") !== mySignature;
+      });
+      return distinguishes ? chips : null;
     }
 
     function renderGroups() {
@@ -777,21 +1056,27 @@
             <span>${escapeHtml(group.name)}</span>
             <span class="progress">${group.doneCount}/${group.items.length} done</span>
           </button>
-          ${state.collapsedGroups[group.name] ? "" : group.items.map(renderResultRow).join("")}
+          ${state.collapsedGroups[group.name] ? "" : group.items.map((item) => renderResultRow(item, group.items)).join("")}
         </section>
       `).join("")}${renderSkipNote()}`;
     }
 
-    function renderResultRow(item) {
-      const parent = item.parentContext ? `${item.parentContext.name} (${item.parentContext.type})` : "No parent context";
+    function renderResultRow(item, groupItems) {
+      const parentName = item.parentContext ? item.parentContext.name : null;
+      const meta = parentName ? `${item.pageName} · ${parentName}` : item.pageName;
+      const distinguishing = distinguishingMissingChips(item, groupItems);
+      const chipsLine = distinguishing
+        ? `<span class="row-chips">${distinguishing.map((chip) => `<span class="chip ${chip.status === "missing-dimension" ? "danger" : "warning"}">${escapeHtml(chip.name)}=${escapeHtml(chip.value)}</span>`).join("")}</span>`
+        : "";
       return `
         <button class="result-row ${item.id === state.activeId ? "selected" : ""} ${state.doneById[item.id] ? "done" : ""}" data-row-id="${escapeHtml(item.id)}">
           <span class="row-main">
-            <input type="checkbox" data-done-id="${escapeHtml(item.id)}" ${state.doneById[item.id] ? "checked" : ""}>
             <span class="row-title">${escapeHtml(item.name)}</span>
+            ${state.doneById[item.id] ? `<span class="badge">Done</span>` : ""}
             ${item.stillDetected ? `<span class="badge warning">Still detected</span>` : ""}
           </span>
-          <span class="row-meta">${escapeHtml(item.pageName)} / ${escapeHtml(parent)}</span>
+          <span class="row-meta">${escapeHtml(meta)}</span>
+          ${chipsLine}
         </button>
       `;
     }
@@ -805,70 +1090,130 @@
         `;
       }
 
+      const doneLabel = state.doneById[item.id] ? "Mark not done" : "Mark done";
       return `
-        <h2>${escapeHtml(item.name)}</h2>
-        <div class="button-row">
-          <button id="go-to">Go to</button>
-          <button id="toggle-done">${state.doneById[item.id] ? "Mark not done" : "Mark done"}</button>
+        <div class="details-header">
+          <div class="crumb muted">${escapeHtml(pathCrumb(item))}</div>
+          <h2>${escapeHtml(decisionSummary(item))}</h2>
+          <div class="progress muted">${escapeHtml(groupProgressLine(item))}</div>
+          <div class="button-row">
+            <button id="go-to">Go to</button>
+            <button id="toggle-done">${doneLabel}</button>
+            <button id="next-in-details">Next</button>
+          </div>
         </div>
         <div class="section">
           <h3>Missing variant</h3>
           <div class="missing-variant-list">${renderMissingVariantRows(item)}</div>
-          <div class="muted">Raw orphan component: ${escapeHtml(item.rawOrphanName)}</div>
-        </div>
-        <div class="section">
-          <h3>Context</h3>
-          <div>${escapeHtml(item.breadcrumb.map((part) => part.name).join(" / "))}</div>
         </div>
         <div class="section">
           <h3>Replacement</h3>
           <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.</p>
-          <div class="variant-list">${item.siblingVariants.map((variant) => renderVariantOption(item, variant)).join("")}</div>
-          <button class="primary" id="repair" ${state.selectedVariantId ? "" : "disabled"}>Confirm swap</button>
+          ${renderVariantTable(item)}
+          ${renderConfirmSwapRow(item)}
+        </div>
+        <div class="section">
+          <h3>Context</h3>
+          <div>${escapeHtml(item.breadcrumb.map((part) => part.name).join(" / "))}</div>
+          <details class="raw-orphan">
+            <summary>Raw orphan component name</summary>
+            <code>${escapeHtml(item.rawOrphanName)}</code>
+          </details>
+        </div>
+      `;
+    }
+
+    function renderVariantTable(item) {
+      const siblings = item.siblingVariants || [];
+      if (siblings.length === 0) {
+        return `<p class="muted">No sibling variants available.</p>`;
+      }
+      const propertyNames = collectVariantPropertyNames(siblings);
+      const totalMissing = Object.keys(item.missingVariantProperties || {}).length;
+      const colTemplate = `auto ${propertyNames.map(() => "minmax(0, 1fr)").join(" ")} auto`;
+      const headerCells = propertyNames.map((name) => `<span class="variant-cell-text">${escapeHtml(name)}</span>`).join("");
+      const rows = siblings.map((variant) => {
+        const selected = state.selectedVariantId === variant.id;
+        const isSuggested = item.suggestedVariantId === variant.id;
+        const score = variantScore(variant, item.missingVariantProperties);
+        const cells = propertyNames.map((name) => {
+          const value = (variant.variantProperties || {})[name];
+          return `<span class="variant-cell-text">${escapeHtml(value != null ? value : "—")}</span>`;
+        }).join("");
+        const scoreLabel = totalMissing > 0 ? `${score}/${totalMissing}` : "—";
+        return `
+          <button type="button" class="variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}">
+            <span class="variant-radio" aria-hidden="true"></span>
+            ${cells}
+            <span class="variant-score">${scoreLabel}${isSuggested ? ` <span class="star" title="${escapeHtml(item.suggestionExplanation || "Suggested match")}">★</span>` : ""}</span>
+          </button>
+        `;
+      }).join("");
+      return `
+        <div class="variant-table" style="--variant-cols: ${colTemplate}">
+          <div class="variant-table-header">
+            <span></span>
+            ${headerCells}
+            <span class="variant-score">Match</span>
+          </div>
+          ${rows}
+        </div>
+      `;
+    }
+
+    function renderConfirmSwapRow(item) {
+      if (!state.selectedVariantId) {
+        return `<button class="primary" id="repair" disabled>Confirm swap</button>`;
+      }
+      const pending = state.pendingSwap
+        && state.pendingSwap.nodeId === item.id
+        && state.pendingSwap.variantId === state.selectedVariantId;
+      if (!pending) {
+        return `<button class="primary" id="repair">Confirm swap</button>`;
+      }
+      const variant = (item.siblingVariants || []).find((candidate) => candidate.id === state.selectedVariantId);
+      const variantName = variant ? variant.name : "selected variant";
+      return `
+        <div class="confirm-row">
+          <button class="primary" id="repair">Apply swap to ${escapeHtml(variantName)}</button>
+          <button class="link" id="cancel-swap" type="button">Cancel</button>
         </div>
       `;
     }
 
     function renderDiagnostics() {
-      if (!state.diagnostics.length) {
+      const excluded = state.diagnostics.filter((item) => item.classification !== "missing-variant");
+      if (excluded.length === 0) {
         return "";
       }
-
-      const excluded = state.diagnostics.filter((item) => item.classification !== "missing-variant");
+      const headline = `${excluded.length} excluded or unknown instance${excluded.length === 1 ? "" : "s"}`;
+      if (!state.diagnosticsExpanded) {
+        return `
+          <div class="diagnostics-footer">
+            <div class="diagnostics-header">
+              <span>${headline}</span>
+              <button id="show-diagnostics" class="link" type="button">Show details</button>
+            </div>
+          </div>
+        `;
+      }
+      const reasonCounts = new Map();
+      for (const diag of excluded) {
+        const key = `${diag.classification || "unknown"}${diag.reason ? ` · ${diag.reason}` : ""}`;
+        reasonCounts.set(key, (reasonCounts.get(key) || 0) + 1);
+      }
+      const rows = Array.from(reasonCounts.entries()).sort((a, b) => b[1] - a[1]);
       return `
-        <div class="section">
-          <h3>Diagnostics</h3>
-          <p class="muted">${excluded.length} excluded or unknown instance${excluded.length === 1 ? "" : "s"} kept out of the v1 queue.</p>
-          <div class="variant-list">
-            ${excluded.slice(0, 6).map((item) => `
-              <div class="variant-option">
-                <strong>${escapeHtml(item.name)}</strong>
-                <span class="muted">${escapeHtml(item.classification || "unknown")}${item.reason ? ` / ${escapeHtml(item.reason)}` : ""}</span>
-              </div>
-            `).join("")}
+        <div class="diagnostics-footer">
+          <div class="diagnostics-header">
+            <span>${headline}</span>
+            <button id="hide-diagnostics" class="link" type="button">Hide</button>
+          </div>
+          <div class="diagnostics-table">
+            ${rows.map(([key, count]) => `<div class="diagnostics-row"><span>${escapeHtml(key)}</span><span>${count}</span></div>`).join("")}
           </div>
         </div>
       `;
-    }
-
-    function renderVariantOption(item, variant) {
-      const isSuggested = item.suggestedVariantId === variant.id;
-      const selected = state.selectedVariantId === variant.id;
-      return `
-        <button class="variant-option ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}">
-          <strong>${escapeHtml(variant.name)} ${isSuggested ? "(suggested)" : ""}</strong>
-          ${isSuggested && item.suggestionExplanation ? `<span class="muted">${escapeHtml(item.suggestionExplanation)}</span>` : ""}
-          <span class="chip-list">${renderChips(variant.variantProperties)}</span>
-        </button>
-      `;
-    }
-
-    function renderChips(properties) {
-      const entries = Object.entries(properties || {});
-      if (entries.length === 0) {
-        return `<span class="muted">Raw name fallback only</span>`;
-      }
-      return entries.map(([name, value]) => `<span class="chip"><strong>${escapeHtml(name)}</strong>${escapeHtml(value)}</span>`).join("");
     }
 
     function renderMissingVariantRows(item) {
@@ -922,31 +1267,38 @@
       }
 
       for (const row of main.querySelectorAll("[data-row-id]")) {
-        row.addEventListener("click", (event) => {
-          if (event.target.matches("input")) {
-            return;
-          }
+        row.addEventListener("click", () => {
           activate(row.dataset.rowId, true);
-        });
-      }
-
-      for (const checkbox of main.querySelectorAll("[data-done-id]")) {
-        checkbox.addEventListener("click", (event) => {
-          event.stopPropagation();
-          toggleDone(checkbox.dataset.doneId);
         });
       }
 
       for (const button of main.querySelectorAll("[data-variant-id]")) {
         button.addEventListener("click", () => {
-          state.selectedVariantId = button.dataset.variantId;
+          const id = button.dataset.variantId;
+          if (state.selectedVariantId !== id) {
+            state.selectedVariantId = id;
+            state.pendingSwap = null;
+          }
           renderWorkspace();
         });
       }
 
       bind("go-to", () => activate(state.activeId, true));
       bind("toggle-done", () => toggleDone(state.activeId));
+      bind("next-in-details", () => nextItem());
       bind("repair", () => repairActive());
+      bind("cancel-swap", () => {
+        state.pendingSwap = null;
+        renderWorkspace();
+      });
+      bind("show-diagnostics", () => {
+        state.diagnosticsExpanded = true;
+        renderWorkspace();
+      });
+      bind("hide-diagnostics", () => {
+        state.diagnosticsExpanded = false;
+        renderWorkspace();
+      });
     }
 
     function startScan() {
@@ -1013,6 +1365,7 @@
     function activate(id, navigate) {
       state.activeId = id;
       state.selectedVariantId = null;
+      state.pendingSwap = null;
       if (navigate && id) {
         parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: id } }, "*");
       }
@@ -1076,9 +1429,12 @@
       if (!item || !state.selectedVariantId) {
         return;
       }
-      const variant = item.siblingVariants.find((candidate) => candidate.id === state.selectedVariantId);
-      const confirmed = window.confirm(`Swap "${item.name}" to "${variant ? variant.name : "selected variant"}"?`);
-      if (!confirmed) {
+      const pending = state.pendingSwap
+        && state.pendingSwap.nodeId === item.id
+        && state.pendingSwap.variantId === state.selectedVariantId;
+      if (!pending) {
+        state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId };
+        renderWorkspace();
         return;
       }
       const requestId = String(Date.now());
@@ -1090,6 +1446,7 @@
           componentId: state.selectedVariantId
         }
       }, "*");
+      state.pendingSwap = null;
     }
 
     function handleRepairResult(payload) {
