@@ -282,6 +282,18 @@ test("startup shows only a dedicated loading screen before launch state arrives"
   assert.match(uiSource, /Preparing pages before scan options appear\./);
 });
 
+test("scan startup stays on the dedicated loading screen until completion", () => {
+  assert.match(uiSource, /state\.loadingTitle = "Loading instances"/);
+  assert.match(uiSource, /state\.loadingDetail = "Checking instances before results appear\."/);
+  assert.match(uiSource, /else if \(state\.scanStatus === "scanning"\) \{\n\s+renderLoading\(\);/);
+  assert.ok(uiSource.includes(`if (message.type === "scan-progress") {
+        appendFindings(message.payload.findings);`));
+  assert.ok(uiSource.includes(`status.textContent = state.loadingDetail;
+        render();
+      }`));
+  assert.match(uiSource, /state\.loadingDetail = `Scanning \$\{message\.payload\.rootIndex\}/);
+});
+
 test("scanner traversal can stream before collecting the whole tree", () => {
   const root = node("PAGE", "root", [
     node("FRAME", "frame", [
