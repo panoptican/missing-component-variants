@@ -349,8 +349,8 @@
     .group-header {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 8px 10px;
+      gap: 6px;
+      padding: 4px 10px 4px 4px;
       background: var(--figma-color-bg-secondary);
       font-weight: 600;
     }
@@ -363,18 +363,26 @@
       text-align: left;
     }
 
+    button.group-header:hover {
+      background: var(--figma-color-bg-hover);
+    }
+
     .subgroup-header {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       width: 100%;
-      padding: 7px 10px;
+      padding: 3px 10px 3px 4px;
       border: 0;
       border-top: 1px solid var(--figma-color-border);
       border-radius: 0;
       background: var(--figma-color-bg);
       color: var(--figma-color-text-secondary);
       text-align: left;
+    }
+
+    .subgroup-header:hover {
+      background: var(--figma-color-bg-hover);
     }
 
     .subgroup-title {
@@ -390,8 +398,29 @@
     }
 
     .group-caret {
-      width: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      flex: 0 0 24px;
+      border-radius: 3px;
       color: var(--figma-color-text-secondary);
+    }
+
+    .group-header:hover .group-caret,
+    .subgroup-header:hover .group-caret {
+      background: var(--figma-color-bg-secondary);
+      color: var(--figma-color-text);
+    }
+
+    .group-caret svg {
+      display: block;
+      transition: transform 120ms ease;
+    }
+
+    .group-caret.is-collapsed svg {
+      transform: rotate(-90deg);
     }
 
     .group-header .progress {
@@ -1399,6 +1428,10 @@
       return distinguishes ? chips : null;
     }
 
+    function chevronIcon() {
+      return `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    }
+
     function renderGroups() {
       if (state.findings.length === 0) {
         return `<div class="empty">No high-confidence missing variants found.</div>`;
@@ -1412,8 +1445,8 @@
       const groupCollapsed = Boolean(state.collapsedGroups[group.name]);
       return `
         <section class="group">
-          <button class="group-header" data-group-name="${escapeHtml(group.name)}">
-            <span class="group-caret">${groupCollapsed ? ">" : "v"}</span>
+          <button class="group-header" data-group-name="${escapeHtml(group.name)}" aria-expanded="${groupCollapsed ? "false" : "true"}">
+            <span class="group-caret ${groupCollapsed ? "is-collapsed" : ""}" aria-hidden="true">${chevronIcon()}</span>
             <span>${escapeHtml(group.name)}</span>
             <span class="progress">${group.doneCount}/${group.items.length} done</span>
           </button>
@@ -1428,8 +1461,8 @@
         const collapsed = stored === undefined ? true : stored;
         return `
           <section class="subgroup">
-            <button class="subgroup-header" data-subgroup-key="${escapeHtml(subgroup.key)}">
-              <span class="group-caret">${collapsed ? ">" : "v"}</span>
+            <button class="subgroup-header" data-subgroup-key="${escapeHtml(subgroup.key)}" aria-expanded="${collapsed ? "false" : "true"}">
+              <span class="group-caret ${collapsed ? "is-collapsed" : ""}" aria-hidden="true">${chevronIcon()}</span>
               <span class="subgroup-title">${escapeHtml(subgroup.label)}</span>
               <span class="progress">${subgroup.doneCount}/${subgroup.items.length}</span>
             </button>
