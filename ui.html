@@ -51,6 +51,7 @@
     }
 
     .app {
+      position: relative;
       display: grid;
       grid-template-rows: auto minmax(0, 1fr);
       min-height: 100vh;
@@ -77,6 +78,49 @@
       min-width: 120px;
       color: var(--figma-color-text-secondary);
       text-align: right;
+    }
+
+    .window-controls {
+      display: flex;
+      gap: 6px;
+    }
+
+    .window-controls button {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      font-size: 15px;
+      line-height: 1;
+    }
+
+    .resize-grip {
+      position: fixed;
+      right: 0;
+      bottom: 0;
+      width: 22px;
+      height: 22px;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      cursor: nwse-resize;
+    }
+
+    .resize-grip::after {
+      content: "";
+      position: absolute;
+      right: 5px;
+      bottom: 5px;
+      width: 9px;
+      height: 9px;
+      border-right: 2px solid var(--figma-color-text-secondary);
+      border-bottom: 2px solid var(--figma-color-text-secondary);
+      border-radius: 0 0 3px 0;
+      opacity: 0.9;
+    }
+
+    .resize-grip:hover::after,
+    .resize-grip:focus-visible::after {
+      border-color: var(--figma-color-text);
     }
 
     .launch {
@@ -410,14 +454,35 @@
     <header class="topbar">
       <div class="topbar-actions" id="topbar-actions"></div>
       <div class="status" id="status">Loading...</div>
+      <div class="window-controls" aria-label="Window size controls">
+        <button id="compact-window" type="button" title="Compact window" aria-label="Compact window">↙</button>
+        <button id="large-window" type="button" title="Large window" aria-label="Large window">↗</button>
+      </div>
     </header>
     <main id="main"></main>
+    <button class="resize-grip" id="resize-grip" type="button" title="Drag to resize" aria-label="Drag to resize"></button>
   </div>
 
   <script>
     const main = document.getElementById("main");
     const status = document.getElementById("status");
     const topbarActions = document.getElementById("topbar-actions");
+    const compactWindow = document.getElementById("compact-window");
+    const largeWindow = document.getElementById("large-window");
+    const resizeGrip = document.getElementById("resize-grip");
+
+    const windowSize = {
+      minWidth: 520,
+      minHeight: 420,
+      defaultWidth: 720,
+      defaultHeight: 640,
+      largeWidth: 1040,
+      largeHeight: 760,
+      maxWidth: 1200,
+      maxHeight: 900,
+      width: window.innerWidth || 720,
+      height: window.innerHeight || 640
+    };
 
     const state = {
       launch: null,
@@ -434,6 +499,7 @@
       collapsedGroups: {}
     };
 
+    setupWindowControls();
     parent.postMessage({ pluginMessage: { type: "ui-ready" } }, "*");
 
     window.onmessage = (event) => {
@@ -530,6 +596,60 @@
         toggleDone(state.activeId);
       }
     });
+
+    function setupWindowControls() {
+      compactWindow.addEventListener("click", () => {
+        requestWindowResize(windowSize.defaultWidth, windowSize.defaultHeight);
+      });
+
+      largeWindow.addEventListener("click", () => {
+        requestWindowResize(windowSize.largeWidth, windowSize.largeHeight);
+      });
+
+      resizeGrip.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const startWidth = windowSize.width;
+        const startHeight = windowSize.height;
+        resizeGrip.setPointerCapture(event.pointerId);
+
+        const onPointerMove = (moveEvent) => {
+          requestWindowResize(startWidth + moveEvent.clientX - startX, startHeight + moveEvent.clientY - startY);
+        };
+
+        const onPointerUp = (upEvent) => {
+          resizeGrip.releasePointerCapture(upEvent.pointerId);
+          resizeGrip.removeEventListener("pointermove", onPointerMove);
+          resizeGrip.removeEventListener("pointerup", onPointerUp);
+          resizeGrip.removeEventListener("pointercancel", onPointerUp);
+        };
+
+        resizeGrip.addEventListener("pointermove", onPointerMove);
+        resizeGrip.addEventListener("pointerup", onPointerUp);
+        resizeGrip.addEventListener("pointercancel", onPointerUp);
+      });
+    }
+
+    function requestWindowResize(width, height) {
+      windowSize.width = clampWindowSize(width, windowSize.minWidth, windowSize.maxWidth);
+      windowSize.height = clampWindowSize(height, windowSize.minHeight, windowSize.maxHeight);
+      parent.postMessage({
+        pluginMessage: {
+          type: "resize-plugin",
+          width: windowSize.width,
+          height: windowSize.height
+        }
+      }, "*");
+    }
+
+    function clampWindowSize(value, min, max) {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric)) {
+        return min;
+      }
+      return Math.max(min, Math.min(max, Math.round(numeric)));
+    }
 
     function render() {
       renderTopbar();
