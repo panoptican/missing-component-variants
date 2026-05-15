@@ -383,6 +383,7 @@ async function inspectCandidate(node, order, scanContext) {
     confidence: "high",
     componentSet: classification.componentSet,
     missingVariantProperties: classification.missingVariantProperties,
+    missingVariantChips: classification.missingVariantChips,
     rawOrphanName: classification.rawOrphanName,
     siblingVariants: classification.siblingVariants,
     suggestedVariantId: suggestion ? suggestion.variant.id : null,
@@ -508,7 +509,9 @@ async function classifyInstance(instance, scanContext) {
     };
   }
 
-  const mapped = mapOrphanVariantParts(parsed, getVariantDefinitions(componentSet));
+  const definitions = getVariantDefinitions(componentSet);
+  const mapped = mapOrphanVariantParts(parsed, definitions);
+  const missingVariantChips = buildMissingVariantChips(mapped, definitions, siblingVariants);
   return {
     classification: "missing-variant",
     repairable: true,
@@ -516,6 +519,7 @@ async function classifyInstance(instance, scanContext) {
     rawOrphanName: component.name,
     componentSet: summarizeComponentSet(componentSet, scanContext),
     missingVariantProperties: mapped.variantProperties,
+    missingVariantChips,
     siblingVariants,
     defaultVariantId: componentSet.defaultVariant ? componentSet.defaultVariant.id : null
   };
@@ -556,7 +560,7 @@ function mapOrphanVariantParts(parsed, definitions) {
 
   for (let index = 0; index < parsed.rawVariantValues.length; index += 1) {
     const definition = variantDefinitions[index];
-    const propertyName = definition ? definition.name : `Variant ${index + 1}`;
+    const propertyName = definition ? definition.name : `Unknown dimension ${index + 1}`;
     variantProperties[propertyName] = parsed.rawVariantValues[index];
   }
 
@@ -565,6 +569,55 @@ function mapOrphanVariantParts(parsed, definitions) {
     rawVariantValues: parsed.rawVariantValues,
     variantProperties
   };
+}
+
+function buildMissingVariantChips(mapped, definitions, siblingVariants) {
+  const definitionEntries = getVariantDefinitionEntries(definitions);
+  const definitionNames = new Set(definitionEntries.map((entry) => entry.name));
+  const validValuesByName = getValidVariantValuesByName(siblingVariants);
+  const chips = [];
+
+  for (let index = 0; index < mapped.rawVariantValues.length; index += 1) {
+    const definition = definitionEntries[index];
+    const name = definition ? definition.name : `Unknown dimension ${index + 1}`;
+    const value = mapped.rawVariantValues[index];
+    const knownProperty = definitionNames.has(name);
+    const validValues = validValuesByName[name] || new Set();
+    const knownValue = validValues.size === 0 || validValues.has(value);
+    let status = "ok";
+    let note = "";
+
+    if (!knownProperty) {
+      status = "missing-dimension";
+      note = "No current variant property maps to this raw value.";
+    } else if (!knownValue) {
+      status = "missing-value";
+      note = "This value is not present in the current valid variants for this property.";
+    }
+
+    chips.push({
+      name,
+      value,
+      status,
+      note
+    });
+  }
+
+  return chips;
+}
+
+function getValidVariantValuesByName(siblingVariants) {
+  const valuesByName = {};
+  for (const variant of siblingVariants || []) {
+    const properties = variant.variantProperties || {};
+    for (const name of Object.keys(properties)) {
+      if (!valuesByName[name]) {
+        valuesByName[name] = new Set();
+      }
+      valuesByName[name].add(properties[name]);
+    }
+  }
+  return valuesByName;
 }
 
 function getVariantDefinitionEntries(definitions) {
@@ -930,6 +983,7 @@ if (typeof module !== "undefined") {
     isComponentSetError,
     isOrphanVariantComponent,
     isVirtualInstanceOverrideNode,
+    buildMissingVariantChips,
     mapOrphanVariantParts,
     moveQueue,
     parseOrphanVariantName,
