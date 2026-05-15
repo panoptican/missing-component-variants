@@ -152,7 +152,10 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
 test("results groups are collapsible and missing dimensions are visually called out", () => {
   assert.match(uiSource, /collapsedGroups/);
   assert.match(uiSource, /data-group-name/);
-  assert.match(uiSource, /renderMissingVariantChips/);
+  assert.match(uiSource, /renderMissingVariantRows/);
+  assert.match(uiSource, /missing-variant-row/);
+  assert.match(uiSource, /Missing property/);
+  assert.match(uiSource, /Missing value/);
   assert.match(uiSource, /missing-dimension/);
   assert.match(uiSource, /missing-value/);
 });
