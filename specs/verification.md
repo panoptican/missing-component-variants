@@ -187,3 +187,23 @@ Automated checks:
 - `npm test` passed with 15 tests.
 - `node --check code.js` passed.
 - Extracted `ui.html` script parsed successfully with `new Function(...)`.
+
+## 2026-05-15 large-file scan bottleneck diagnosis
+
+Jason asked which specific feature was the source of the scan slowness after a one-page scan appeared to run for over an hour and may have crashed Figma.
+
+Measured in `❖ Ascensus Public Web (Copy)` on page `↳ Table`:
+
+- Candidate discovery was not the bottleneck: `findAllWithCriteria({ types: ["INSTANCE"] })` found 941 raw instances in about 14 ms and filtered them to 402 top-level candidates in about 40 ms.
+- Reading `variantProperties` was not intrinsically slow when batched: 50 candidates took about 2 ms without per-candidate yielding.
+- Per-candidate yielding/progress was a bottleneck: the same 50 cheap reads took about 28 seconds when yielding after every candidate.
+- `getMainComponentAsync()` was not the primary bottleneck in the sampled table-cell candidates: 10 suspicious candidates took about 10 ms.
+- The main bottleneck was repeated whole-file component-set lookup. `findComponentSetByName()` used `page.findOne(...)` across all 71 pages for each suspicious candidate. Individual lookups measured at about 1.2-4.0 seconds.
+- A one-time component-set index using `findAllWithCriteria({ types: ["COMPONENT_SET"] })` across all pages took about 45 ms and found 199 component-set names.
+- With that index, classifying the first 100 `↳ Table` candidates took about 15 ms after the 45 ms index build.
+
+Fixes:
+
+- Build a component-set index once per scan and use map lookups instead of repeated whole-file `findOne` scans.
+- Cache component-set summaries and sibling variant lists by component-set id.
+- Remove per-candidate progress/yielding; progress is now batched again to avoid making cheap work expensive.
