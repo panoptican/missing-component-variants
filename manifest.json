@@ -1,6 +1,6 @@
 {
-  "name": "Missing Component Variants Probe",
-  "id": "missing-component-variants-probe",
+  "name": "Missing Component Variants",
+  "id": "missing-component-variants",
   "api": "1.0.0",
   "main": "code.js",
   "ui": "ui.html",
