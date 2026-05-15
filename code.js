@@ -207,21 +207,19 @@ function collectScanNodes(roots) {
 async function inspectCandidate(node, order) {
   const base = buildBaseOccurrence(node, order);
   const classification = await classifyInstance(node);
-  const diagnostic = {
-    ...base,
+  const diagnostic = Object.assign({}, base, {
     classification: classification.classification,
     reason: classification.reason,
     rawOrphanName: classification.rawOrphanName || null,
     error: classification.error || null
-  };
+  });
 
   if (classification.classification !== "missing-variant" || !classification.repairable) {
     return { occurrence: null, diagnostic };
   }
 
   const suggestion = scoreClosestVariant(classification.missingVariantProperties, classification.siblingVariants, classification.defaultVariantId);
-  const occurrence = {
-    ...base,
+  const occurrence = Object.assign({}, base, {
     classification: "missing-variant",
     confidence: "high",
     componentSet: classification.componentSet,
@@ -230,7 +228,7 @@ async function inspectCandidate(node, order) {
     siblingVariants: classification.siblingVariants,
     suggestedVariantId: suggestion ? suggestion.variant.id : null,
     suggestionExplanation: suggestion ? suggestion.explanation : null
-  };
+  });
 
   return { occurrence, diagnostic };
 }
@@ -481,7 +479,7 @@ function scoreClosestVariant(missingProperties, siblingVariants, defaultVariantI
 }
 
 function sortOccurrences(occurrences) {
-  return [...occurrences].sort((a, b) => {
+  return occurrences.slice().sort((a, b) => {
     const groupCompare = a.componentSet.name.localeCompare(b.componentSet.name);
     if (groupCompare !== 0) {
       return groupCompare;
@@ -496,8 +494,7 @@ function sortOccurrences(occurrences) {
 function createQueueState(existingState, incomingOccurrences) {
   const previousDone = existingState && existingState.doneById ? existingState.doneById : {};
   const previousActiveId = existingState ? existingState.activeId : null;
-  const occurrences = incomingOccurrences.map((occurrence) => ({
-    ...occurrence,
+  const occurrences = incomingOccurrences.map((occurrence) => Object.assign({}, occurrence, {
     done: Boolean(previousDone[occurrence.id]),
     stillDetected: Boolean(previousDone[occurrence.id])
   }));

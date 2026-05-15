@@ -706,10 +706,9 @@
     }
 
     function applyDoneState(finding) {
-      return {
-        ...finding,
+      return Object.assign({}, finding, {
         stillDetected: Boolean(state.doneById[finding.id])
-      };
+      });
     }
 
     function groupFindings() {
