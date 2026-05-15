@@ -327,3 +327,23 @@ Automated checks:
 
 - `npm test` passed with 29 tests.
 - `git diff --check` passed.
+
+## 2026-05-15 bulk instance swap implementation
+
+Implemented `specs/plan-bulk-instance-swap.md`:
+
+- Added a `repair-occurrences` plugin message that validates the selected replacement component once, then attempts each unresolved target independently.
+- Added per-node bulk repair results with `resolvedCount`, `stillMissingCount`, and `errorCount`, plus progress messages while the run is active.
+- Scoped the UI bulk set to unresolved occurrences with the same component set and reconstructed missing-variant signature.
+- Made bulk repair the primary footer action when 2+ unresolved occurrences are in the set, while keeping `Apply to this occurrence` as a secondary action.
+- Disabled replacement and repair controls while a repair run is active.
+- On bulk completion, resolved occurrences are removed from the visible queue and failed or still-detected occurrences remain unresolved for review.
+
+Automated checks:
+
+- `npm test` passed with 33 tests.
+- `node --check code.js` passed.
+- `node --check tests/core.test.js` passed.
+- Extracted `ui.html` script parsed successfully with `new Function(...)`.
+
+Manual Figma verification is still needed for native undo grouping and live multi-node behavior in the disposable test file.

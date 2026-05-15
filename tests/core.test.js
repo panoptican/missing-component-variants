@@ -133,10 +133,53 @@ test("repair workflow UI requires explicit confirmation and handles post-swap re
   assert.match(uiSource, /state\.pendingSwap/);
   assert.match(uiSource, /Apply swap to /);
   assert.match(uiSource, /id="cancel-swap"/);
-  assert.match(uiSource, /type: "repair-occurrence"/);
+  assert.match(uiSource, /"repair-occurrence"/);
   assert.match(uiSource, /type === "repair-result"/);
   assert.ok(uiSource.includes("payload.stillMissingVariant"));
   assert.ok(uiSource.includes("Applied. Use Cmd+Z to undo."));
+});
+
+test("bulk repair UI scopes to unresolved occurrences with the same missing signature", () => {
+  assert.match(uiSource, /function bulkSwapSignature\(item\)/);
+  assert.match(uiSource, /componentSet\.id \|\| componentSet\.name/);
+  assert.match(uiSource, /item\.rawOrphanName \|\| missingSignature\(item\)/);
+  assert.match(uiSource, /function unresolvedBulkSwapSet\(item\)/);
+  assert.match(uiSource, /!state\.doneById\[candidate\.id\]/);
+  assert.match(uiSource, /bulkSwapSignature\(candidate\) === signature/);
+});
+
+test("bulk repair footer makes bulk primary and keeps single repair available", () => {
+  assert.match(uiSource, /bulkSet\.length >= 2/);
+  assert.match(uiSource, /Apply to all \$\{bulkSet\.length\} in this set/);
+  assert.match(uiSource, /id="repair-single"/);
+  assert.match(uiSource, /repairActive\("bulk"\)/);
+  assert.match(uiSource, /repairActive\("single"\)/);
+  assert.match(uiSource, /state\.activeRepair/);
+  assert.match(uiSource, /Applying \$\{state\.activeRepair\.current \|\| 0\} of \$\{state\.activeRepair\.total\}/);
+});
+
+test("bulk repair contract sends multiple node ids and handles partial results", () => {
+  assert.match(uiSource, /type: useBulk \? "repair-occurrences" : "repair-occurrence"/);
+  assert.match(uiSource, /nodeIds,/);
+  assert.match(uiSource, /type === "repair-progress"/);
+  assert.match(uiSource, /type === "repair-occurrences-result"/);
+  assert.match(uiSource, /const resolvedIds = new Set/);
+  assert.match(uiSource, /state\.findings = state\.findings\.filter\(\(finding\) => !resolvedIds\.has\(finding\.id\)\)/);
+  assert.match(uiSource, /Applied \$\{payload\.resolvedCount\} of \$\{payload\.total\}/);
+  assert.match(uiSource, /still need review/);
+});
+
+test("bulk repair backend validates one replacement and continues through per-node failures", () => {
+  const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
+  assert.match(codeSource, /message\.type === "repair-occurrences"/);
+  assert.match(codeSource, /await repairOccurrences\(message\.requestId, message\.nodeIds, message\.componentId\)/);
+  assert.match(codeSource, /const component = await figma\.getNodeByIdAsync\(componentId\)/);
+  assert.match(codeSource, /results\.push\(await repairOccurrenceWithComponent\(nodeId, component\)\)/);
+  assert.match(codeSource, /type: "repair-progress"/);
+  assert.match(codeSource, /type: "repair-occurrences-result"/);
+  assert.match(codeSource, /resolvedCount/);
+  assert.match(codeSource, /stillMissingCount/);
+  assert.match(codeSource, /errorCount/);
 });
 
 test("queue workflow UI moves immediately and auto-checks the previous occurrence in the background", () => {

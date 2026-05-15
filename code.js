@@ -56,6 +56,11 @@ if (typeof figma !== "undefined") {
       await repairOccurrence(message.requestId, message.nodeId, message.componentId);
       return;
     }
+
+    if (message.type === "repair-occurrences") {
+      await repairOccurrences(message.requestId, message.nodeIds, message.componentId);
+      return;
+    }
   };
 }
 
@@ -904,6 +909,91 @@ async function repairOccurrence(requestId, nodeId, componentId) {
         error: formatError(error)
       }
     });
+  }
+}
+
+async function repairOccurrences(requestId, nodeIds, componentId) {
+  const targetIds = Array.isArray(nodeIds) ? nodeIds : [];
+
+  try {
+    const component = await figma.getNodeByIdAsync(componentId);
+
+    if (!component || component.type !== "COMPONENT") {
+      throw new Error("Replacement variant is no longer available.");
+    }
+
+    const results = [];
+    for (let index = 0; index < targetIds.length; index += 1) {
+      const nodeId = targetIds[index];
+      figma.ui.postMessage({
+        type: "repair-progress",
+        payload: {
+          requestId,
+          nodeId,
+          current: index + 1,
+          total: targetIds.length
+        }
+      });
+
+      results.push(await repairOccurrenceWithComponent(nodeId, component));
+      await waitForUi();
+    }
+
+    const resolvedCount = results.filter((result) => result.ok && !result.stillMissingVariant).length;
+    const stillMissingCount = results.filter((result) => result.ok && result.stillMissingVariant).length;
+    const errorCount = results.filter((result) => !result.ok).length;
+
+    figma.ui.postMessage({
+      type: "repair-occurrences-result",
+      payload: {
+        requestId,
+        ok: true,
+        total: targetIds.length,
+        resolvedCount,
+        stillMissingCount,
+        errorCount,
+        results
+      }
+    });
+  } catch (error) {
+    figma.ui.postMessage({
+      type: "repair-occurrences-result",
+      payload: {
+        requestId,
+        ok: false,
+        total: targetIds.length,
+        resolvedCount: 0,
+        stillMissingCount: 0,
+        errorCount: targetIds.length,
+        results: [],
+        error: formatError(error)
+      }
+    });
+  }
+}
+
+async function repairOccurrenceWithComponent(nodeId, component) {
+  try {
+    const node = await figma.getNodeByIdAsync(nodeId);
+
+    if (!node || node.type !== "INSTANCE") {
+      throw new Error("Target node is no longer an instance.");
+    }
+
+    node.swapComponent(component);
+    const classification = await classifyInstance(node);
+    return {
+      nodeId,
+      ok: true,
+      stillMissingVariant: classification.classification === "missing-variant" && classification.repairable
+    };
+  } catch (error) {
+    return {
+      nodeId,
+      ok: false,
+      stillMissingVariant: true,
+      error: formatError(error)
+    };
   }
 }
 

@@ -780,6 +780,16 @@
       gap: 10px;
     }
 
+    .confirm-copy,
+    .running-repair {
+      margin-right: auto;
+      color: var(--figma-color-text-secondary);
+    }
+
+    .running-repair {
+      font-weight: 600;
+    }
+
     .primary:disabled {
       background: var(--figma-color-bg-tertiary);
       border-color: var(--figma-color-border);
@@ -901,6 +911,7 @@
       collapsedGroups: {},
       collapsedSubgroups: {},
       pendingSwap: null,
+      activeRepair: null,
       diagnosticsExpanded: false,
       activeRowVisible: true,
       resultsWidth: 42
@@ -931,6 +942,7 @@
         state.activeId = null;
         state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
         state.pendingSwap = null;
+        state.activeRepair = null;
         state.selectedVariantId = null;
         state.collapsedSubgroups = {};
         state.diagnosticsExpanded = false;
@@ -990,6 +1002,14 @@
 
       if (message.type === "repair-result") {
         handleRepairResult(message.payload);
+      }
+
+      if (message.type === "repair-progress") {
+        handleRepairProgress(message.payload);
+      }
+
+      if (message.type === "repair-occurrences-result") {
+        handleBulkRepairResult(message.payload);
       }
     };
 
@@ -1277,6 +1297,35 @@
       return `${total} occurrence${total === 1 ? "" : "s"} in ${item.componentSet.name}, ${done} done`;
     }
 
+    function bulkSwapSignature(item) {
+      const componentSet = item.componentSet || {};
+      const properties = Object.entries(item.missingVariantProperties || {})
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([name, value]) => `${name}=${value}`)
+        .join("|");
+      return [
+        componentSet.id || componentSet.name || "",
+        componentSet.name || "",
+        properties,
+        item.rawOrphanName || missingSignature(item)
+      ].join("::");
+    }
+
+    function unresolvedBulkSwapSet(item) {
+      if (!item) {
+        return [];
+      }
+      const signature = bulkSwapSignature(item);
+      return state.findings.filter((candidate) => (
+        !state.doneById[candidate.id]
+        && bulkSwapSignature(candidate) === signature
+      ));
+    }
+
+    function bulkSwapSetLabel(count) {
+      return `${count} unresolved occurrence${count === 1 ? "" : "s"} in this set`;
+    }
+
     function variantScore(variant, missingProperties) {
       let score = 0;
       for (const [name, value] of Object.entries(missingProperties || {})) {
@@ -1487,7 +1536,7 @@
           </div>
           <div class="section">
             <h3>Replacement</h3>
-            <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.</p>
+            <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Bulk repair is limited to unresolved occurrences with the same component set and missing variant signature.</p>
             ${renderVariantTable(item)}
           </div>
           <div class="section">
@@ -1516,6 +1565,7 @@
       const headerCells = propertyNames.map((name) => `<span class="variant-cell-text">${escapeHtml(name)}</span>`).join("");
       const rows = siblings.map((variant) => {
         const selected = state.selectedVariantId === variant.id;
+        const disabled = state.activeRepair ? "disabled" : "";
         const isSuggested = item.suggestedVariantId === variant.id;
         const score = variantScore(variant, item.missingVariantProperties);
         const cells = propertyNames.map((name) => {
@@ -1524,7 +1574,7 @@
         }).join("");
         const scoreLabel = totalMissing > 0 ? `${score}/${totalMissing}` : "—";
         return `
-          <button type="button" class="variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}">
+          <button type="button" class="variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}" ${disabled}>
             <span class="variant-radio" aria-hidden="true"></span>
             ${cells}
             <span class="variant-score">${scoreLabel}${isSuggested ? ` <span class="star" title="${escapeHtml(item.suggestionExplanation || "Suggested match")}">★</span>` : ""}</span>
@@ -1544,6 +1594,19 @@
     }
 
     function renderConfirmSwapRow(item) {
+      const bulkSet = unresolvedBulkSwapSet(item);
+      const bulkAvailable = bulkSet.length >= 2;
+      if (state.activeRepair) {
+        const progress = state.activeRepair.total > 1
+          ? `Applying ${state.activeRepair.current || 0} of ${state.activeRepair.total}...`
+          : "Applying swap...";
+        return `
+          <div class="confirm-row">
+            <span class="running-repair">${escapeHtml(progress)}</span>
+            <button class="primary" id="repair" disabled>Applying</button>
+          </div>
+        `;
+      }
       if (!state.selectedVariantId) {
         return `<button class="primary" id="repair" disabled>Confirm swap</button>`;
       }
@@ -1551,13 +1614,27 @@
         && state.pendingSwap.nodeId === item.id
         && state.pendingSwap.variantId === state.selectedVariantId;
       if (!pending) {
+        if (bulkAvailable) {
+          return `
+            <div class="confirm-row">
+              <button class="link" id="repair-single" type="button">Apply to this occurrence</button>
+              <button class="primary" id="repair">Apply to all ${bulkSet.length} in this set</button>
+            </div>
+          `;
+        }
         return `<button class="primary" id="repair">Confirm swap</button>`;
       }
       const variant = (item.siblingVariants || []).find((candidate) => candidate.id === state.selectedVariantId);
       const variantName = variant ? variant.name : "selected variant";
+      const pendingBulk = Boolean(state.pendingSwap.bulk && bulkAvailable);
+      const confirmCopy = pendingBulk
+        ? `Apply ${variantName} to all ${bulkSwapSetLabel(bulkSet.length)}`
+        : `Apply swap to ${variantName}`;
       return `
         <div class="confirm-row">
-          <button class="primary" id="repair">Apply swap to ${escapeHtml(variantName)}</button>
+          <span class="confirm-copy">${escapeHtml(confirmCopy)}</span>
+          ${pendingBulk ? `<button class="link" id="repair-single" type="button">Apply to this occurrence</button>` : ""}
+          <button class="primary" id="repair">${pendingBulk ? `Apply to all ${bulkSet.length} in this set` : `Apply swap to ${escapeHtml(variantName)}`}</button>
           <button class="link" id="cancel-swap" type="button">Cancel</button>
         </div>
       `;
@@ -1658,6 +1735,9 @@
 
       for (const button of main.querySelectorAll("[data-variant-id]")) {
         button.addEventListener("click", () => {
+          if (state.activeRepair) {
+            return;
+          }
           const id = button.dataset.variantId;
           if (state.selectedVariantId !== id) {
             state.selectedVariantId = id;
@@ -1675,7 +1755,8 @@
       bind("rail-next", () => nextItem());
       bind("return-to-active", () => scrollActiveRowIntoView());
       bind("collapse-all", () => collapseAllGroups());
-      bind("repair", () => repairActive());
+      bind("repair", () => repairActive("bulk"));
+      bind("repair-single", () => repairActive("single"));
       bind("cancel-swap", () => {
         state.pendingSwap = null;
         renderWorkspace();
@@ -1870,6 +1951,9 @@
     }
 
     function activate(id, navigate) {
+      if (state.activeRepair) {
+        return;
+      }
       state.activeId = id;
       state.selectedVariantId = null;
       state.pendingSwap = null;
@@ -1884,7 +1968,7 @@
     }
 
     function toggleDone(id) {
-      if (!id) {
+      if (!id || state.activeRepair) {
         return;
       }
       state.doneById[id] = !state.doneById[id];
@@ -1892,6 +1976,9 @@
     }
 
     function nextItem() {
+      if (state.activeRepair) {
+        return;
+      }
       const item = activeItem();
       if (!item) {
         return;
@@ -1903,6 +1990,9 @@
     }
 
     function previousItem() {
+      if (state.activeRepair) {
+        return;
+      }
       move("previous");
     }
 
@@ -1931,34 +2021,48 @@
       renderWorkspace();
     }
 
-    function repairActive() {
+    function repairActive(action) {
       const item = activeItem();
-      if (!item || !state.selectedVariantId) {
+      if (!item || !state.selectedVariantId || state.activeRepair) {
         return;
       }
+      const bulkSet = unresolvedBulkSwapSet(item);
+      const useBulk = action === "bulk" && bulkSet.length >= 2;
       const pending = state.pendingSwap
         && state.pendingSwap.nodeId === item.id
-        && state.pendingSwap.variantId === state.selectedVariantId;
+        && state.pendingSwap.variantId === state.selectedVariantId
+        && state.pendingSwap.bulk === useBulk;
       if (!pending) {
-        state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId };
+        state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId, bulk: useBulk };
         renderWorkspace();
         return;
       }
       const requestId = String(Date.now());
+      const nodeIds = useBulk ? bulkSet.map((candidate) => candidate.id) : [item.id];
+      state.activeRepair = {
+        requestId,
+        bulk: useBulk,
+        current: 0,
+        total: nodeIds.length
+      };
+      state.pendingSwap = null;
+      renderWorkspace();
       parent.postMessage({
         pluginMessage: {
-          type: "repair-occurrence",
+          type: useBulk ? "repair-occurrences" : "repair-occurrence",
           requestId,
           nodeId: item.id,
+          nodeIds,
           componentId: state.selectedVariantId
         }
       }, "*");
-      state.pendingSwap = null;
     }
 
     function handleRepairResult(payload) {
+      state.activeRepair = null;
       if (!payload.ok) {
         status.textContent = `Repair failed: ${payload.error}`;
+        renderWorkspace();
         return;
       }
 
@@ -1972,6 +2076,50 @@
       } else {
         status.textContent = "Swap applied, but this occurrence is still detected.";
       }
+      renderWorkspace();
+    }
+
+    function handleRepairProgress(payload) {
+      if (!state.activeRepair || state.activeRepair.requestId !== payload.requestId) {
+        return;
+      }
+      state.activeRepair.current = payload.current;
+      state.activeRepair.total = payload.total;
+      status.textContent = `Applying ${payload.current} of ${payload.total}...`;
+      renderWorkspace();
+    }
+
+    function handleBulkRepairResult(payload) {
+      state.activeRepair = null;
+      if (!payload.ok) {
+        status.textContent = `Repair failed: ${payload.error}`;
+        renderWorkspace();
+        return;
+      }
+
+      const resolvedIds = new Set();
+      for (const result of payload.results || []) {
+        if (result.ok && !result.stillMissingVariant) {
+          state.doneById[result.nodeId] = true;
+          resolvedIds.add(result.nodeId);
+        }
+        if (result.ok && result.stillMissingVariant) {
+          state.doneById[result.nodeId] = false;
+        }
+      }
+
+      if (resolvedIds.size > 0) {
+        state.findings = state.findings.filter((finding) => !resolvedIds.has(finding.id));
+      }
+
+      const resultIds = new Set((payload.results || []).map((result) => result.nodeId));
+      const unresolvedInRun = state.findings.find((finding) => resultIds.has(finding.id) && !state.doneById[finding.id]);
+      const unresolvedActive = unresolvedInRun || state.findings.find((finding) => !state.doneById[finding.id]);
+      state.activeId = unresolvedActive ? unresolvedActive.id : (state.findings[0] ? state.findings[0].id : null);
+      const unresolvedCount = (payload.stillMissingCount || 0) + (payload.errorCount || 0);
+      status.textContent = unresolvedCount > 0
+        ? `Applied ${payload.resolvedCount} of ${payload.total}. ${unresolvedCount} still need review.`
+        : `Applied ${payload.resolvedCount} of ${payload.total}. Use Cmd+Z to undo.`;
       renderWorkspace();
     }
 
