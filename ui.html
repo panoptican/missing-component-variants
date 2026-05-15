@@ -124,6 +124,25 @@
       background: var(--figma-color-bg-secondary);
     }
 
+    .page-list-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .page-list-actions button {
+      padding: 4px 8px;
+      border-color: transparent;
+      background: transparent;
+      color: var(--figma-color-text-secondary);
+    }
+
+    .page-list-actions button:hover {
+      background: var(--figma-color-bg-tertiary);
+      color: var(--figma-color-text);
+    }
+
     .page-option,
     .row-main {
       display: flex;
@@ -485,6 +504,14 @@
         });
       }
 
+      bind("select-all-pages", () => {
+        state.selectedPageIds = new Set(state.launch.pages.map((page) => page.id));
+        renderLaunch();
+      });
+      bind("deselect-all-pages", () => {
+        state.selectedPageIds = new Set();
+        renderLaunch();
+      });
       bind("start-scan", () => startScan());
       status.textContent = "Ready";
     }
@@ -500,6 +527,10 @@
 
     function renderPageChecklist() {
       return `
+        <div class="page-list-actions">
+          <button id="select-all-pages" type="button">Select all</button>
+          <button id="deselect-all-pages" type="button">Deselect all</button>
+        </div>
         <div class="page-list">
           ${state.launch.pages.map((page) => `
             <label class="page-option">
