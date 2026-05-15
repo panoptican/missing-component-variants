@@ -39,6 +39,12 @@
       opacity: 0.45;
     }
 
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--figma-color-bg-brand);
+      outline-offset: 2px;
+    }
+
     .primary {
       border-color: var(--figma-color-bg-brand);
       background: var(--figma-color-bg-brand);
@@ -210,13 +216,51 @@
       border-right: 1px solid var(--figma-color-border);
     }
 
+    .active-rail {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      display: grid;
+      gap: 6px;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--figma-color-border);
+      background: var(--figma-color-bg);
+    }
+
+    .active-rail-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+      font-weight: 600;
+    }
+
+    .active-rail-summary {
+      min-width: 0;
+      overflow: hidden;
+      color: var(--figma-color-text-secondary);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .active-rail-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .active-rail .link.hidden {
+      display: none;
+    }
+
     .group {
       border-bottom: 1px solid var(--figma-color-border);
     }
 
     .group-header {
       position: sticky;
-      top: 0;
+      top: 86px;
       z-index: 1;
       display: flex;
       align-items: center;
@@ -232,6 +276,32 @@
       border-radius: 0;
       color: var(--figma-color-text);
       text-align: left;
+    }
+
+    .subgroup-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 10px;
+      border: 0;
+      border-top: 1px solid var(--figma-color-border);
+      border-radius: 0;
+      background: var(--figma-color-bg);
+      color: var(--figma-color-text-secondary);
+      text-align: left;
+    }
+
+    .subgroup-title {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .subgroup-header .progress {
+      margin-left: auto;
+      white-space: nowrap;
     }
 
     .group-caret {
@@ -281,6 +351,35 @@
       padding: 1px 6px;
     }
 
+    .row-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      max-width: 100%;
+      border: 1px solid var(--figma-color-border);
+      border-radius: 999px;
+      padding: 1px 6px;
+      background: var(--figma-color-bg);
+      color: var(--figma-color-text-secondary);
+    }
+
+    .row-chip::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--figma-color-text-secondary);
+      flex: 0 0 auto;
+    }
+
+    .row-chip.warning::before {
+      background: var(--figma-color-text-warning);
+    }
+
+    .row-chip.danger::before {
+      background: var(--figma-color-text-danger);
+    }
+
     .row-meta,
     .muted {
       color: var(--figma-color-text-secondary);
@@ -302,7 +401,9 @@
     }
 
     .details {
-      padding: 12px;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      overflow: hidden;
     }
 
     .details h2 {
@@ -501,7 +602,9 @@
     .details-header {
       display: grid;
       gap: 4px;
-      margin-bottom: 4px;
+      padding: 12px 12px 10px;
+      border-bottom: 1px solid var(--figma-color-border);
+      background: var(--figma-color-bg);
     }
 
     .details-header .crumb {
@@ -519,6 +622,20 @@
 
     .details-header .button-row {
       margin-top: 8px;
+    }
+
+    .details-body {
+      min-height: 0;
+      overflow: auto;
+      padding: 0 12px 14px;
+    }
+
+    .details-footer {
+      display: grid;
+      gap: 6px;
+      padding: 10px 12px 12px;
+      border-top: 1px solid var(--figma-color-border);
+      background: var(--figma-color-bg);
     }
 
     .raw-orphan {
@@ -650,7 +767,7 @@
   <div class="app">
     <header class="topbar">
       <div class="topbar-actions" id="topbar-actions"></div>
-      <div class="status" id="status">Loading...</div>
+      <div class="status" id="status" aria-live="polite">Loading...</div>
       <div class="window-controls" aria-label="Window size controls">
         <button id="compact-window" type="button" title="Compact window" aria-label="Compact window">↙</button>
         <button id="large-window" type="button" title="Large window" aria-label="Large window">↗</button>
@@ -694,8 +811,10 @@
       skippedInstanceChildren: 0,
       pendingChecks: {},
       collapsedGroups: {},
+      collapsedSubgroups: {},
       pendingSwap: null,
-      diagnosticsExpanded: false
+      diagnosticsExpanded: false,
+      activeRowVisible: true
     };
 
     setupWindowControls();
@@ -722,6 +841,7 @@
         state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
         state.pendingSwap = null;
         state.selectedVariantId = null;
+        state.collapsedSubgroups = {};
         state.diagnosticsExpanded = false;
         status.textContent = "Scanning...";
         render();
@@ -960,11 +1080,12 @@
       renderTopbar();
       main.innerHTML = `
         <div class="workspace">
-          <section class="results" id="results">${renderGroups()}${renderDiagnostics()}</section>
+          <section class="results" id="results">${renderActiveRail()}${renderGroups()}${renderDiagnostics()}</section>
           <section class="details">${renderDetails()}</section>
         </div>
       `;
       wireWorkspace();
+      updateActiveRowVisibility();
     }
 
     function findingsStatusText() {
@@ -991,7 +1112,7 @@
       if (chips.length === 0) {
         return "Missing variant";
       }
-      return "Missing " + chips.map((chip) => `${chip.name}=${chip.value}`).join(", ");
+      return "Missing " + chips.map((chip) => `${designerFacingChipName(chip.name)}=${chip.value}`).join(", ");
     }
 
     function groupProgressLine(item) {
@@ -1025,6 +1146,84 @@
       return order;
     }
 
+    function designerFacingChipName(name) {
+      const match = String(name || "").match(/^Unknown dimension (\d+)$/);
+      if (match) {
+        return "Extra value from deleted variant";
+      }
+      return name;
+    }
+
+    function missingSignature(item) {
+      const chips = (item.missingVariantChips || []).filter((chip) => chip.status === "missing-value" || chip.status === "missing-dimension");
+      if (chips.length === 0) {
+        return "Missing variant";
+      }
+      return chips.map((chip) => `${designerFacingChipName(chip.name)}=${chip.value}`).sort().join(", ");
+    }
+
+    function subgroupKey(groupName, signature, parentName) {
+      return `${groupName}::${signature}::${parentName || ""}`;
+    }
+
+    function buildSubgroups(group) {
+      if (group.items.length <= 40) {
+        return null;
+      }
+
+      const signatureCounts = new Map();
+      for (const item of group.items) {
+        const signature = missingSignature(item);
+        signatureCounts.set(signature, (signatureCounts.get(signature) || 0) + 1);
+      }
+
+      const subgroups = new Map();
+      for (const item of group.items) {
+        const signature = missingSignature(item);
+        const parentName = item.parentContext ? item.parentContext.name : "";
+        const label = signatureCounts.get(signature) === group.items.length
+          ? (parentName || signature)
+          : signature;
+        const key = subgroupKey(group.name, label, signatureCounts.get(signature) === group.items.length ? parentName : "");
+        if (!subgroups.has(key)) {
+          subgroups.set(key, {
+            key,
+            label,
+            items: []
+          });
+        }
+        subgroups.get(key).items.push(item);
+      }
+
+      return Array.from(subgroups.values()).map((subgroup) => Object.assign({}, subgroup, {
+        doneCount: subgroup.items.filter((item) => state.doneById[item.id]).length,
+        active: subgroup.items.some((item) => item.id === state.activeId)
+      }));
+    }
+
+    function renderActiveRail() {
+      const item = activeItem();
+      if (!item) {
+        return "";
+      }
+      const doneLabel = state.doneById[item.id] ? "Mark not done" : "Mark done";
+      return `
+        <section class="active-rail" aria-label="Active occurrence">
+          <div class="active-rail-title">
+            <span>${escapeHtml(item.name)}</span>
+            <span class="muted">${state.doneById[item.id] ? "Done" : "Active"}</span>
+          </div>
+          <div class="active-rail-summary">${escapeHtml(decisionSummary(item))} · ${escapeHtml(pathCrumb(item))}</div>
+          <div class="active-rail-actions">
+            <button id="rail-go-to" type="button">Go to</button>
+            <button id="rail-toggle-done" type="button">${doneLabel}</button>
+            <button id="rail-next" type="button">Next</button>
+            <button id="return-to-active" class="link ${state.activeRowVisible ? "hidden" : ""}" type="button">Return to active</button>
+          </div>
+        </section>
+      `;
+    }
+
     function distinguishingMissingChips(item, groupItems) {
       if (!groupItems || groupItems.length <= 1) {
         return null;
@@ -1049,16 +1248,38 @@
         return `<div class="empty">No high-confidence missing variants found.</div>${renderSkipNote()}`;
       }
 
-      return `${groupFindings().map((group) => `
+      return `${groupFindings().map((group) => renderGroup(group)).join("")}${renderSkipNote()}`;
+    }
+
+    function renderGroup(group) {
+      const subgroups = buildSubgroups(group);
+      return `
         <section class="group">
           <button class="group-header" data-group-name="${escapeHtml(group.name)}">
             <span class="group-caret">${state.collapsedGroups[group.name] ? ">" : "v"}</span>
             <span>${escapeHtml(group.name)}</span>
             <span class="progress">${group.doneCount}/${group.items.length} done</span>
           </button>
-          ${state.collapsedGroups[group.name] ? "" : group.items.map((item) => renderResultRow(item, group.items)).join("")}
+          ${state.collapsedGroups[group.name] ? "" : subgroups ? renderSubgroups(subgroups, group.items) : group.items.map((item) => renderResultRow(item, group.items)).join("")}
         </section>
-      `).join("")}${renderSkipNote()}`;
+      `;
+    }
+
+    function renderSubgroups(subgroups, groupItems) {
+      return subgroups.map((subgroup) => {
+        const stored = state.collapsedSubgroups[subgroup.key];
+        const collapsed = subgroup.active ? false : stored === undefined ? true : stored;
+        return `
+          <section class="subgroup">
+            <button class="subgroup-header" data-subgroup-key="${escapeHtml(subgroup.key)}">
+              <span class="group-caret">${collapsed ? ">" : "v"}</span>
+              <span class="subgroup-title">${escapeHtml(subgroup.label)}</span>
+              <span class="progress">${subgroup.doneCount}/${subgroup.items.length}</span>
+            </button>
+            ${collapsed ? "" : subgroup.items.map((item) => renderResultRow(item, groupItems)).join("")}
+          </section>
+        `;
+      }).join("");
     }
 
     function renderResultRow(item, groupItems) {
@@ -1066,7 +1287,7 @@
       const meta = parentName ? `${item.pageName} · ${parentName}` : item.pageName;
       const distinguishing = distinguishingMissingChips(item, groupItems);
       const chipsLine = distinguishing
-        ? `<span class="row-chips">${distinguishing.map((chip) => `<span class="chip ${chip.status === "missing-dimension" ? "danger" : "warning"}">${escapeHtml(chip.name)}=${escapeHtml(chip.value)}</span>`).join("")}</span>`
+        ? `<span class="row-chips">${distinguishing.map((chip) => `<span class="row-chip ${chip.status === "missing-dimension" ? "danger" : "warning"}">${escapeHtml(designerFacingChipName(chip.name))}=${escapeHtml(chip.value)}</span>`).join("")}</span>`
         : "";
       return `
         <button class="result-row ${item.id === state.activeId ? "selected" : ""} ${state.doneById[item.id] ? "done" : ""}" data-row-id="${escapeHtml(item.id)}">
@@ -1102,23 +1323,27 @@
             <button id="next-in-details">Next</button>
           </div>
         </div>
-        <div class="section">
-          <h3>Missing variant</h3>
-          <div class="missing-variant-list">${renderMissingVariantRows(item)}</div>
+        <div class="details-body">
+          <div class="section">
+            <h3>Missing variant</h3>
+            <div class="missing-variant-list">${renderMissingVariantRows(item)}</div>
+          </div>
+          <div class="section">
+            <h3>Replacement</h3>
+            <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.</p>
+            ${renderVariantTable(item)}
+          </div>
+          <div class="section">
+            <h3>Context</h3>
+            <div>${escapeHtml(item.breadcrumb.map((part) => part.name).join(" / "))}</div>
+            <details class="raw-orphan">
+              <summary>Raw orphan component name</summary>
+              <code>${escapeHtml(item.rawOrphanName)}</code>
+            </details>
+          </div>
         </div>
-        <div class="section">
-          <h3>Replacement</h3>
-          <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.</p>
-          ${renderVariantTable(item)}
+        <div class="details-footer">
           ${renderConfirmSwapRow(item)}
-        </div>
-        <div class="section">
-          <h3>Context</h3>
-          <div>${escapeHtml(item.breadcrumb.map((part) => part.name).join(" / "))}</div>
-          <details class="raw-orphan">
-            <summary>Raw orphan component name</summary>
-            <code>${escapeHtml(item.rawOrphanName)}</code>
-          </details>
         </div>
       `;
     }
@@ -1227,7 +1452,7 @@
         const tone = chip.status === "missing-dimension" ? "danger" : chip.status === "missing-value" ? "warning" : "";
         return `
           <div class="missing-variant-row ${tone}">
-            <span class="missing-variant-name">${escapeHtml(chip.name)}</span>
+            <span class="missing-variant-name">${escapeHtml(designerFacingChipName(chip.name))}</span>
             <span class="missing-variant-value">${escapeHtml(chip.value)}</span>
             <span class="missing-variant-status ${tone}">${escapeHtml(missingVariantStatusLabel(chip.status))}</span>
             ${chip.note ? `<span class="missing-variant-note">${escapeHtml(chip.note)}</span>` : ""}
@@ -1266,6 +1491,14 @@
         });
       }
 
+      for (const header of main.querySelectorAll("[data-subgroup-key]")) {
+        header.addEventListener("click", () => {
+          const key = header.dataset.subgroupKey;
+          state.collapsedSubgroups[key] = !state.collapsedSubgroups[key];
+          renderWorkspace();
+        });
+      }
+
       for (const row of main.querySelectorAll("[data-row-id]")) {
         row.addEventListener("click", () => {
           activate(row.dataset.rowId, true);
@@ -1286,6 +1519,10 @@
       bind("go-to", () => activate(state.activeId, true));
       bind("toggle-done", () => toggleDone(state.activeId));
       bind("next-in-details", () => nextItem());
+      bind("rail-go-to", () => activate(state.activeId, true));
+      bind("rail-toggle-done", () => toggleDone(state.activeId));
+      bind("rail-next", () => nextItem());
+      bind("return-to-active", () => scrollActiveRowIntoView());
       bind("repair", () => repairActive());
       bind("cancel-swap", () => {
         state.pendingSwap = null;
@@ -1299,6 +1536,62 @@
         state.diagnosticsExpanded = false;
         renderWorkspace();
       });
+    }
+
+    function updateActiveRowVisibility() {
+      const results = document.getElementById("results");
+      const row = results ? results.querySelector(`[data-row-id="${cssEscape(state.activeId)}"]`) : null;
+      const button = document.getElementById("return-to-active");
+      if (!results || !button) {
+        return;
+      }
+      const visible = isElementVisibleInside(row, results);
+      state.activeRowVisible = visible;
+      button.classList.toggle("hidden", visible);
+      results.addEventListener("scroll", () => {
+        const nextVisible = isElementVisibleInside(row, results);
+        state.activeRowVisible = nextVisible;
+        button.classList.toggle("hidden", nextVisible);
+      }, { passive: true });
+    }
+
+    function isElementVisibleInside(element, container) {
+      if (!element || !container) {
+        return false;
+      }
+      const elementRect = element.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
+      return elementRect.bottom > containerRect.top && elementRect.top < containerRect.bottom;
+    }
+
+    function scrollActiveRowIntoView() {
+      expandActiveContainers();
+      if (document.getElementById("return-to-active")) {
+        renderWorkspace();
+      }
+      const results = document.getElementById("results");
+      const row = results ? results.querySelector(`[data-row-id="${cssEscape(state.activeId)}"]`) : null;
+      if (!row) {
+        return;
+      }
+      row.scrollIntoView({ block: "center" });
+      row.focus({ preventScroll: true });
+      updateActiveRowVisibility();
+    }
+
+    function expandActiveContainers() {
+      const item = activeItem();
+      if (!item) {
+        return;
+      }
+      state.collapsedGroups[item.componentSet.name] = false;
+    }
+
+    function cssEscape(value) {
+      if (window.CSS && typeof window.CSS.escape === "function") {
+        return window.CSS.escape(String(value || ""));
+      }
+      return String(value || "").replace(/["\\]/g, "\\$&");
     }
 
     function startScan() {

@@ -158,6 +158,44 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
   assert.match(uiSource, /classification !== "missing-variant"/);
 });
 
+test("long-list UI keeps active work anchored and supports returning to the active row", () => {
+  assert.match(uiSource, /class="active-rail"/);
+  assert.match(uiSource, /id="return-to-active"/);
+  assert.match(uiSource, /scrollActiveRowIntoView/);
+  assert.match(uiSource, /updateActiveRowVisibility/);
+  assert.match(uiSource, /isElementVisibleInside/);
+  assert.match(uiSource, /aria-live="polite"/);
+});
+
+test("large result groups are chunked by missing signature or parent context", () => {
+  assert.match(uiSource, /buildSubgroups/);
+  assert.match(uiSource, /group\.items\.length <= 40/);
+  assert.match(uiSource, /missingSignature/);
+  assert.match(uiSource, /collapsedSubgroups/);
+  assert.match(uiSource, /data-subgroup-key/);
+});
+
+test("active details use a sticky workbench shape with footer confirmation", () => {
+  assert.match(uiSource, /details-header/);
+  assert.match(uiSource, /details-body/);
+  assert.match(uiSource, /details-footer/);
+  assert.match(uiSource, /grid-template-rows: auto minmax\(0, 1fr\) auto/);
+  assert.match(uiSource, /renderConfirmSwapRow\(item\)/);
+});
+
+test("result rows use quieter neutral chips while details retain explicit warning rows", () => {
+  assert.match(uiSource, /class="row-chip/);
+  assert.match(uiSource, /row-chip\.warning::before/);
+  assert.match(uiSource, /row-chip\.danger::before/);
+  assert.match(uiSource, /missing-variant-row \$\{tone\}/);
+});
+
+test("unknown dimensions are translated for designer-facing labels", () => {
+  assert.match(uiSource, /designerFacingChipName/);
+  assert.match(uiSource, /Extra value from deleted variant/);
+  assert.match(uiSource, /designerFacingChipName\(chip\.name\)/);
+});
+
 test("results groups are collapsible and missing dimensions are visually called out", () => {
   assert.match(uiSource, /collapsedGroups/);
   assert.match(uiSource, /data-group-name/);
