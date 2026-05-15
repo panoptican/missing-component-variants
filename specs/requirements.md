@@ -28,7 +28,7 @@ The plugin should handle:
 - A grouped, alphabetized results list.
 - A queue workflow with next/previous navigation.
 - A simple done checkbox per occurrence.
-- Optional one-at-a-time variant repair if the API probe proves it is viable.
+- One-at-a-time variant repair by swapping an occurrence to a selected valid sibling variant from the same component set.
 
 The plugin should not handle in v1:
 
@@ -88,7 +88,23 @@ Expected classification:
 - Include: instance is still associated with an existing component/component set, but its selected variant combination is invalid or missing.
 - Exclude: instance's main component is missing and Figma offers Restore Component instead of Reset to default.
 
-The exact detection approach depends on what the public Figma plugin API exposes. Detection must be proven in the API probe before building the polished UI.
+The completed probe in `specs/verification.md` proved a reliable v1 detection path for the tested fixture:
+
+- Healthy variants: `getMainComponentAsync()` returns a component whose parent is the original component set, and variant properties match one valid sibling component.
+- Missing variants: `getMainComponentAsync()` returns a `COMPONENT` with `parent: null`. The orphan component name encodes the original component set name and deleted variant values, such as `Button/.btn-primary/.btn-extra-large/.btn :enabled`.
+- Missing main components: property reads or main-component reads can throw component-set errors such as `Component set for node has existing errors`. These should be excluded from the product workflow instead of shown as repairable missing variants.
+
+The v1 detector should include only high-confidence missing variants where all of these are true:
+
+- The selected node is an instance.
+- `getMainComponentAsync()` returns an orphan component with `type: "COMPONENT"` and no parent.
+- The orphan component name can be parsed into a component set name plus variant values.
+- A component set with that name can be found in the file.
+- Valid sibling variants can be enumerated from that component set.
+
+If any of those conditions fail, the occurrence should be excluded from the main queue or shown only in a diagnostics/debug surface, not treated as a repairable v1 item.
+
+Variant value reconstruction should use the component set's variant property definitions as the property order when mapping orphan-name segments back to property/value chips. The raw orphan component name should remain available in details as a fallback because the probe only verified one real component-set naming pattern.
 
 ## Results layout
 
@@ -160,13 +176,13 @@ If a checked node still appears broken after rescan, keep it checked but indicat
 
 ## Variant repair
 
-The first full plugin should be primarily a navigator/checklist. It may include one experimental repair action if the probe proves the API supports it:
+The first full plugin should be primarily a navigator/checklist, with a one-at-a-time repair action:
 
 > Swap this occurrence to a selected valid variant from the same component set.
 
 Repair should be one occurrence at a time in v1.
 
-No group-level bulk repair should ship until the one-at-a-time workflow is proven reliable on real broken examples.
+No group-level bulk repair should ship in v1. The probe verified one real missing-variant fixture, but not enough override/property combinations to make bulk repair safe.
 
 When replacement variants are shown, parse variant names into property/value chips where possible, with raw variant names as fallback.
 
@@ -177,13 +193,28 @@ Closest-match scoring should be simple and explainable:
 - Prefer the valid variant with the most matching variant properties.
 - Resolve ties by document order or default variant preference.
 
-Repair should initially rely on Figma's `swapComponent()` behavior to preserve overrides. Manual replay of component properties should only be added if the probe proves a specific gap.
+Repair should rely on Figma's `swapComponent()` behavior to preserve overrides. The real-file repair probe confirmed that swapping a clone of the missing variant to a valid sibling:
+
+- Cleared the missing-variant orphan state.
+- Reattached the instance to the `Button` component set.
+- Preserved the visible text override.
+- Preserved boolean and instance-swap component properties, while remapping their internal property ids to the replacement component.
+
+Manual replay of component properties should not be added in v1 unless later fixtures prove a specific, repeatable gap in `swapComponent()` preservation.
 
 After applying a repair, show lightweight undo guidance:
 
 > Applied. Use Cmd+Z to undo.
 
 Do not build a custom undo system in v1.
+
+Repair remains explicitly experimental in copy and UI treatment. Before applying a swap, the detail panel should show:
+
+- Current missing variant values reconstructed from the orphan component name.
+- Selected replacement variant values.
+- A short note that Figma's instance-swap behavior is used to preserve overrides.
+
+After applying a swap, the plugin should re-inspect the occurrence and only auto-check it as done if the orphan missing-variant shape is gone.
 
 ## Keyboard shortcuts
 
@@ -209,9 +240,19 @@ Priorities:
 
 Search is intentionally deferred. Alphabetized groups and page-order occurrence sorting are enough for v1.
 
+## Probe conclusion
+
+The probe is complete enough to proceed to the full v1 plugin:
+
+- Detection passed for the tested real file: missing variants can be separated from healthy variants and missing main components.
+- Valid sibling variants can be discovered from the matching component set.
+- One-at-a-time repair passed on a safe clone of a real missing-variant fixture using `swapComponent()`.
+
+The remaining risk is breadth, not core viability. The repair workflow should be treated as cautious v1 functionality until additional fixtures prove behavior across text overrides, nested instance swaps, visibility booleans, and more complex component properties.
+
 ## Open product questions
 
 - Should a later version support hiding done rows?
 - Should a later version support search across group names, pages, parent containers, and paths?
 - Should a later version persist checked state per Figma file?
-- Should a later version offer group-level bulk repair once replacement behavior is proven?
+- Should a later version offer group-level bulk repair after more override/property fixtures are tested?
