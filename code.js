@@ -1,4 +1,4 @@
-const PLUGIN_SIZE = { width: 720, height: 680 };
+const PLUGIN_SIZE = { width: 560, height: 440 };
 const MIN_PLUGIN_SIZE = { width: 520, height: 420 };
 const MAX_PLUGIN_SIZE = { width: 1200, height: 900 };
 const SCAN_BATCH_SIZE = 20;
