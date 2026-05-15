@@ -223,6 +223,16 @@ test("results groups are collapsible and missing dimensions are visually called 
   assert.match(uiSource, /missing-value/);
 });
 
+test("section headers remain collapsible around the active row without resetting scroll", () => {
+  assert.doesNotMatch(uiSource, /groupHasActive \? false/);
+  assert.doesNotMatch(uiSource, /subgroup\.active \? false/);
+  assert.match(uiSource, /preserveResultsScroll/);
+  assert.match(uiSource, /previousScrollTop/);
+  assert.match(uiSource, /renderWorkspace\(\{ preserveResultsScroll: true \}\)/);
+  assert.match(uiSource, /state\.collapsedSubgroups\[subgroup\.key\] = false/);
+  assert.doesNotMatch(uiSource, /\.group-header \{\n\s+position: sticky/);
+});
+
 test("whole-file checklist includes select all and deselect all controls", () => {
   assert.match(uiSource, /id="select-all-pages"/);
   assert.match(uiSource, /id="deselect-all-pages"/);

@@ -250,3 +250,16 @@ Automated checks:
 Detector note:
 
 - `npx impeccable detect --json ui.html` still reports only the known font-stack false positives.
+
+## 2026-05-15 issue #18 instance-list regression fixes
+
+Addressed the Instance List regressions Jason reported after v1 verification:
+
+- Group and subgroup headers no longer force themselves open when they contain the active row, so selected sections can still be collapsed.
+- Header toggles preserve the current results-pane scroll position across the workspace re-render.
+- `Return to active` now expands both the active group and the active subgroup before scrolling.
+- Group headers are no longer sticky, preventing a re-rendered section header from overlaying the next result row after swaps or accordion changes.
+
+Automated checks:
+
+- `npm test` passed with 26 tests.

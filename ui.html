@@ -282,9 +282,6 @@
     }
 
     .group-header {
-      position: sticky;
-      top: var(--active-rail-height, 86px);
-      z-index: 1;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -1111,7 +1108,10 @@
       `;
     }
 
-    function renderWorkspace() {
+    function renderWorkspace(options) {
+      const preserveResultsScroll = options && options.preserveResultsScroll;
+      const previousResults = document.getElementById("results");
+      const previousScrollTop = preserveResultsScroll && previousResults ? previousResults.scrollTop : 0;
       renderTopbar();
       main.innerHTML = `
         <div class="workspace" style="--results-width: ${state.resultsWidth}%">
@@ -1122,6 +1122,13 @@
       `;
       wireWorkspace();
       updateActiveRowVisibility();
+      if (preserveResultsScroll) {
+        const nextResults = document.getElementById("results");
+        if (nextResults) {
+          nextResults.scrollTop = previousScrollTop;
+          updateActiveRowVisibility();
+        }
+      }
     }
 
     function findingsStatusText() {
@@ -1290,8 +1297,7 @@
 
     function renderGroup(group) {
       const subgroups = buildSubgroups(group);
-      const groupHasActive = group.items.some((item) => item.id === state.activeId);
-      const groupCollapsed = groupHasActive ? false : Boolean(state.collapsedGroups[group.name]);
+      const groupCollapsed = Boolean(state.collapsedGroups[group.name]);
       return `
         <section class="group">
           <button class="group-header" data-group-name="${escapeHtml(group.name)}">
@@ -1307,7 +1313,7 @@
     function renderSubgroups(subgroups, groupItems) {
       return subgroups.map((subgroup) => {
         const stored = state.collapsedSubgroups[subgroup.key];
-        const collapsed = subgroup.active ? false : stored === undefined ? true : stored;
+        const collapsed = stored === undefined ? true : stored;
         return `
           <section class="subgroup">
             <button class="subgroup-header" data-subgroup-key="${escapeHtml(subgroup.key)}">
@@ -1526,7 +1532,7 @@
         header.addEventListener("click", () => {
           const groupName = header.dataset.groupName;
           state.collapsedGroups[groupName] = !state.collapsedGroups[groupName];
-          renderWorkspace();
+          renderWorkspace({ preserveResultsScroll: true });
         });
       }
 
@@ -1534,7 +1540,7 @@
         header.addEventListener("click", () => {
           const key = header.dataset.subgroupKey;
           state.collapsedSubgroups[key] = !state.collapsedSubgroups[key];
-          renderWorkspace();
+          renderWorkspace({ preserveResultsScroll: true });
         });
       }
 
@@ -1672,6 +1678,21 @@
         return;
       }
       state.collapsedGroups[item.componentSet.name] = false;
+      for (const group of groupFindings()) {
+        if (group.name !== item.componentSet.name) {
+          continue;
+        }
+        const subgroups = buildSubgroups(group);
+        if (!subgroups) {
+          return;
+        }
+        for (const subgroup of subgroups) {
+          if (subgroup.items.some((subgroupItem) => subgroupItem.id === item.id)) {
+            state.collapsedSubgroups[subgroup.key] = false;
+            return;
+          }
+        }
+      }
     }
 
     function cssEscape(value) {
