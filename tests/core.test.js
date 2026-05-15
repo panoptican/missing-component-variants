@@ -134,12 +134,13 @@ test("repair workflow UI requires explicit confirmation and handles post-swap re
   assert.ok(uiSource.includes("Applied. Use Cmd+Z to undo."));
 });
 
-test("queue workflow UI checks current occurrence before next and gates typing controls", () => {
+test("queue workflow UI moves immediately and auto-checks the previous occurrence in the background", () => {
   assert.match(uiSource, /type: "check-occurrence"/);
   assert.match(uiSource, /type === "check-result"/);
   assert.match(uiSource, /type === "go-to-result"/);
   assert.match(uiSource, /Selected \$\{message\.payload\.name\}/);
-  assert.ok(uiSource.includes('if (action === "next" && !payload.stillMissingVariant)'));
+  assert.ok(uiSource.includes('state.pendingChecks[requestId] = "auto-check";\n      move("next");'));
+  assert.ok(uiSource.includes('if (action === "auto-check" && !payload.stillMissingVariant)'));
   assert.match(uiSource, /"INPUT", "TEXTAREA", "SELECT"/);
 });
 
