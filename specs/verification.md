@@ -207,3 +207,24 @@ Fixes:
 - Build a component-set index once per scan and use map lookups instead of repeated whole-file `findOne` scans.
 - Cache component-set summaries and sibling variant lists by component-set id.
 - Remove per-candidate progress/yielding; progress is now batched again to avoid making cheap work expensive.
+
+## 2026-05-15 long-list polish pass
+
+Implemented the pass-2 critique plan for the plugin UI:
+
+- Added a sticky active occurrence rail in the results pane with `Go to`, done toggle, `Next`, and `Return to active`.
+- Reworked the details pane into a fixed header, scrollable body, and footer confirmation area so the active decision and swap action stay visible.
+- Added large-group subgrouping for groups over 40 findings, keyed by missing signature or parent context.
+- Quieted repeated row warning chips while preserving stronger warning/error treatment in the selected detail pane.
+- Replaced designer-facing `Unknown dimension N` labels with `Extra value from deleted variant`.
+- Added `aria-live="polite"` for status updates and visible focus styling for keyboard users.
+
+Automated checks:
+
+- `npm test` passed with 23 tests.
+- `node --check code.js` passed.
+- Extracted `ui.html` script parsed successfully with `new Function(...)`.
+
+Detector note:
+
+- `npx impeccable detect --json ui.html` still reports the known Inter/Helvetica/Arial font-stack findings, which remain accepted false positives for a native-feeling Figma plugin.
