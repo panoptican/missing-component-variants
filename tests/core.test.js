@@ -141,6 +141,14 @@ test("repair workflow UI requires explicit confirmation and handles post-swap re
   assert.ok(uiSource.includes('parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId } }, "*");'));
 });
 
+test("active occurrence defaults to the suggested replacement without bypassing confirmation", () => {
+  assert.match(uiSource, /function selectSuggestedVariantForActive/);
+  assert.ok(uiSource.includes("state.selectedVariantId = item && item.suggestedVariantId ? item.suggestedVariantId : null;"));
+  assert.ok(uiSource.includes("selectSuggestedVariantForActive();"));
+  assert.match(uiSource, /state\.pendingSwap = null/);
+  assert.match(uiSource, /return `<button class="primary" id="repair">Confirm swap<\/button>`/);
+});
+
 test("queue workflow UI moves immediately and auto-checks the previous occurrence in the background", () => {
   assert.match(uiSource, /type: "check-occurrence"/);
   assert.match(uiSource, /type === "check-result"/);
