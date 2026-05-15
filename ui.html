@@ -772,30 +772,6 @@
       border-radius: 4px;
     }
 
-    .skip-note {
-      padding: 6px 10px;
-      border-top: 1px solid var(--figma-color-border);
-      color: var(--figma-color-text-secondary);
-      font-size: 11px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .skip-note::before {
-      content: "i";
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 12px;
-      height: 12px;
-      border: 1px solid currentColor;
-      border-radius: 50%;
-      font-style: italic;
-      font-size: 9px;
-      flex: 0 0 auto;
-    }
-
     .empty {
       padding: 18px;
       color: var(--figma-color-text-secondary);
@@ -1353,10 +1329,10 @@
 
     function renderGroups() {
       if (state.findings.length === 0) {
-        return `<div class="empty">No high-confidence missing variants found.</div>${renderSkipNote()}`;
+        return `<div class="empty">No high-confidence missing variants found.</div>`;
       }
 
-      return `${groupFindings().map((group) => renderGroup(group)).join("")}${renderSkipNote()}`;
+      return groupFindings().map((group) => renderGroup(group)).join("");
     }
 
     function renderGroup(group) {
@@ -1517,10 +1493,12 @@
 
     function renderDiagnostics() {
       const excluded = state.diagnostics.filter((item) => item.classification !== "missing-variant");
-      if (excluded.length === 0) {
+      const skippedCount = state.skippedInstanceChildren || 0;
+      const totalExcluded = excluded.length + skippedCount;
+      if (totalExcluded === 0) {
         return "";
       }
-      const headline = `${excluded.length} excluded or unknown instance${excluded.length === 1 ? "" : "s"}`;
+      const headline = `${totalExcluded} excluded or unknown instance${totalExcluded === 1 ? "" : "s"}`;
       if (!state.diagnosticsExpanded) {
         return `
           <div class="diagnostics-footer">
@@ -1532,6 +1510,9 @@
         `;
       }
       const reasonCounts = new Map();
+      if (skippedCount) {
+        reasonCounts.set("skipped nested contents", skippedCount);
+      }
       for (const diag of excluded) {
         const key = `${diag.classification || "unknown"}${diag.reason ? ` · ${diag.reason}` : ""}`;
         reasonCounts.set(key, (reasonCounts.get(key) || 0) + 1);
@@ -1578,17 +1559,6 @@
         return "Missing value";
       }
       return "Available";
-    }
-
-    function renderSkipNote() {
-      if (!state.skippedInstanceChildren) {
-        return "";
-      }
-      return `
-        <div class="skip-note" title="Nested contents inside instances are skipped to avoid changing instance overrides. Select the main component to inspect its internals.">
-          Skipped nested contents of ${state.skippedInstanceChildren} component instance node${state.skippedInstanceChildren === 1 ? "" : "s"}
-        </div>
-      `;
     }
 
     function wireWorkspace() {
