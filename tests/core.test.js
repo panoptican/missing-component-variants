@@ -137,6 +137,8 @@ test("repair workflow UI requires explicit confirmation and handles post-swap re
   assert.match(uiSource, /type === "repair-result"/);
   assert.ok(uiSource.includes("payload.stillMissingVariant"));
   assert.ok(uiSource.includes("Applied. Use Cmd+Z to undo."));
+  assert.match(uiSource, /nextUnresolvedIdAfter/);
+  assert.ok(uiSource.includes('parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId } }, "*");'));
 });
 
 test("queue workflow UI moves immediately and auto-checks the previous occurrence in the background", () => {
