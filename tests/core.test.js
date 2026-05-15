@@ -113,6 +113,12 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
   assert.match(uiSource, /classification !== "missing-variant"/);
 });
 
+test("shipped plugin sources avoid object and array spread syntax for Figma parser compatibility", () => {
+  const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
+  assert.doesNotMatch(codeSource, /(^|[,{[(]\s*)\.\.\.[A-Za-z_$]/m);
+  assert.doesNotMatch(uiSource, /(^|[,{[(]\s*)\.\.\.[A-Za-z_$]/m);
+});
+
 function occurrence(id, componentSetName, pageOrder, documentOrder) {
   return {
     id,

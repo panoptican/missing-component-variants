@@ -114,3 +114,21 @@ Figma Console MCP smoke checks against disposable file `Test` (`[private file ke
 - Repair smoke cloned `missing-variant` into temporary node `mcv-v1-temp-repair-smoke`, swapped the clone to sibling variant `type=.btn-primary, size=.btn-extra-large, state=.btn :hover`, verified the clone reattached to parent component set `Button`, preserved visible text `Label`, exposed healthy `variantProperties`, and removed the temporary clone.
 
 Manual HITL issues #15-#17 remain open. The evidence above supports their future manual verification but does not close the required human checks for plugin loading, visual UI behavior, real keyboard handling, plugin resizing, native undo, and override preservation beyond the current clone fixture.
+
+## 2026-05-15 Figma parser compatibility fix
+
+After importing the development manifest, Figma reported:
+
+- `Syntax error on line 211: Unexpected token ...`
+
+Root cause:
+
+- Figma's plugin parser rejected object/array spread syntax in `code.js`.
+
+Fix and checks:
+
+- Replaced spread syntax in shipped plugin sources with `Object.assign()` and `.slice()`.
+- Added a regression test that rejects object/array spread syntax in `code.js` and `ui.html`.
+- `npm test` passed with 11 tests.
+- `node --check code.js` passed.
+- Extracted `ui.html` script parsed successfully with `new Function(...)`.
