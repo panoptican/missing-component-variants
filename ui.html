@@ -917,7 +917,8 @@
         return;
       }
       const requestId = String(Date.now());
-      state.pendingChecks[requestId] = "next";
+      state.pendingChecks[requestId] = "auto-check";
+      move("next");
       parent.postMessage({ pluginMessage: { type: "check-occurrence", requestId, nodeId: item.id } }, "*");
     }
 
@@ -928,10 +929,10 @@
     function handleCheckResult(payload) {
       const action = state.pendingChecks[payload.requestId];
       delete state.pendingChecks[payload.requestId];
-      if (action === "next" && !payload.stillMissingVariant) {
+      if (action === "auto-check" && !payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
+        renderWorkspace();
       }
-      move("next");
     }
 
     function move(direction) {
