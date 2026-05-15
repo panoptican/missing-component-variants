@@ -1278,8 +1278,11 @@
 
     function renderWorkspace(options) {
       const preserveResultsScroll = options && options.preserveResultsScroll;
+      const preserveDetailsScroll = options && options.preserveDetailsScroll;
       const previousResults = document.getElementById("results");
+      const previousDetailsBody = document.querySelector(".details-body");
       const previousScrollTop = preserveResultsScroll && previousResults ? previousResults.scrollTop : 0;
+      const previousDetailsScrollTop = preserveDetailsScroll && previousDetailsBody ? previousDetailsBody.scrollTop : 0;
       renderTopbar();
       main.innerHTML = `
         <div class="workspace" style="--results-width: ${state.resultsWidth}%">
@@ -1295,6 +1298,12 @@
         if (nextResults) {
           nextResults.scrollTop = previousScrollTop;
           updateActiveRowVisibility();
+        }
+      }
+      if (preserveDetailsScroll) {
+        const nextDetailsBody = document.querySelector(".details-body");
+        if (nextDetailsBody) {
+          nextDetailsBody.scrollTop = previousDetailsScrollTop;
         }
       }
     }
@@ -1728,7 +1737,7 @@
             state.selectedVariantId = id;
             state.pendingSwap = null;
           }
-          renderWorkspace();
+          renderWorkspace({ preserveDetailsScroll: true });
         });
       }
 
@@ -1739,7 +1748,7 @@
       bind("repair", () => repairActive());
       bind("cancel-swap", () => {
         state.pendingSwap = null;
-        renderWorkspace();
+        renderWorkspace({ preserveDetailsScroll: true });
       });
       bind("show-diagnostics", () => {
         state.diagnosticsExpanded = true;
