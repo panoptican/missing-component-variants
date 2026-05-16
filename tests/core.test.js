@@ -18,6 +18,7 @@ const {
 } = require("../code.js");
 
 const uiSource = fs.readFileSync(path.join(__dirname, "../ui.html"), "utf8");
+const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "../manifest.json"), "utf8"));
 
 test("parses orphan component names into component set and raw variant values", () => {
   assert.deepEqual(parseOrphanVariantName("Button/.primary/.large/enabled"), {
@@ -368,6 +369,10 @@ test("shipped plugin sources avoid object and array spread syntax for Figma pars
   const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
   assert.doesNotMatch(codeSource, /(^|[,{[(]\s*)\.\.\.[A-Za-z_$]/m);
   assert.doesNotMatch(uiSource, /(^|[,{[(]\s*)\.\.\.[A-Za-z_$]/m);
+});
+
+test("manifest declares no network access for Community review clarity", () => {
+  assert.deepEqual(manifest.networkAccess, { allowedDomains: ["none"] });
 });
 
 function occurrence(id, componentSetName, pageOrder, documentOrder) {
