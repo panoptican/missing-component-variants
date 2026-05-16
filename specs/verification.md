@@ -327,3 +327,32 @@ Automated checks:
 
 - `npm test` passed with 29 tests.
 - `git diff --check` passed.
+
+## 2026-05-15 Community launch preparation
+
+Prepared the repo for Figma Community submission:
+
+- Added explicit no-network access declaration to `manifest.json` with `networkAccess.allowedDomains: ["none"]`.
+- Added public-facing README with local development, support, scope, and Community launch status.
+- Added `specs/community-launch.md` with listing copy, support copy, media requirements, playground-file requirements, marketing positioning, and submission notes.
+- Added `specs/launch-readiness-audit.md` with the final code audit checklist and launch constraints.
+
+Automated checks:
+
+- `npm test` passed with 32 tests.
+- `node --check code.js` passed.
+- `node --check tests/core.test.js` passed.
+- Extracted `ui.html` script parsed successfully with `new Function(...)`.
+- `git diff --check` passed.
+
+Focused source audit:
+
+- No network calls, remote assets, telemetry, ads, payments, licensing checks, or third-party account requirements were found in shipped plugin sources.
+- No object or array spread syntax was found in shipped plugin sources.
+- The plugin declares no network access, matching the current implementation.
+
+Pre-submission blockers:
+
+- Replace the development manifest id `missing-component-variants` with the real Figma-generated plugin id before publishing.
+- Complete final Figma Desktop manual QA from `specs/community-launch.md` and record exact file names/results here.
+- Create the 128 x 128 icon, 1920 x 1080 thumbnail, carousel media, and optional playground file using public or synthetic content only.
