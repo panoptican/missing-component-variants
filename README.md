@@ -2,7 +2,7 @@
 
 Missing Component Variants is a Figma plugin for finding and carefully repairing component instances whose component set still exists, but whose selected variant has been deleted.
 
-The plugin is built for design-system cleanup work. It scans a selection, the current page, or selected pages in a file; groups missing variant occurrences by component set; helps you navigate through each occurrence; and lets you swap one occurrence at a time to an existing sibling variant after explicit confirmation.
+The plugin is built for design-system cleanup work. It scans a selection, the current page, or selected pages in a file; groups missing variant occurrences by component set; helps you navigate through each occurrence; and lets you swap an occurrence to an existing sibling variant after explicit confirmation, either one at a time or across every unresolved occurrence that pointed at the same now-missing variant.
 
 ## What it does
 
@@ -12,6 +12,7 @@ The plugin is built for design-system cleanup work. It scans a selection, the cu
 - Provides a queue workflow with done state, next/previous navigation, rescan, keyboard shortcuts, and Figma viewport navigation.
 - Suggests the closest valid sibling variant using simple property matching.
 - Applies one confirmed repair at a time using Figma's native `swapComponent()` behavior.
+- Offers a bulk swap when two or more unresolved occurrences share the same component set and the same missing variant: one confirmation applies the selected replacement to all of them, each occurrence is attempted independently, and anything that fails or is still detected stays in the queue for review.
 - Shows Cmd+Z guidance after repair instead of implementing a custom undo system.
 
 ## What it does not do
@@ -19,7 +20,7 @@ The plugin is built for design-system cleanup work. It scans a selection, the cu
 - It does not repair missing main components.
 - It does not detach instances.
 - It does not promise perfect override preservation for every component architecture.
-- It does not perform broad "fix everything" automation in the Community v1 release.
+- It does not perform broad "fix everything" automation. Bulk swap is limited to one bulk swap set (same component set, same missing variant) and never touches occurrences already marked done.
 - It does not send data to any external service.
 
 ## Local development

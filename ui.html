@@ -837,6 +837,16 @@
       gap: 10px;
     }
 
+    .confirm-copy,
+    .running-repair {
+      margin-right: auto;
+      color: var(--figma-color-text-secondary);
+    }
+
+    .running-repair {
+      font-weight: 600;
+    }
+
     .primary:disabled {
       background: var(--figma-color-bg-tertiary);
       border-color: var(--figma-color-border);
@@ -958,6 +968,9 @@
       collapsedGroups: {},
       collapsedSubgroups: {},
       pendingSwap: null,
+      // In-flight single or bulk repair run; repair, navigation, and done
+      // controls stay frozen until its result arrives.
+      activeRepair: null,
       diagnosticsExpanded: false,
       activeRowVisible: true,
       resultsWidth: 42
@@ -988,6 +1001,7 @@
         state.activeId = null;
         state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
         state.pendingSwap = null;
+        state.activeRepair = null;
         state.selectedVariantId = null;
         state.collapsedSubgroups = {};
         state.diagnosticsExpanded = false;
@@ -1048,6 +1062,14 @@
 
       if (message.type === "repair-result") {
         handleRepairResult(message.payload);
+      }
+
+      if (message.type === "repair-progress") {
+        handleRepairProgress(message.payload);
+      }
+
+      if (message.type === "repair-occurrences-result") {
+        handleBulkRepairResult(message.payload);
       }
     };
 
@@ -1387,6 +1409,64 @@
       return `${groupName}::${signature}::${parentName || ""}`;
     }
 
+    // Bulk swap set boundary: occurrences that would have pointed at the exact
+    // same now-missing variant. Component set identity, the reconstructed
+    // missing variant properties, and the raw orphan name all have to match.
+    // Pure on purpose (no state access) so tests can run the shipped source.
+    function bulkSwapSignature(item) {
+      const componentSet = item.componentSet || {};
+      const properties = Object.entries(item.missingVariantProperties || {})
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([name, value]) => `${name}=${value}`)
+        .join("|");
+      return [
+        componentSet.id || "",
+        componentSet.name || "",
+        properties,
+        item.rawOrphanName || ""
+      ].join("::");
+    }
+
+    // Unresolved occurrences in the same bulk swap set as item, in findings
+    // order. Done occurrences are never included, even the active one.
+    function bulkSwapSet(findings, doneById, item) {
+      if (!item) {
+        return [];
+      }
+      const signature = bulkSwapSignature(item);
+      return findings.filter((candidate) => (
+        !doneById[candidate.id]
+        && bulkSwapSignature(candidate) === signature
+      ));
+    }
+
+    // Per-occurrence outcome handling for a bulk swap run. Only occurrences
+    // that re-inspected cleanly are marked done and dropped from findings;
+    // failures and still-detected occurrences stay visible and unresolved.
+    // Occurrences outside the run are left exactly as they were.
+    function applyBulkRepairResults(findings, doneById, results) {
+      const resolvedIds = new Set();
+      const reviewIds = new Set();
+      for (const result of results || []) {
+        if (result.ok && !result.stillMissingVariant) {
+          doneById[result.nodeId] = true;
+          resolvedIds.add(result.nodeId);
+        } else {
+          doneById[result.nodeId] = false;
+          reviewIds.add(result.nodeId);
+        }
+      }
+      return {
+        findings: findings.filter((finding) => !resolvedIds.has(finding.id)),
+        resolvedIds,
+        reviewIds
+      };
+    }
+
+    function unresolvedBulkSwapSet(item) {
+      return bulkSwapSet(state.findings, state.doneById, item);
+    }
+
     function buildSubgroups(group) {
       if (group.items.length <= 40) {
         return null;
@@ -1562,7 +1642,7 @@
           </div>
           <div class="section">
             <h3>Replacement</h3>
-            <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.</p>
+            <p class="muted">${renderReplacementScopeCopy(item)}</p>
             ${renderVariantTable(item)}
           </div>
           <div class="section">
@@ -1599,7 +1679,7 @@
         }).join("");
         const scoreLabel = totalMissing > 0 ? `${score}/${totalMissing}` : "—";
         return `
-          <button type="button" class="variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}">
+          <button type="button" class="variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}" ${state.activeRepair ? "disabled" : ""}>
             <span class="variant-radio" aria-hidden="true"></span>
             ${cells}
             <span class="variant-score">${scoreLabel}${isSuggested ? ` <span class="star" title="${escapeHtml(item.suggestionExplanation || "Suggested match")}">★</span>` : ""}</span>
@@ -1618,18 +1698,62 @@
       `;
     }
 
+    function renderReplacementScopeCopy(item) {
+      const bulkSet = unresolvedBulkSwapSet(item);
+      if (bulkSet.length >= 2) {
+        return `Figma's instance-swap behavior is used to preserve overrides. ${bulkSet.length} unresolved occurrences in this set point at the same missing variant and can be repaired together.`;
+      }
+      return "Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.";
+    }
+
+    // Footer repair controls. Bulk swap is the primary action whenever the
+    // active occurrence's bulk swap set has 2+ unresolved members; single
+    // repair stays available as a secondary action. Both go through the same
+    // explicit two-step confirmation, and the two are never interchangeable:
+    // a pending single confirmation only confirms a single swap, and vice
+    // versa. While a run is active the footer shows progress and nothing else.
     function renderConfirmSwapRow(item) {
+      if (state.activeRepair) {
+        const progress = state.activeRepair.total > 1
+          ? `Applying ${state.activeRepair.current} of ${state.activeRepair.total}...`
+          : "Applying swap...";
+        return `
+          <div class="confirm-row">
+            <span class="running-repair" aria-live="polite">${escapeHtml(progress)}</span>
+            <button class="primary" id="repair" disabled>Applying</button>
+          </div>
+        `;
+      }
       if (!state.selectedVariantId) {
         return `<button class="primary" id="repair" disabled>Confirm swap</button>`;
       }
+      const bulkSet = unresolvedBulkSwapSet(item);
+      const bulkAvailable = bulkSet.length >= 2;
       const pending = state.pendingSwap
         && state.pendingSwap.nodeId === item.id
         && state.pendingSwap.variantId === state.selectedVariantId;
       if (!pending) {
+        if (bulkAvailable) {
+          return `
+            <div class="confirm-row">
+              <button class="link" id="repair-single" type="button">Apply to this occurrence</button>
+              <button class="primary" id="repair-bulk">Apply to all ${bulkSet.length} in this set</button>
+            </div>
+          `;
+        }
         return `<button class="primary" id="repair">Confirm swap</button>`;
       }
       const variant = (item.siblingVariants || []).find((candidate) => candidate.id === state.selectedVariantId);
       const variantName = variant ? variant.name : "selected variant";
+      if (state.pendingSwap.bulk && bulkAvailable) {
+        return `
+          <div class="confirm-row">
+            <span class="confirm-copy">Swap each to ${escapeHtml(variantName)}</span>
+            <button class="primary" id="repair-bulk">Apply to all ${bulkSet.length} unresolved occurrences in this set</button>
+            <button class="link" id="cancel-swap" type="button">Cancel</button>
+          </div>
+        `;
+      }
       return `
         <div class="confirm-row">
           <button class="primary" id="repair">Apply swap to ${escapeHtml(variantName)}</button>
@@ -1733,6 +1857,9 @@
 
       for (const button of main.querySelectorAll("[data-variant-id]")) {
         button.addEventListener("click", () => {
+          if (state.activeRepair) {
+            return;
+          }
           const id = button.dataset.variantId;
           if (state.selectedVariantId !== id) {
             state.selectedVariantId = id;
@@ -1746,7 +1873,9 @@
       bind("rail-toggle-done", () => toggleDone(state.activeId));
       bind("rail-previous", () => previousItem());
       bind("rail-next", () => nextItem());
-      bind("repair", () => repairActive());
+      bind("repair", () => repairActive("single"));
+      bind("repair-single", () => repairActive("single"));
+      bind("repair-bulk", () => repairActive("bulk"));
       bind("cancel-swap", () => {
         state.pendingSwap = null;
         renderWorkspace({ preserveDetailsScroll: true });
@@ -1943,6 +2072,9 @@
     }
 
     function activate(id, navigate) {
+      if (state.activeRepair) {
+        return;
+      }
       state.activeId = id;
       selectSuggestedVariantForActive();
       state.pendingSwap = null;
@@ -1962,7 +2094,7 @@
     }
 
     function toggleDone(id) {
-      if (!id) {
+      if (!id || state.activeRepair) {
         return;
       }
       state.doneById[id] = !state.doneById[id];
@@ -1971,7 +2103,7 @@
 
     function nextItem() {
       const item = activeItem();
-      if (!item) {
+      if (!item || state.activeRepair) {
         return;
       }
       const requestId = String(Date.now());
@@ -1981,6 +2113,9 @@
     }
 
     function previousItem() {
+      if (state.activeRepair) {
+        return;
+      }
       move("previous");
     }
 
@@ -2024,20 +2159,47 @@
       return null;
     }
 
-    function repairActive() {
+    // action is "single" or "bulk". The first call arms a pending confirmation
+    // for that exact action, node, and replacement; the second call with the
+    // same combination sends the repair. Bulk silently degrades to single when
+    // the set no longer has 2+ unresolved occurrences.
+    function repairActive(action) {
       const item = activeItem();
-      if (!item || !state.selectedVariantId) {
+      if (!item || !state.selectedVariantId || state.activeRepair) {
         return;
       }
+      const bulkSet = unresolvedBulkSwapSet(item);
+      const useBulk = action === "bulk" && bulkSet.length >= 2;
       const pending = state.pendingSwap
         && state.pendingSwap.nodeId === item.id
-        && state.pendingSwap.variantId === state.selectedVariantId;
+        && state.pendingSwap.variantId === state.selectedVariantId
+        && Boolean(state.pendingSwap.bulk) === useBulk;
       if (!pending) {
-        state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId };
-        renderWorkspace();
+        state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId, bulk: useBulk };
+        renderWorkspace({ preserveDetailsScroll: true });
         return;
       }
       const requestId = String(Date.now());
+      state.pendingSwap = null;
+      state.activeRepair = {
+        requestId,
+        bulk: useBulk,
+        current: 0,
+        total: useBulk ? bulkSet.length : 1
+      };
+      status.textContent = useBulk ? `Applying 0 of ${bulkSet.length}...` : "Applying swap...";
+      renderWorkspace({ preserveDetailsScroll: true });
+      if (useBulk) {
+        parent.postMessage({
+          pluginMessage: {
+            type: "repair-occurrences",
+            requestId,
+            nodeIds: bulkSet.map((candidate) => candidate.id),
+            componentId: state.selectedVariantId
+          }
+        }, "*");
+        return;
+      }
       parent.postMessage({
         pluginMessage: {
           type: "repair-occurrence",
@@ -2046,12 +2208,61 @@
           componentId: state.selectedVariantId
         }
       }, "*");
-      state.pendingSwap = null;
+    }
+
+    function handleRepairProgress(payload) {
+      if (!state.activeRepair || state.activeRepair.requestId !== payload.requestId) {
+        return;
+      }
+      state.activeRepair.current = payload.current;
+      state.activeRepair.total = payload.total;
+      status.textContent = `Applying ${payload.current} of ${payload.total}...`;
+      renderWorkspace({ preserveDetailsScroll: true, preserveResultsScroll: true });
+    }
+
+    function handleBulkRepairResult(payload) {
+      const previousActiveId = state.activeId;
+      state.activeRepair = null;
+      if (!payload.ok) {
+        status.textContent = `Repair failed: ${payload.error}`;
+        renderWorkspace();
+        return;
+      }
+
+      const outcome = applyBulkRepairResults(state.findings, state.doneById, payload.results);
+      // Resolve the queue-order fallback while the old findings array is still
+      // in place so "after the active occurrence" keeps its meaning even when
+      // the active occurrence itself was just resolved and removed.
+      const fallbackNextId = nextUnresolvedIdAfter(previousActiveId);
+      state.findings = outcome.findings;
+
+      // Stay on the active occurrence if it still needs work; otherwise prefer
+      // an occurrence from this run that still needs review, then the next
+      // unresolved occurrence in queue order.
+      const activeStillUnresolved = state.findings.some((finding) => finding.id === previousActiveId && !state.doneById[finding.id]);
+      const reviewItem = state.findings.find((finding) => outcome.reviewIds.has(finding.id));
+      let nextId = previousActiveId;
+      if (!activeStillUnresolved) {
+        nextId = reviewItem ? reviewItem.id : fallbackNextId;
+      }
+      state.activeId = nextId;
+      selectSuggestedVariantForActive();
+
+      const reviewCount = (payload.stillMissingCount || 0) + (payload.errorCount || 0);
+      status.textContent = reviewCount > 0
+        ? `Applied ${payload.resolvedCount} of ${payload.total}. ${reviewCount} still need review. Use Cmd+Z to undo.`
+        : `Applied ${payload.resolvedCount} of ${payload.total}. Use Cmd+Z to undo.`;
+      if (nextId && nextId !== previousActiveId) {
+        parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId } }, "*");
+      }
+      renderWorkspace();
     }
 
     function handleRepairResult(payload) {
+      state.activeRepair = null;
       if (!payload.ok) {
         status.textContent = `Repair failed: ${payload.error}`;
+        renderWorkspace();
         return;
       }
 

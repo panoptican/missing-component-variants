@@ -56,6 +56,11 @@ if (typeof figma !== "undefined") {
       await repairOccurrence(message.requestId, message.nodeId, message.componentId);
       return;
     }
+
+    if (message.type === "repair-occurrences") {
+      await repairOccurrences(message.requestId, message.nodeIds, message.componentId);
+      return;
+    }
   };
 }
 
@@ -872,27 +877,11 @@ async function checkOccurrence(requestId, nodeId) {
 
 async function repairOccurrence(requestId, nodeId, componentId) {
   try {
-    const node = await figma.getNodeByIdAsync(nodeId);
-    const component = await figma.getNodeByIdAsync(componentId);
-
-    if (!node || node.type !== "INSTANCE") {
-      throw new Error("Target node is no longer an instance.");
-    }
-
-    if (!component || component.type !== "COMPONENT") {
-      throw new Error("Replacement variant is no longer available.");
-    }
-
-    node.swapComponent(component);
-    const classification = await classifyInstance(node);
+    const component = await getReplacementComponent(componentId);
+    const result = await repairInstanceWithComponent(nodeId, component, figmaRepairDeps());
     figma.ui.postMessage({
       type: "repair-result",
-      payload: {
-        requestId,
-        nodeId,
-        ok: true,
-        stillMissingVariant: classification.classification === "missing-variant" && classification.repairable
-      }
+      payload: Object.assign({ requestId }, result)
     });
   } catch (error) {
     figma.ui.postMessage({
@@ -905,6 +894,130 @@ async function repairOccurrence(requestId, nodeId, componentId) {
       }
     });
   }
+}
+
+// Bulk swap run: one validated replacement applied across every requested
+// occurrence. The UI decides the set (same component set, same missing variant
+// signature, unresolved only); this side only guarantees that each node is
+// attempted independently and that one failure never stops the rest.
+async function repairOccurrences(requestId, nodeIds, componentId) {
+  const targetIds = Array.isArray(nodeIds) ? nodeIds : [];
+
+  try {
+    const component = await getReplacementComponent(componentId);
+    const deps = figmaRepairDeps();
+    deps.onProgress = (progress) => {
+      figma.ui.postMessage({
+        type: "repair-progress",
+        payload: Object.assign({ requestId }, progress)
+      });
+    };
+    const results = await runBulkRepair(targetIds, component, deps);
+    figma.ui.postMessage({
+      type: "repair-occurrences-result",
+      payload: Object.assign({ requestId, ok: true, results }, summarizeRepairResults(results))
+    });
+  } catch (error) {
+    // Only the shared precondition (replacement validity) can reach here;
+    // per-node failures are captured inside the results instead.
+    figma.ui.postMessage({
+      type: "repair-occurrences-result",
+      payload: {
+        requestId,
+        ok: false,
+        total: targetIds.length,
+        resolvedCount: 0,
+        stillMissingCount: 0,
+        errorCount: targetIds.length,
+        results: [],
+        error: formatError(error)
+      }
+    });
+  }
+}
+
+async function getReplacementComponent(componentId) {
+  const component = await figma.getNodeByIdAsync(componentId);
+  if (!component || component.type !== "COMPONENT") {
+    throw new Error("Replacement variant is no longer available.");
+  }
+  return component;
+}
+
+function figmaRepairDeps() {
+  return {
+    getNode: (nodeId) => figma.getNodeByIdAsync(nodeId),
+    classify: (node) => classifyInstance(node),
+    onProgress: () => {},
+    yieldToUi: waitForUi
+  };
+}
+
+// Attempts each target in order and keeps going after any failure. Progress is
+// reported before each attempt and the loop yields between nodes so the UI can
+// repaint its running state. Every result carries the same shape as a single
+// repair-result payload so the UI can reuse one outcome model.
+async function runBulkRepair(nodeIds, component, deps) {
+  const results = [];
+  for (let index = 0; index < nodeIds.length; index += 1) {
+    const nodeId = nodeIds[index];
+    deps.onProgress({ nodeId, current: index + 1, total: nodeIds.length });
+    results.push(await repairInstanceWithComponent(nodeId, component, deps));
+    await deps.yieldToUi();
+  }
+  return results;
+}
+
+// The single mutation path shared by single and bulk repair: re-load the node,
+// swap it to the replacement, then re-inspect it so the caller learns whether
+// the occurrence is actually resolved.
+async function repairInstanceWithComponent(nodeId, component, deps) {
+  try {
+    const node = await deps.getNode(nodeId);
+    if (!node || node.type !== "INSTANCE") {
+      throw new Error("Target node is no longer an instance.");
+    }
+
+    node.swapComponent(component);
+    const classification = await deps.classify(node);
+    return {
+      nodeId,
+      ok: true,
+      stillMissingVariant: isRepairableMissingVariant(classification)
+    };
+  } catch (error) {
+    return {
+      nodeId,
+      ok: false,
+      stillMissingVariant: false,
+      error: formatError(error)
+    };
+  }
+}
+
+function isRepairableMissingVariant(classification) {
+  return Boolean(classification) && classification.classification === "missing-variant" && Boolean(classification.repairable);
+}
+
+function summarizeRepairResults(results) {
+  let resolvedCount = 0;
+  let stillMissingCount = 0;
+  let errorCount = 0;
+  for (const result of results) {
+    if (!result.ok) {
+      errorCount += 1;
+    } else if (result.stillMissingVariant) {
+      stillMissingCount += 1;
+    } else {
+      resolvedCount += 1;
+    }
+  }
+  return {
+    total: results.length,
+    resolvedCount,
+    stillMissingCount,
+    errorCount
+  };
 }
 
 function findPageForNode(node) {
@@ -1008,8 +1121,11 @@ if (typeof module !== "undefined") {
     mapOrphanVariantParts,
     moveQueue,
     parseOrphanVariantName,
+    repairInstanceWithComponent,
+    runBulkRepair,
     scoreClosestVariant,
     sortOccurrences,
+    summarizeRepairResults,
     takeTraversalStep
   };
 }
