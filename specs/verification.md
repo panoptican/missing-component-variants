@@ -356,3 +356,22 @@ Pre-submission blockers:
 - Replace the development manifest id `missing-component-variants` with the real Figma-generated plugin id before publishing.
 - Complete final Figma Desktop manual QA from `specs/community-launch.md` and record exact file names/results here.
 - Create the 128 x 128 icon, 1920 x 1080 thumbnail, carousel media, and optional playground file using public or synthetic content only.
+
+## 2026-10-16 bulk instance swap implementation
+
+Implemented `specs/plan-bulk-instance-swap.md` on branch `feat/bulk-instance-swap`; see that plan's "Implementation status" section for the full account and the native check list.
+
+- Added the `repair-occurrences` plugin message: one replacement validated up front, then every requested occurrence attempted independently through the same `repairInstanceWithComponent` mutation path single repair now uses, with `repair-progress` messages between nodes.
+- Added `bulkSwapSignature`, `bulkSwapSet`, and `applyBulkRepairResults` to the UI as pure helpers so the set boundary (same component set + same missing variant signature, unresolved only) and the per-occurrence result handling run under test.
+- Footer offers `Apply to all N in this set` as primary and `Apply to this occurrence` as secondary when 2+ unresolved occurrences share the signature; both keep the two-step confirmation and are not interchangeable.
+- Repair controls, navigation, and done toggles are frozen during a run; the result status reports `Applied X of N. Y still need review. Use Cmd+Z to undo.`
+
+Automated checks:
+
+- `npm test` passed with 43 tests (11 new in `tests/bulk-swap.test.js`).
+- `node --check code.js`, `node --check tests/core.test.js`, and `node --check tests/bulk-swap.test.js` passed.
+- Extracted `ui.html` script parsed successfully with `new Function(...)`.
+- `git diff --check` passed.
+- No spread syntax in shipped sources (existing test).
+
+Manual Figma verification is still needed; the disposable-file checklist is in the plan file. Native undo grouping for a multi-node run is the main open question.
