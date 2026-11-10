@@ -2,16 +2,6 @@ const PLUGIN_SIZE = { width: 560, height: 440 };
 const MIN_PLUGIN_SIZE = { width: 520, height: 420 };
 const MAX_PLUGIN_SIZE = { width: 1200, height: 900 };
 const SCAN_BATCH_SIZE = 20;
-const SCANNABLE_TYPES = new Set([
-  "BOOLEAN_OPERATION",
-  "COMPONENT",
-  "COMPONENT_SET",
-  "FRAME",
-  "GROUP",
-  "INSTANCE",
-  "PAGE",
-  "SECTION"
-]);
 const MEANINGFUL_PARENT_TYPES = new Set(["FRAME", "SECTION", "COMPONENT", "COMPONENT_SET", "PAGE"]);
 // Diagnostic reasons are shown to designers in the excluded-instances table,
 // so they are written in plain language, not as internal codes.
@@ -104,18 +94,12 @@ async function postLaunchState() {
 }
 
 function startScan(payload) {
-  // One scan runs at a time. A newer request supersedes a running scan, which
-  // then stops without reporting, so two scans never report into one panel.
-  if (activeScan) {
-    activeScan.canceled = true;
-    activeScan.superseded = true;
-  }
-
   const scan = {
-    // The panel names each scan it asks for and ignores messages about any other.
+    // The panel names each scan it asks for and listens only to that one. It
+    // also refuses to start a scan while one is running, so "one scan at a
+    // time" is the panel's rule and is not enforced a second time here.
     id: payload.scanId !== undefined ? payload.scanId : Date.now(),
     canceled: false,
-    superseded: false,
     scope: payload.scope,
     pageIds: payload.pageIds || [],
     // A rescan repeats the scan before it, including which layers it covered.
@@ -123,9 +107,6 @@ function startScan(payload) {
   };
   activeScan = scan;
   runScan(scan).catch((error) => {
-    if (scan.superseded) {
-      return;
-    }
     figma.ui.postMessage({
       type: "scan-error",
       payload: {
@@ -154,25 +135,22 @@ async function runScan(scan) {
   setSkipInvisibleInstanceChildren(true);
   const scanContext = createLookupContext();
 
-  // Reports a canceled scan once and tells the caller to stop. A superseded
-  // scan stops silently: the panel has already moved on to its replacement.
+  // Reports a canceled scan once and tells the caller to stop.
   function stopIfCanceled() {
     if (!scan.canceled) {
       return false;
     }
-    if (!scan.superseded) {
-      figma.ui.postMessage({
-        type: "scan-canceled",
-        payload: {
-          scanId: scan.id,
-          // Sorted like a completed scan: the panel lists them as they come.
-          findings: sortOccurrences(findings),
-          diagnostics,
-          skippedNestedInstances,
-          scannedCount
-        }
-      });
-    }
+    figma.ui.postMessage({
+      type: "scan-canceled",
+      payload: {
+        scanId: scan.id,
+        // Sorted like a completed scan: the panel lists them as they come.
+        findings: sortOccurrences(findings),
+        diagnostics,
+        skippedNestedInstances,
+        scannedCount
+      }
+    });
     return true;
   }
 
@@ -309,42 +287,6 @@ async function restoreScanSelection() {
   }
 }
 
-function collectScanNodes(roots) {
-  const nodes = [];
-  const skipped = { instanceChildren: 0 };
-  let order = 0;
-
-  for (const root of roots) {
-    walkScanNode(root, true);
-  }
-
-  return {
-    nodes,
-    skippedNestedInstances: skipped.instanceChildren
-  };
-
-  function walkScanNode(node, isRoot) {
-    if (node.type === "INSTANCE") {
-      nodes.push({ node, order });
-      order += 1;
-      skipped.instanceChildren += countChildren(node);
-      return;
-    }
-
-    if (!("children" in node)) {
-      return;
-    }
-
-    if (!isRoot && !SCANNABLE_TYPES.has(node.type)) {
-      return;
-    }
-
-    for (const child of node.children) {
-      walkScanNode(child, false);
-    }
-  }
-}
-
 // Which instances a scan has dealt with so far, across roots that may overlap.
 // Inspected and skipped are kept apart: an instance skipped as nested inside
 // one root must still be inspected if the user also selected it directly.
@@ -451,53 +393,6 @@ function buildComponentSetIndex() {
   return index;
 }
 
-function createTraversalState(roots) {
-  return {
-    stack: roots.slice().reverse().map((node) => ({
-      node,
-      isRoot: true
-    }))
-  };
-}
-
-function takeTraversalStep(traversal, order) {
-  const entry = traversal.stack.pop();
-  const node = entry.node;
-
-  if (node.type === "INSTANCE") {
-    return {
-      candidate: { node, order },
-      skippedNestedInstances: countImmediateChildren(node)
-    };
-  }
-
-  if (!("children" in node)) {
-    return {
-      candidate: null,
-      skippedNestedInstances: 0
-    };
-  }
-
-  if (!entry.isRoot && !SCANNABLE_TYPES.has(node.type)) {
-    return {
-      candidate: null,
-      skippedNestedInstances: 0
-    };
-  }
-
-  for (let index = node.children.length - 1; index >= 0; index -= 1) {
-    traversal.stack.push({
-      node: node.children[index],
-      isRoot: false
-    });
-  }
-
-  return {
-    candidate: null,
-    skippedNestedInstances: 0
-  };
-}
-
 function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, skippedNestedInstances, currentRootName, currentNodeName) {
   figma.ui.postMessage({
     type: "scan-progress",
@@ -538,7 +433,9 @@ async function inspectCandidate(node, order, scanContext) {
     rawOrphanName: classification.rawOrphanName,
     siblingVariants: classification.siblingVariants,
     suggestedVariantId: suggestion ? suggestion.variant.id : null,
-    suggestionExplanation: suggestion ? suggestion.explanation : null
+    suggestionExplanation: suggestion ? suggestion.explanation : null,
+    variantMatches: suggestion ? suggestion.matchesByVariantId : {},
+    variantMatchTotal: suggestion ? suggestion.total : 0
   });
 
   return { occurrence, diagnostic };
@@ -640,17 +537,21 @@ async function classifyInstance(instance, scanContext) {
     };
   }
 
-  let parsed = null;
-  let componentSet = null;
+  // Every split whose set name exists in this file, longest set name first.
+  const candidates = [];
   for (const split of splits) {
-    componentSet = findComponentSetByName(split.componentSetName, scanContext);
-    if (componentSet) {
-      parsed = split;
-      break;
+    const match = findComponentSetByName(split.componentSetName, scanContext);
+    if (match) {
+      candidates.push({
+        split,
+        componentSet: match,
+        valueCount: split.rawVariantValues.length,
+        propertyCount: getVariantDefinitionEntries(getVariantDefinitions(match)).length
+      });
     }
   }
 
-  if (!componentSet) {
+  if (candidates.length === 0) {
     return {
       classification: "unknown",
       repairable: false,
@@ -658,6 +559,10 @@ async function classifyInstance(instance, scanContext) {
       rawOrphanName: component.name
     };
   }
+
+  const chosen = candidates[pickOrphanSplit(candidates)];
+  const parsed = chosen.split;
+  const componentSet = chosen.componentSet;
 
   const siblingVariants = getSiblingVariants(componentSet, scanContext);
   if (siblingVariants.length === 0) {
@@ -725,6 +630,18 @@ function orphanNameSplits(name) {
   }
 
   return splits;
+}
+
+// Which candidate split to believe, by index. More than one set name can fit
+// an orphan name: "Button/Icon/XL" is set "Button/Icon" with one value, or set
+// "Button" with two. Prefer the split with as many values as the set has
+// variant properties; when none fits, or several do, the longest set name
+// wins. This narrows the ambiguity and cannot remove it: a set whose
+// properties changed after the variant was deleted no longer fits its own
+// count, and another set may fit by coincidence.
+function pickOrphanSplit(candidates) {
+  const fitting = candidates.findIndex((candidate) => candidate.valueCount === candidate.propertyCount);
+  return fitting >= 0 ? fitting : 0;
 }
 
 function mapOrphanVariantParts(parsed, definitions) {
@@ -901,9 +818,17 @@ function scoreClosestVariant(missingProperties, siblingVariants, defaultVariantI
 
   const winner = scored[0];
   const total = missingEntries.length;
+  const matchesByVariantId = {};
+  for (const entry of scored) {
+    matchesByVariantId[entry.variant.id] = entry.matches;
+  }
   return {
     variant: winner.variant,
     score: winner.matches,
+    // Every sibling's score and what it is out of, for the panel's Match
+    // column. Scored here, once, so the column and the suggestion agree.
+    total,
+    matchesByVariantId,
     explanation: total > 0
       ? `${winner.matches} of ${total} missing variant properties match. Ties prefer the default variant, then document order.`
       : "No reconstructed properties were available. Suggestion falls back to default variant, then document order."
@@ -1105,26 +1030,6 @@ function getBreadcrumb(node) {
   return parts;
 }
 
-function countChildren(node) {
-  if (!("children" in node)) {
-    return 0;
-  }
-
-  let count = node.children.length;
-  for (const child of node.children) {
-    count += countChildren(child);
-  }
-  return count;
-}
-
-function countImmediateChildren(node) {
-  if (!("children" in node)) {
-    return 0;
-  }
-
-  return node.children.length;
-}
-
 function waitForUi() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -1144,16 +1049,14 @@ function formatError(error) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    createTraversalState,
-    collectScanNodes,
     isComponentSetError,
     isOrphanVariantComponent,
     isVirtualInstanceOverrideNode,
     buildMissingVariantChips,
     mapOrphanVariantParts,
     orphanNameSplits,
+    pickOrphanSplit,
     scoreClosestVariant,
-    sortOccurrences,
-    takeTraversalStep
+    sortOccurrences
   };
 }

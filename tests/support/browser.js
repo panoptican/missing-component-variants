@@ -154,10 +154,14 @@ function connect(url) {
     const socket = new WebSocket(url);
     const pending = new Map();
     let nextId = 1;
+    let closed = false;
 
     socket.addEventListener("open", () => {
       resolve({
         send(method, params, sessionId) {
+          if (closed) {
+            return Promise.reject(new Error(`${method}: the connection to Chrome closed`));
+          }
           const id = nextId++;
           const message = { id, method, params: params || {} };
           if (sessionId) {
@@ -174,6 +178,15 @@ function connect(url) {
       });
     });
     socket.addEventListener("error", () => reject(new Error("Could not connect to Chrome")));
+    // Chrome has gone away, or the tests are done. Nothing still waiting will
+    // be answered now, so fail it rather than leave a test hanging on it.
+    socket.addEventListener("close", () => {
+      closed = true;
+      for (const waiter of pending.values()) {
+        waiter.reject(new Error(`${waiter.method}: the connection to Chrome closed`));
+      }
+      pending.clear();
+    });
     socket.addEventListener("message", (event) => {
       const message = JSON.parse(event.data);
       const waiter = pending.get(message.id);
