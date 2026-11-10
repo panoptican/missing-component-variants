@@ -270,6 +270,16 @@
       background: var(--figma-color-bg);
     }
 
+    .launch-footer-text {
+      display: grid;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .launch-notice.danger {
+      color: var(--figma-color-text-danger);
+    }
+
     .workspace {
       display: grid;
       grid-template-columns: minmax(240px, var(--results-width, 42%)) 6px minmax(320px, 1fr);
@@ -989,6 +999,20 @@
         }));
       }
 
+      // Which occurrence is active when a scan finishes: the one the user was
+      // on, if it is still listed; otherwise the first one not marked done, in
+      // list order; otherwise, with everything done, the first in the list.
+      function chooseActiveAfterScan(findings, doneById, previousActiveId) {
+        if (findings.some((item) => item.id === previousActiveId)) {
+          return previousActiveId;
+        }
+        const firstUnresolved = findings.find((item) => !doneById[item.id]);
+        if (firstUnresolved) {
+          return firstUnresolved.id;
+        }
+        return findings[0] ? findings[0].id : null;
+      }
+
       // What the excluded footer reports: instances the scan looked at and
       // could not list. Healthy instances are not excluded, and missing
       // variants are in the queue, so neither is counted.
@@ -1010,6 +1034,7 @@
       }
 
       return {
+        chooseActiveAfterScan,
         groupFindings,
         summarizeExclusions,
         nextUnresolvedAfter,
@@ -1044,10 +1069,18 @@
       scope: "current-page",
       selectedPageIds: new Set(),
       scanStatus: "idle",
+      scanId: 0,
+      // What the last scan left to say on scan options: a failure, for example.
+      launchNotice: null,
+      cancelRequested: false,
+      // True when the list comes from a canceled scan and is incomplete.
+      scanPartial: false,
       findings: [],
       diagnostics: [],
       doneById: {},
       activeId: null,
+      // The occurrence that was active when the current scan started.
+      previousActiveId: null,
       selectedVariantId: null,
       skippedNestedInstances: 0,
       loadingTitle: "Loading file",
@@ -1079,19 +1112,14 @@
         requestLaunchResize();
       }
 
+      // The panel listens only to the scan it last asked for. Anything else
+      // comes from a scan that has been replaced, and would mix into this one.
+      if (message.type.indexOf("scan-") === 0 && message.payload.scanId !== state.scanId) {
+        return;
+      }
+
       if (message.type === "scan-started") {
-        state.scanStatus = "scanning";
-        state.findings = [];
-        state.diagnostics = [];
-        state.activeId = null;
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
-        state.pendingSwap = null;
-        state.selectedVariantId = null;
-        state.collapsedSubgroups = {};
-        state.diagnosticsExpanded = false;
-        state.loadingTitle = "Loading instances";
-        state.loadingDetail = "Checking instances before results appear.";
-        status.textContent = state.loadingDetail;
         render();
       }
 
@@ -1106,29 +1134,43 @@
       }
 
       if (message.type === "scan-complete") {
+        state.cancelRequested = false;
         state.scanStatus = "complete";
         state.findings = reconcileFindings(message.payload.findings);
         state.diagnostics = message.payload.diagnostics;
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
-        if (!state.activeId && state.findings[0]) {
-          state.activeId = state.findings[0].id;
-        }
         selectSuggestedVariantForActive();
         status.textContent = `${state.findings.length} missing variant${state.findings.length === 1 ? "" : "s"}`;
         render();
       }
 
       if (message.type === "scan-canceled") {
-        state.scanStatus = "complete";
+        state.cancelRequested = false;
         state.findings = reconcileFindings(message.payload.findings);
         state.diagnostics = message.payload.diagnostics;
-        status.textContent = `Canceled with ${state.findings.length} finding${state.findings.length === 1 ? "" : "s"}`;
+        state.skippedNestedInstances = message.payload.skippedNestedInstances;
+        if (state.findings.length === 0) {
+          // An empty workspace would say "no missing variants found", which a
+          // canceled scan cannot claim. Go back to scan options instead.
+          clearResults();
+          state.scanStatus = "idle";
+          state.launchNotice = { tone: "info", text: "Scan canceled before any missing variants were found." };
+        } else {
+          state.scanStatus = "complete";
+          state.scanPartial = true;
+          selectSuggestedVariantForActive();
+          status.textContent = findingsStatusText();
+        }
         render();
       }
 
       if (message.type === "scan-error") {
+        // A failed scan's partial list is unsorted and incomplete. Return to
+        // scan options and show the error there: the status line is hidden on
+        // that screen, so a message written to it would never be seen.
+        clearResults();
         state.scanStatus = "idle";
-        status.textContent = `Scan failed: ${message.payload.error}`;
+        state.launchNotice = { tone: "danger", text: `Scan failed: ${message.payload.error}` };
         render();
       }
 
@@ -1150,7 +1192,9 @@
     };
 
     document.addEventListener("keydown", (event) => {
-      if (isFormControl(event.target) || state.findings.length === 0) {
+      // The shortcuts belong to the workspace. During a scan findings are
+      // already streaming in, but there is nothing on screen to act on.
+      if (isFormControl(event.target) || currentScreen() !== "workspace" || state.findings.length === 0) {
         return;
       }
 
@@ -1216,20 +1260,30 @@
       return Math.max(min, Math.min(max, Math.round(numeric)));
     }
 
-    function render() {
+    // Which screen the panel is on. Every redraw goes through render(), which
+    // asks this, so a shortcut or a late answer from the main thread can never
+    // draw the workspace over the loading screen or scan options.
+    function currentScreen() {
+      if (!state.launch || state.scanStatus === "scanning") {
+        return "loading";
+      }
+      if (!state.findings.length && state.scanStatus === "idle") {
+        return "launch";
+      }
+      return "workspace";
+    }
+
+    function render(options) {
+      const screen = currentScreen();
+      app.classList.toggle("launch-mode", screen === "launch");
+      app.classList.toggle("loading-mode", screen === "loading");
       renderTopbar();
-      if (!state.launch) {
+      if (screen === "loading") {
         renderLoading();
-      } else if (state.scanStatus === "scanning") {
-        renderLoading();
-      } else if (!state.findings.length && state.scanStatus === "idle") {
-        app.classList.add("launch-mode");
-        app.classList.remove("loading-mode");
+      } else if (screen === "launch") {
         renderLaunch();
       } else {
-        app.classList.remove("launch-mode");
-        app.classList.remove("loading-mode");
-        renderWorkspace();
+        renderWorkspace(options);
       }
     }
 
@@ -1237,42 +1291,73 @@
       app.classList.add("loading-mode");
       app.classList.remove("launch-mode");
       status.textContent = state.loadingDetail;
-      main.innerHTML = `
-        <section class="loading-screen" aria-live="polite" aria-busy="true">
-          <div class="loading-panel">
-            <div class="loading-spinner" aria-hidden="true"></div>
-            <h1 class="loading-title">${escapeHtml(state.loadingTitle)}</h1>
-            <p class="loading-copy">${escapeHtml(state.loadingDetail)}</p>
-          </div>
-        </section>
-      `;
+      if (!main.querySelector(".loading-screen")) {
+        main.innerHTML = `
+          <section class="loading-screen" aria-live="polite" aria-busy="true">
+            <div class="loading-panel">
+              <div class="loading-spinner" aria-hidden="true"></div>
+              <h1 class="loading-title"></h1>
+              <p class="loading-copy"></p>
+              <button id="cancel" type="button">Cancel</button>
+            </div>
+          </section>
+        `;
+        bind("cancel", () => cancelScan());
+      }
+
+      // Progress arrives many times a second. Change the text in place:
+      // rebuilding the screen would replace the Cancel button in the middle
+      // of a click and the press would be lost.
+      main.querySelector(".loading-title").textContent = state.loadingTitle;
+      main.querySelector(".loading-copy").textContent = state.loadingDetail;
+      const cancel = document.getElementById("cancel");
+      // The first loading screen, before scan options, has nothing to cancel.
+      cancel.hidden = state.scanStatus !== "scanning";
+      cancel.disabled = state.cancelRequested;
+      cancel.textContent = state.cancelRequested ? "Canceling…" : "Cancel";
+    }
+
+    function cancelScan() {
+      if (state.scanStatus !== "scanning" || state.cancelRequested) {
+        return;
+      }
+      state.cancelRequested = true;
+      parent.postMessage({ pluginMessage: { type: "cancel-scan", scanId: state.scanId } }, "*");
+      renderLoading();
     }
 
     function renderTopbar() {
-      const isScanning = state.scanStatus === "scanning";
       const hasResults = state.findings.length > 0 || state.scanStatus === "complete";
       topbarActions.innerHTML = `
         ${hasResults ? `<button id="back">Scan options</button>` : ""}
-        ${isScanning ? `<button class="danger" id="cancel">Cancel</button>` : ""}
         ${state.scanStatus === "complete" ? `<button class="primary" id="rescan">Rescan</button>` : ""}
         ${hasResults ? `<button id="topbar-collapse-all">Collapse all</button>` : ""}
       `;
 
       bind("back", () => {
-        state.findings = [];
-        state.diagnostics = [];
-        state.activeId = null;
-        state.selectedVariantId = null;
-        state.pendingSwap = null;
-        state.collapsedGroups = {};
-        state.collapsedSubgroups = {};
-        state.diagnosticsExpanded = false;
+        clearResults();
         state.scanStatus = "idle";
+        if (state.scope === "selection") {
+          // Go to replaced the file's selection with one instance. Ask for
+          // the scanned layers back, so "Selection" still means them.
+          parent.postMessage({ pluginMessage: { type: "restore-scan-selection" } }, "*");
+        }
         render();
       });
-      bind("cancel", () => parent.postMessage({ pluginMessage: { type: "cancel-scan" } }, "*"));
-      bind("rescan", () => startScan());
+      bind("rescan", () => startScan({ rescan: true }));
       bind("topbar-collapse-all", () => collapseAllGroups());
+    }
+
+    function clearResults() {
+      state.findings = [];
+      state.diagnostics = [];
+      state.activeId = null;
+      state.selectedVariantId = null;
+      state.pendingSwap = null;
+      state.collapsedGroups = {};
+      state.collapsedSubgroups = {};
+      state.diagnosticsExpanded = false;
+      state.scanPartial = false;
     }
 
     function renderLaunch() {
@@ -1289,8 +1374,11 @@
           </div>
           ${state.scope === "whole-file" ? renderPageChecklist() : ""}
           <div class="launch-footer">
-            <span class="muted">${escapeHtml(launchScanSummary())}</span>
-            <button class="primary" id="start-scan">Start scan</button>
+            <div class="launch-footer-text">
+              ${renderLaunchNotice()}
+              <span class="muted" id="launch-summary">${escapeHtml(launchScanSummary())}</span>
+            </div>
+            <button class="primary" id="start-scan" ${canStartScan() ? "" : "disabled"}>Start scan</button>
           </div>
         </section>
       `;
@@ -1298,6 +1386,7 @@
       for (const button of main.querySelectorAll("[data-scope]")) {
         button.addEventListener("click", () => {
           state.scope = button.dataset.scope;
+          state.launchNotice = null;
           render();
           requestLaunchResize();
         });
@@ -1310,6 +1399,8 @@
           } else {
             state.selectedPageIds.delete(input.dataset.pageId);
           }
+          state.launchNotice = null;
+          updateLaunchSummary();
         });
       }
 
@@ -1323,6 +1414,33 @@
       });
       bind("start-scan", () => startScan());
       status.textContent = launchScanSummary();
+    }
+
+    // Refreshes the counts and "Start scan" in place after one page is ticked.
+    // Redrawing scan options would take focus off the checkbox the user just
+    // used and scroll the page list back to the top.
+    function updateLaunchSummary() {
+      const count = main.querySelector(".page-list-count");
+      if (count) {
+        count.textContent = pageCountLabel();
+      }
+      const summary = document.getElementById("launch-summary");
+      if (summary) {
+        summary.textContent = launchScanSummary();
+      }
+      const start = document.getElementById("start-scan");
+      if (start) {
+        start.disabled = !canStartScan();
+      }
+      const notice = main.querySelector(".launch-notice");
+      if (notice) {
+        notice.remove();
+      }
+      status.textContent = launchScanSummary();
+    }
+
+    function pageCountLabel() {
+      return `${state.selectedPageIds.size}/${state.launch.pages.length} pages selected`;
     }
 
     function requestLaunchResize() {
@@ -1339,9 +1457,29 @@
       }
       if (state.scope === "whole-file") {
         const count = state.selectedPageIds.size;
+        if (count === 0) {
+          return "Choose at least one page to scan.";
+        }
         return `${count} page${count === 1 ? "" : "s"} selected`;
       }
       return "Ready to scan the current page";
+    }
+
+    // "Start scan" is disabled when there is nothing to scan, and the footer
+    // summary beside it says why.
+    function canStartScan() {
+      if (state.scope === "whole-file") {
+        return state.selectedPageIds.size > 0;
+      }
+      return true;
+    }
+
+    function renderLaunchNotice() {
+      const notice = state.launchNotice;
+      if (!notice) {
+        return "";
+      }
+      return `<span class="launch-notice ${notice.tone}" role="${notice.tone === "danger" ? "alert" : "status"}">${escapeHtml(notice.text)}</span>`;
     }
 
     function scopeCard(scope, title, description, disabled) {
@@ -1354,11 +1492,9 @@
     }
 
     function renderPageChecklist() {
-      const selectedCount = state.selectedPageIds.size;
-      const totalCount = state.launch.pages.length;
       return `
         <div class="page-list-actions">
-          <span class="page-list-count">${selectedCount}/${totalCount} pages selected</span>
+          <span class="page-list-count">${pageCountLabel()}</span>
           <span>
             <button id="select-all-pages" type="button">Select all</button>
             <button id="deselect-all-pages" type="button">Deselect all</button>
@@ -1412,7 +1548,10 @@
         return status.textContent || "";
       }
       const count = state.findings.length;
-      return `${count} missing variant${count === 1 ? "" : "s"}`;
+      const text = `${count} missing variant${count === 1 ? "" : "s"}`;
+      // A canceled scan's list is incomplete. Keep saying so, or the count
+      // reads as the whole answer.
+      return state.scanPartial ? `Scan canceled. ${text} found so far.` : text;
     }
 
     function pathCrumb(item) {
@@ -1975,43 +2114,68 @@
       return String(value || "").replace(/["\\]/g, "\\$&");
     }
 
-    function startScan() {
-      const pageIds = state.scope === "whole-file" ? Array.from(state.selectedPageIds) : [];
-      if (state.scope === "whole-file" && pageIds.length === 0) {
-        status.textContent = "Choose at least one page.";
+    function startScan(options) {
+      // A scan is already starting or running; a second press must not start another.
+      if (state.scanStatus === "scanning") {
         return;
       }
+      if (!canStartScan()) {
+        return;
+      }
+      const pageIds = state.scope === "whole-file" ? Array.from(state.selectedPageIds) : [];
+      state.launchNotice = null;
+      state.scanId += 1;
+      resetForScan();
+      // Show the loading screen at once. On a large file the main thread can
+      // take a moment to answer, and "Start scan" must not stay pressable.
+      render();
       requestWindowResize(windowSize.defaultWidth, windowSize.defaultHeight);
       parent.postMessage({
         pluginMessage: {
           type: "start-scan",
           payload: {
+            scanId: state.scanId,
             scope: state.scope,
-            pageIds
+            pageIds,
+            // "Rescan" repeats the scan before it. For "Selection" that means
+            // the layers first scanned, not whatever is selected now.
+            reuseSelection: Boolean(options && options.rescan) && state.scope === "selection"
           }
         }
       }, "*");
     }
 
+    function resetForScan() {
+      state.scanStatus = "scanning";
+      state.cancelRequested = false;
+      state.scanPartial = false;
+      state.findings = [];
+      state.diagnostics = [];
+      state.previousActiveId = state.activeId;
+      state.activeId = null;
+      state.skippedNestedInstances = 0;
+      state.pendingSwap = null;
+      state.selectedVariantId = null;
+      state.collapsedSubgroups = {};
+      state.diagnosticsExpanded = false;
+      state.loadingTitle = "Loading instances";
+      state.loadingDetail = "Checking instances before results appear.";
+      status.textContent = state.loadingDetail;
+    }
+
     function appendFindings(findings) {
       for (const finding of findings) {
         if (!state.findings.some((item) => item.id === finding.id)) {
-          const withState = applyDoneState(finding);
-          state.findings.push(withState);
-          if (!state.activeId) {
-            state.activeId = withState.id;
-            selectSuggestedVariantForActive();
-          }
+          // Findings stream in the order the scan meets them. Nothing is
+          // active until the scan ends and the list is in its final order.
+          state.findings.push(applyDoneState(finding));
         }
       }
     }
 
     function reconcileFindings(findings) {
       const nextFindings = findings.map(applyDoneState);
-      const activeStillExists = nextFindings.some((item) => item.id === state.activeId);
-      if (!activeStillExists) {
-        state.activeId = nextFindings[0] ? nextFindings[0].id : null;
-      }
+      state.activeId = PanelLogic.chooseActiveAfterScan(nextFindings, state.doneById, state.previousActiveId);
       return nextFindings;
     }
 
@@ -2030,7 +2194,7 @@
       if (navigate && id) {
         parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: id } }, "*");
       }
-      renderWorkspace();
+      render();
     }
 
     function activeItem() {
@@ -2047,7 +2211,7 @@
         return;
       }
       state.doneById[id] = !state.doneById[id];
-      renderWorkspace();
+      render();
     }
 
     function nextItem() {
@@ -2070,7 +2234,7 @@
       delete state.pendingChecks[payload.requestId];
       if (action === "auto-check" && !payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
-        renderWorkspace();
+        render();
       }
     }
 
@@ -2081,7 +2245,7 @@
         return;
       }
       if (state.findings.length > 0) {
-        renderWorkspace();
+        render();
       }
     }
 
@@ -2136,7 +2300,7 @@
       } else {
         status.textContent = "Swap applied, but this occurrence is still detected.";
       }
-      renderWorkspace();
+      render();
     }
 
     function bind(id, handler) {

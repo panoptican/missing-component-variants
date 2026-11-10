@@ -7,7 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const { launchBrowser } = require("./support/browser.js");
+const { launchBrowser, sleep } = require("./support/browser.js");
 
 const SCREENSHOT_DIR = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : null;
 let browser = null;
@@ -97,7 +97,10 @@ async function screenshot(page, name) {
 
 e2e("a current-page scan lists missing variant occurrences grouped by component set", async () => {
   const page = await openPanel("basic");
+  const topbarShown = () => page.ui(() => getComputedStyle(document.querySelector(".topbar")).display !== "none");
+  assert.equal(await topbarShown(), false, "scan options has no top bar");
   await scan(page);
+  assert.equal(await topbarShown(), true, "the workspace has a top bar");
 
   assert.deepEqual(await rowNames(page), ["Badge", "Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"]);
   assert.deepEqual(
@@ -237,4 +240,317 @@ e2e("a missing variant of a component set named with a slash is found under that
     await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => [row.children[0].textContent.trim(), row.children[1].textContent.trim()])),
     [["Kind", "Secondary"], ["Size", "Large"]]
   );
+});
+
+// Starts a scan that pauses once `reads` instances have been inspected, and
+// waits for the loading screen to report a finding.
+async function startHeldScan(page, reads) {
+  await page.host((count) => window.figma.__harness.holdInspectionsAfter(count), reads);
+  await page.click("#start-scan");
+  await page.waitFor(() => {
+    const copy = document.querySelector(".loading-copy");
+    return Boolean(copy) && /candidates? checked/.test(copy.textContent);
+  }, { label: "scan progress on the loading screen" });
+}
+
+function releaseScan(page) {
+  return page.host(() => window.figma.__harness.releaseInspections());
+}
+
+// #29
+e2e("N, P, and Space do nothing while a scan is running", async () => {
+  const page = await openPanel("basic");
+  await startHeldScan(page, 2);
+
+  await page.focusPanel();
+  await page.key("n");
+  await page.key("p");
+  await page.key("Space");
+  await sleep(100);
+
+  assert.ok(await page.ui(() => Boolean(document.querySelector(".loading-screen"))), "the loading screen is still showing");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".workspace"))), false, "the workspace is not drawn over it");
+  assert.equal(await page.host(() => window.figma.__harness.log.filter((entry) => entry.type === "zoom").length), 0, "the canvas did not move");
+
+  await releaseScan(page);
+  await waitForWorkspace(page);
+  assert.equal(await page.ui(() => document.querySelectorAll(".result-row.done").length), 0, "nothing was marked done");
+});
+
+// #29
+e2e("a background check that answers after returning to scan options leaves scan options showing", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+
+  // Fix CTA by hand so its check answers "healthy", then leave before it does.
+  await page.host(() => {
+    const harness = window.figma.__harness;
+    harness.layer("CTA").__setMain(harness.componentSet("CTA").children[0]);
+    harness.holdInspections();
+  });
+  await page.click("#rail-next");
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  await releaseScan(page);
+  await page.waitFor(() => window.figma.__harness.posted("check-result").length === 1, { inHost: true });
+  await sleep(50);
+
+  assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "scan options is still showing");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".workspace"))), false, "no workspace was drawn over it");
+});
+
+// #37
+e2e("pressing Start scan twice runs one scan, and the loading screen appears at once", async () => {
+  const page = await openPanel("basic");
+  await page.host(() => window.figma.__harness.holdInspectionsAfter(0));
+
+  const loadingAtOnce = await page.ui(() => {
+    document.getElementById("start-scan").click();
+    const loading = Boolean(document.querySelector(".loading-screen"));
+    const secondPress = document.getElementById("start-scan");
+    if (secondPress) {
+      secondPress.click();
+    }
+    return loading;
+  });
+  assert.equal(loadingAtOnce, true, "the first press replaces scan options with the loading screen");
+
+  await releaseScan(page);
+  await waitForWorkspace(page);
+  assert.equal(await page.host(() => window.figma.__harness.received("start-scan").length), 1);
+  assert.equal((await rowNames(page)).length, 6);
+});
+
+// #37
+e2e("the panel ignores a scan it did not ask for", async () => {
+  const page = await openPanel("basic");
+  // A scan started behind the panel's back, with an id the panel never issued.
+  await page.host(() => {
+    window.figma.ui.onmessage({ type: "start-scan", payload: { scanId: 901, scope: "current-page", pageIds: [] } });
+  });
+  await page.waitFor(() => window.figma.__harness.posted("scan-complete").length === 1, { inHost: true });
+  await sleep(100);
+
+  assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "the panel stayed on scan options");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".workspace"))), false, "and showed none of that scan's results");
+});
+
+// #24
+e2e("Start scan is disabled with no pages ticked, and the footer says what to do", async () => {
+  const page = await openPanel("basic");
+  await chooseScope(page, "whole-file");
+  await page.click("#deselect-all-pages");
+  await page.waitFor(() => document.querySelectorAll("[data-page-id]:checked").length === 0);
+
+  assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), true);
+  assert.equal(await page.text("#launch-summary"), "Choose at least one page to scan.");
+
+  await page.click("#select-all-pages");
+  await page.waitFor(() => !document.getElementById("start-scan").disabled);
+  assert.equal(await page.text("#launch-summary"), "3 pages selected");
+});
+
+// #24
+e2e("a scan that fails returns to scan options and shows the error there", async () => {
+  const page = await openPanel("basic");
+  await page.host(() => {
+    window.figma.__harness.failNextFind = "Simulated Figma failure";
+  });
+  await page.click("#start-scan");
+  await page.waitFor(() => Boolean(document.querySelector(".launch-notice")), { label: "an error notice on scan options" });
+
+  assert.equal(await page.text(".launch-notice"), "Scan failed: Simulated Figma failure");
+  assert.ok(await page.ui(() => document.querySelector(".launch-notice").offsetParent !== null), "the notice is visible");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "scan options is showing");
+  await screenshot(page, "scan-error-on-scan-options");
+});
+
+// #42
+e2e("ticking a single page updates the counts at once and keeps focus on the checkbox", async () => {
+  const page = await openPanel("basic");
+  await chooseScope(page, "whole-file");
+  assert.equal(await page.text(".page-list-count"), "3/3 pages selected");
+
+  await page.click(".page-option:nth-of-type(1) input");
+  assert.equal(await page.text(".page-list-count"), "2/3 pages selected");
+  assert.equal(await page.text("#launch-summary"), "2 pages selected");
+  assert.ok(await page.ui(() => document.activeElement === document.querySelector(".page-option:nth-of-type(1) input")), "focus stays on the checkbox");
+
+  await page.click(".page-option:nth-of-type(2) input");
+  await page.click(".page-option:nth-of-type(3) input");
+  assert.equal(await page.text(".page-list-count"), "0/3 pages selected");
+  assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), true);
+});
+
+function cancelButtonShown(page) {
+  return page.ui(() => {
+    const button = document.getElementById("cancel");
+    return Boolean(button) && button.offsetParent !== null;
+  });
+}
+
+// #23
+e2e("Cancel on the loading screen stops the scan and lists what was found so far, sorted", async () => {
+  const page = await openPanel("basic");
+  // Cell 1 to 3 and Badge are inspected; CTA is in flight when Cancel is pressed.
+  await startHeldScan(page, 4);
+  await page.waitFor(() => /4 candidates checked/.test(document.querySelector(".loading-copy").textContent));
+  assert.equal(await cancelButtonShown(page), true, "the loading screen has a Cancel button");
+  await screenshot(page, "loading-screen-with-cancel");
+
+  await page.click("#cancel");
+  await releaseScan(page);
+  await waitForWorkspace(page);
+
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA", "Cell 1", "Cell 2", "Cell 3"]);
+  assert.equal(await statusText(page), "Scan canceled. 5 missing variants found so far.");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("rescan"))), "Rescan is offered");
+});
+
+// #23
+e2e("canceling before anything is found returns to scan options and says so", async () => {
+  // "Contact form" is a healthy library instance, so nothing has been found
+  // when the scan stops after it.
+  const page = await openPanel("basic", { select: ["Contact form", "Card"] });
+  await startHeldScan(page, 0);
+  await page.click("#cancel");
+  await releaseScan(page);
+  await page.waitFor(() => Boolean(document.querySelector(".launch-notice")), { label: "a notice on scan options" });
+
+  assert.equal(await page.text(".launch-notice"), "Scan canceled before any missing variants were found.");
+});
+
+// #23
+e2e("the first loading screen, before scan options, has nothing to cancel", async () => {
+  const page = await browser.open("/tests/harness/index.html?scenario=basic");
+  // Scan options replaces the first loading screen almost at once; what
+  // matters is that a scan's loading screen is the only one offering Cancel.
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")));
+  assert.equal(await cancelButtonShown(page), false);
+});
+
+function scansCompleted(page) {
+  return page.host(() => window.figma.__harness.posted("scan-complete").length);
+}
+
+// Presses Rescan and waits for the new scan's results.
+async function rescan(page) {
+  const before = await scansCompleted(page);
+  await page.click("#rescan");
+  await page.waitFor((count) => window.figma.__harness.posted("scan-complete").length > count, { inHost: true, args: [before], label: "the rescan to complete" });
+  await waitForWorkspace(page);
+}
+
+async function waitForGoTo(page, name) {
+  await page.waitFor((layerName) => window.figma.__harness.selectionNames().join() === layerName, { inHost: true, args: [name], label: `Go to to select "${name}"` });
+}
+
+// #25
+e2e("Rescan after a Selection scan repeats the original selection, not the instance Go to selected", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+
+  // Next runs Go to, which replaces the file's selection with one instance.
+  await clickRow(page, "Badge");
+  await page.click("#rail-next");
+  await waitForGoTo(page, "CTA");
+
+  await rescan(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+  assert.equal(await statusText(page), "2 missing variants");
+});
+
+// #25
+e2e("Scan options after a Selection scan puts the original selection back for the next scan", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  await waitForGoTo(page, "Card");
+
+  await page.click("#start-scan");
+  await waitForWorkspace(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+});
+
+// #25
+e2e("Scan options leaves a selection the user made themselves alone", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+
+  // The user selects another frame on the canvas.
+  await page.host(() => {
+    window.figma.currentPage.selection = [window.figma.__harness.layer("Table")];
+  });
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  await sleep(100);
+
+  assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Table"]);
+});
+
+// #25, found in review: the selection can change while the plugin is still
+// looking up the layers to put back.
+e2e("Scan options does not overwrite a selection made while it was restoring the old one", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+
+  // While the main thread is looking up Card again, the user selects Table.
+  await page.host(() => {
+    const harness = window.figma.__harness;
+    harness.beforeNextLookup = () => {
+      window.figma.currentPage.selection = [harness.layer("Table")];
+    };
+  });
+  await page.click("#back");
+  await page.waitFor(() => window.figma.__harness.received("restore-scan-selection").length === 1, { inHost: true });
+  await page.waitFor(() => window.figma.__harness.beforeNextLookup === null, { inHost: true, label: "the lookup to run" });
+  await sleep(100);
+
+  assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Table"]);
+});
+
+// #36
+e2e("after a scan the first occurrence in the list is active, not the first one found", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+
+  // The scan meets the Table frame first, but Badge sorts to the top.
+  assert.equal(await activeRailName(page), "Badge");
+  assert.ok(await page.ui(() => document.querySelector(".result-row").classList.contains("selected")), "the top row is the selected one");
+});
+
+// #36
+e2e("a rescan keeps the occurrence the user was on", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+
+  await rescan(page);
+  assert.equal(await activeRailName(page), "CTA");
+});
+
+// #36
+e2e("a new scan starts on the first occurrence that is not marked done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Badge");
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  await page.click("#start-scan");
+  await waitForWorkspace(page);
+
+  assert.equal(await activeRailName(page), "Loose badge");
 });
