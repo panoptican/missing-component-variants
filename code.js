@@ -2,16 +2,6 @@ const PLUGIN_SIZE = { width: 560, height: 440 };
 const MIN_PLUGIN_SIZE = { width: 520, height: 420 };
 const MAX_PLUGIN_SIZE = { width: 1200, height: 900 };
 const SCAN_BATCH_SIZE = 20;
-const SCANNABLE_TYPES = new Set([
-  "BOOLEAN_OPERATION",
-  "COMPONENT",
-  "COMPONENT_SET",
-  "FRAME",
-  "GROUP",
-  "INSTANCE",
-  "PAGE",
-  "SECTION"
-]);
 const MEANINGFUL_PARENT_TYPES = new Set(["FRAME", "SECTION", "COMPONENT", "COMPONENT_SET", "PAGE"]);
 // Diagnostic reasons are shown to designers in the excluded-instances table,
 // so they are written in plain language, not as internal codes.
@@ -313,42 +303,6 @@ async function restoreScanSelection() {
   }
 }
 
-function collectScanNodes(roots) {
-  const nodes = [];
-  const skipped = { instanceChildren: 0 };
-  let order = 0;
-
-  for (const root of roots) {
-    walkScanNode(root, true);
-  }
-
-  return {
-    nodes,
-    skippedNestedInstances: skipped.instanceChildren
-  };
-
-  function walkScanNode(node, isRoot) {
-    if (node.type === "INSTANCE") {
-      nodes.push({ node, order });
-      order += 1;
-      skipped.instanceChildren += countChildren(node);
-      return;
-    }
-
-    if (!("children" in node)) {
-      return;
-    }
-
-    if (!isRoot && !SCANNABLE_TYPES.has(node.type)) {
-      return;
-    }
-
-    for (const child of node.children) {
-      walkScanNode(child, false);
-    }
-  }
-}
-
 // Which instances a scan has dealt with so far, across roots that may overlap.
 // Inspected and skipped are kept apart: an instance skipped as nested inside
 // one root must still be inspected if the user also selected it directly.
@@ -440,53 +394,6 @@ function buildComponentSetIndex() {
     }
   }
   return index;
-}
-
-function createTraversalState(roots) {
-  return {
-    stack: roots.slice().reverse().map((node) => ({
-      node,
-      isRoot: true
-    }))
-  };
-}
-
-function takeTraversalStep(traversal, order) {
-  const entry = traversal.stack.pop();
-  const node = entry.node;
-
-  if (node.type === "INSTANCE") {
-    return {
-      candidate: { node, order },
-      skippedNestedInstances: countImmediateChildren(node)
-    };
-  }
-
-  if (!("children" in node)) {
-    return {
-      candidate: null,
-      skippedNestedInstances: 0
-    };
-  }
-
-  if (!entry.isRoot && !SCANNABLE_TYPES.has(node.type)) {
-    return {
-      candidate: null,
-      skippedNestedInstances: 0
-    };
-  }
-
-  for (let index = node.children.length - 1; index >= 0; index -= 1) {
-    traversal.stack.push({
-      node: node.children[index],
-      isRoot: false
-    });
-  }
-
-  return {
-    candidate: null,
-    skippedNestedInstances: 0
-  };
 }
 
 function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, skippedNestedInstances, currentRootName, currentNodeName) {
@@ -631,17 +538,21 @@ async function classifyInstance(instance, scanContext) {
     };
   }
 
-  let parsed = null;
-  let componentSet = null;
+  // Every split whose set name exists in this file, longest set name first.
+  const candidates = [];
   for (const split of splits) {
-    componentSet = findComponentSetByName(split.componentSetName, scanContext);
-    if (componentSet) {
-      parsed = split;
-      break;
+    const match = findComponentSetByName(split.componentSetName, scanContext);
+    if (match) {
+      candidates.push({
+        split,
+        componentSet: match,
+        valueCount: split.rawVariantValues.length,
+        propertyCount: getVariantDefinitionEntries(getVariantDefinitions(match)).length
+      });
     }
   }
 
-  if (!componentSet) {
+  if (candidates.length === 0) {
     return {
       classification: "unknown",
       repairable: false,
@@ -649,6 +560,10 @@ async function classifyInstance(instance, scanContext) {
       rawOrphanName: component.name
     };
   }
+
+  const chosen = candidates[pickOrphanSplit(candidates)];
+  const parsed = chosen.split;
+  const componentSet = chosen.componentSet;
 
   const siblingVariants = getSiblingVariants(componentSet, scanContext);
   if (siblingVariants.length === 0) {
@@ -716,6 +631,18 @@ function orphanNameSplits(name) {
   }
 
   return splits;
+}
+
+// Which candidate split to believe, by index. More than one set name can fit
+// an orphan name: "Button/Icon/XL" is set "Button/Icon" with one value, or set
+// "Button" with two. Prefer the split with as many values as the set has
+// variant properties; when none fits, or several do, the longest set name
+// wins. This narrows the ambiguity and cannot remove it: a set whose
+// properties changed after the variant was deleted no longer fits its own
+// count, and another set may fit by coincidence.
+function pickOrphanSplit(candidates) {
+  const fitting = candidates.findIndex((candidate) => candidate.valueCount === candidate.propertyCount);
+  return fitting >= 0 ? fitting : 0;
 }
 
 function mapOrphanVariantParts(parsed, definitions) {
@@ -1066,26 +993,6 @@ function getBreadcrumb(node) {
   return parts;
 }
 
-function countChildren(node) {
-  if (!("children" in node)) {
-    return 0;
-  }
-
-  let count = node.children.length;
-  for (const child of node.children) {
-    count += countChildren(child);
-  }
-  return count;
-}
-
-function countImmediateChildren(node) {
-  if (!("children" in node)) {
-    return 0;
-  }
-
-  return node.children.length;
-}
-
 function waitForUi() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -1105,16 +1012,14 @@ function formatError(error) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    createTraversalState,
-    collectScanNodes,
     isComponentSetError,
     isOrphanVariantComponent,
     isVirtualInstanceOverrideNode,
     buildMissingVariantChips,
     mapOrphanVariantParts,
     orphanNameSplits,
+    pickOrphanSplit,
     scoreClosestVariant,
-    sortOccurrences,
-    takeTraversalStep
+    sortOccurrences
   };
 }

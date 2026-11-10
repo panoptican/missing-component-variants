@@ -102,6 +102,26 @@
         ])
       ]);
       return [wip, b.page("Components", [buttons, button])];
+    },
+
+    // An orphan name that two sets could explain. "Button/Icon/XL" is set
+    // "Button/Icon" with one value, or set "Button" with two; only "Button"
+    // has as many variant properties as the split has values.
+    slashAmbiguous() {
+      const button = b.componentSet("Button", [
+        { Type: "Text", Size: "MD" },
+        { Type: "Icon", Size: "MD" }
+      ]);
+      const buttonIcon = b.componentSet("Button/Icon", [
+        { Size: "MD", State: "Default" },
+        { Size: "XL", State: "Hover" }
+      ]);
+      const wip = b.page("WIP", [
+        b.frame("Toolbar", [
+          b.instance("Close", { main: b.orphanVariant("Button/Icon/XL") })
+        ])
+      ]);
+      return [wip, b.page("Components", [button, buttonIcon])];
     }
   };
 
