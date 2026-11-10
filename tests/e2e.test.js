@@ -1069,6 +1069,7 @@ e2e("scan progress and queue changes are announced to screen readers", async () 
   assert.equal(await announced(page), "Scanning.");
   assert.equal(await page.ui(() => document.querySelector(".loading-screen").hasAttribute("aria-busy")), false, "no live region is left busy");
   assert.equal(await page.ui(() => document.querySelector(".loading-screen").hasAttribute("aria-live")), false, "progress text is not read out on every update");
+  assert.equal(await page.ui(() => document.getElementById("status").hasAttribute("aria-live")), false, "nor is the status line, which repeats it");
 
   await releaseScan(page);
   await waitForWorkspace(page);
@@ -1104,6 +1105,29 @@ e2e("a swap that is applied but cannot be re-checked is not reported as failed",
   assert.equal(await statusText(page), "Swap applied, but it could not be re-checked. Rescan to confirm.");
   assert.equal(await page.text("#repair"), "Confirm swap", "the swap is not left armed for a retry");
   assert.equal(await activeRailName(page), "CTA", "the occurrence stays listed for the user to judge");
+});
+
+// #38, from review: the status line is not a live region, so what it says has
+// to reach screen readers through the announcer.
+e2e("status messages that matter are spoken through the announcer, once", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  assert.equal(await page.ui(() => document.querySelectorAll("[aria-live]").length), 1, "one live region: the announcer");
+  assert.equal(await announced(page), "Scan complete. 6 missing variants.");
+
+  await clickRow(page, "CTA");
+  await page.host(() => {
+    window.figma.__harness.failNextSwap = "Simulated swap failure";
+  });
+  await swapActive(page);
+  await page.waitFor(() => document.getElementById("status").textContent.startsWith("Repair failed"));
+  assert.equal(await announced(page), "Repair failed: Simulated swap failure");
+
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the retry to swap" });
+  await page.waitFor(() => document.getElementById("status").textContent === "Applied. Use Cmd+Z to undo.");
+  assert.equal(await announced(page), "Applied. Use Cmd+Z to undo.");
 });
 
 // Found in review, and the same on main. "Apply swap to ..." is drawn where

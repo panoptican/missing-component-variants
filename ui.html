@@ -939,7 +939,10 @@
   <div class="app">
     <header class="topbar">
       <div class="topbar-actions" id="topbar-actions"></div>
-      <div class="status" id="status" aria-live="polite">Loading...</div>
+      <!-- Not a live region. It is rewritten on every scan progress update,
+           which a screen reader would read out each time. What matters here
+           is spoken through #announcer instead. -->
+      <div class="status" id="status">Loading...</div>
     </header>
     <main id="main"></main>
     <button class="resize-grip" id="resize-grip" type="button" title="Drag, or use the arrow keys, to resize" aria-label="Resize panel"></button>
@@ -1277,7 +1280,7 @@
             status.textContent = findingsStatusText();
           }
         } else {
-          status.textContent = message.payload.error;
+          reportStatus(message.payload.error);
         }
       }
 
@@ -1364,6 +1367,14 @@
     function announce(text) {
       announcer.textContent = "";
       announcer.textContent = text;
+    }
+
+    // Writes a status message the user needs to hear as well as see: the
+    // result of a swap, a check, or a Go to that failed. Routine status text
+    // (scan progress, the finding count) is written without being spoken.
+    function reportStatus(text) {
+      status.textContent = text;
+      announce(text);
     }
 
     function setupWindowControls() {
@@ -2460,7 +2471,7 @@
     // Writes a status message that the Go to requests sent so far will not
     // overwrite when they answer. The next Go to the user asks for will.
     function holdStatus(text) {
-      status.textContent = text;
+      reportStatus(text);
       state.statusHeldThroughGoTo = state.goToSeq;
     }
 
@@ -2601,7 +2612,7 @@
       // the answer still updates the list, but it must not move them or the canvas.
       const stillThere = state.activeId === payload.nodeId && currentScreen() === "workspace";
       if (!payload.ok) {
-        status.textContent = `Repair failed: ${payload.error}`;
+        reportStatus(`Repair failed: ${payload.error}`);
         render();
         return;
       }
@@ -2612,7 +2623,7 @@
       if (payload.unverified) {
         // Applied, but the main thread could not look at it again, so whether
         // it is repaired is unknown. It stays listed for the user to judge.
-        status.textContent = "Swap applied, but it could not be re-checked. Rescan to confirm.";
+        reportStatus("Swap applied, but it could not be re-checked. Rescan to confirm.");
       } else if (!payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
         const nextId = stillThere ? nextUnresolvedIdAfter(payload.nodeId) : null;
@@ -2630,7 +2641,7 @@
         // Held through the Go to above, which the plugin sent by itself.
         holdStatus("Applied. Use Cmd+Z to undo.");
       } else {
-        status.textContent = "Swap applied, but this occurrence is still detected.";
+        reportStatus("Swap applied, but this occurrence is still detected.");
       }
       if (stillThere) {
         expandActiveContainers();
