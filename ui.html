@@ -2455,9 +2455,9 @@
             scanId: state.scanId,
             scope: state.scope,
             pageIds,
-            // "Rescan" repeats the scan before it. For "Selection" that means
-            // the layers first scanned, not whatever is selected now.
-            reuseSelection: isRescan && state.scope === "selection"
+            // "Rescan" repeats the scan before it: the layers or the page
+            // first scanned, not whatever is selected or showing now.
+            rescan: isRescan
           }
         }
       }, "*");
