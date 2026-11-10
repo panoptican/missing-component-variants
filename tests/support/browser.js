@@ -235,10 +235,27 @@ function createPage(connection, sessionId) {
       }, selector);
     },
 
-    // A real mouse click at the element's center, so focus and the
-    // mousedown/mouseup pairing behave as they do for a person.
-    async click(selector) {
-      const point = await page.ui((sel) => {
+    // A real mouse click, so focus and the mousedown/mouseup pairing behave
+    // as they do for a person. It lands on the element's center, or
+    // `options.fromLeft` pixels in from its left edge.
+    async click(selector, options) {
+      const point = await page.pointOn(selector, options);
+      await page.pressAt(point, 1);
+    },
+
+    // A double-click: two presses at one spot, the second flagged as the
+    // second click of the gesture, as the operating system would flag it. The
+    // spot is fixed before the first press, because that press may redraw
+    // what is under the pointer.
+    async doubleClick(selector, options) {
+      const point = await page.pointOn(selector, options);
+      await page.pressAt(point, 1);
+      await page.pressAt(point, 2);
+    },
+
+    async pointOn(selector, options) {
+      const fromLeft = options && options.fromLeft !== undefined ? options.fromLeft : null;
+      const point = await page.ui((sel, offset) => {
         const element = document.querySelector(sel);
         if (!element) {
           return null;
@@ -247,15 +264,19 @@ function createPage(connection, sessionId) {
         const rect = element.getBoundingClientRect();
         const frame = window.frameElement.getBoundingClientRect();
         return {
-          x: frame.left + window.frameElement.clientLeft + rect.left + rect.width / 2,
+          x: frame.left + window.frameElement.clientLeft + rect.left + (offset === null ? rect.width / 2 : offset),
           y: frame.top + window.frameElement.clientTop + rect.top + rect.height / 2
         };
-      }, selector);
+      }, selector, fromLeft);
       if (!point) {
         throw new Error(`Cannot click ${selector}: not found`);
       }
-      const base = { x: point.x, y: point.y, button: "left", clickCount: 1 };
-      await page.send("Input.dispatchMouseEvent", Object.assign({ type: "mouseMoved" }, base, { button: "none" }));
+      return point;
+    },
+
+    async pressAt(point, clickCount) {
+      const base = { x: point.x, y: point.y, button: "left", clickCount };
+      await page.send("Input.dispatchMouseEvent", Object.assign({ type: "mouseMoved" }, base, { button: "none", clickCount: 0 }));
       await page.send("Input.dispatchMouseEvent", Object.assign({ type: "mousePressed" }, base));
       await page.send("Input.dispatchMouseEvent", Object.assign({ type: "mouseReleased" }, base));
     },
