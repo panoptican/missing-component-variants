@@ -937,3 +937,33 @@ e2e("a swap answer that arrives after the user moved on leaves them where they a
   assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Cell 2"], "the canvas did not move");
   assert.deepEqual(await rowNames(page), ["Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"], "the repaired occurrence left the list");
 });
+
+// Found in review: the check's message must outlive a Go to already under way.
+e2e("a Go to that answers late does not overwrite the background check's message", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+  await page.host(() => {
+    const harness = window.figma.__harness;
+    harness.componentSet("CTA").name = "Call to action";
+    harness.holdPageSwitches();
+  });
+
+  // Next sends a Go to (held) and the check, which answers first.
+  await page.click("#rail-next");
+  await page.waitFor(() => window.figma.__harness.posted("check-result").length === 1, { inHost: true });
+  const message = "CTA is still broken, but no longer reads as a missing variant. Rescan to see what changed.";
+  await page.waitFor((text) => document.getElementById("status").textContent === text, { args: [message] });
+
+  const goTosBefore = await page.host(() => window.figma.__harness.posted("go-to-result").length);
+  await page.host(() => window.figma.__harness.releasePageSwitches());
+  await page.waitFor((count) => window.figma.__harness.posted("go-to-result").length > count, { inHost: true, args: [goTosBefore] });
+  await sleep(50);
+  assert.equal(await statusText(page), message);
+
+  // The next Go to the user asks for shows the count again.
+  await page.click("#rail-go-to");
+  await page.waitFor((text) => document.getElementById("status").textContent !== text, { args: [message] });
+  assert.equal(await statusText(page), "6 missing variants");
+});

@@ -58,7 +58,7 @@ if (typeof figma !== "undefined") {
     }
 
     if (message.type === "go-to-node") {
-      await goToNode(message.nodeId, message.quiet);
+      await goToNode(message.nodeId, message.seq);
       return;
     }
 
@@ -897,15 +897,15 @@ function sortOccurrences(occurrences) {
   });
 }
 
-// `quiet` marks a Go to the panel asked for by itself (moving on after a
-// swap). It is echoed back so the panel can leave its status line alone.
-async function goToNode(nodeId, quiet) {
+// `seq` numbers the panel's Go to requests. It is echoed back so the panel can
+// tell an answer to an old request from an answer to its latest one.
+async function goToNode(nodeId, seq) {
   try {
     const node = await figma.getNodeByIdAsync(nodeId);
     if (!node) {
       figma.ui.postMessage({
         type: "go-to-result",
-        payload: { ok: false, nodeId, error: "Node no longer exists." }
+        payload: { ok: false, seq, nodeId, error: "Node no longer exists." }
       });
       return;
     }
@@ -928,7 +928,7 @@ async function goToNode(nodeId, quiet) {
       type: "go-to-result",
       payload: {
         ok: true,
-        quiet: Boolean(quiet),
+        seq,
         nodeId,
         name: node.name,
         focusNodeId: focusNode.id,
@@ -939,7 +939,7 @@ async function goToNode(nodeId, quiet) {
   } catch (error) {
     figma.ui.postMessage({
       type: "go-to-result",
-      payload: { ok: false, nodeId, error: formatError(error) }
+      payload: { ok: false, seq, nodeId, error: formatError(error) }
     });
   }
 }

@@ -1156,6 +1156,11 @@
       pendingSwap: null,
       // The request id of a swap sent to the main thread and not yet answered.
       swapRequestId: null,
+      // Go to requests are numbered. A status message that must be read (the
+      // undo guidance, a failed check) is held through the Go to requests
+      // already sent when it was written: their answers do not replace it.
+      goToSeq: 0,
+      statusHeldThroughGoTo: 0,
       diagnosticsExpanded: false,
       rawOrphanOpen: false,
       resultsWidth: 42
@@ -1267,9 +1272,9 @@
 
       if (message.type === "go-to-result") {
         if (message.payload.ok) {
-          // A Go to the plugin ran by itself, after a swap, must not replace
-          // "Applied. Use Cmd+Z to undo." a moment after it appears.
-          if (!message.payload.quiet) {
+          // An answer to a Go to that was already under way when a held
+          // message was written must not replace it a moment later.
+          if (!(message.payload.seq <= state.statusHeldThroughGoTo)) {
             status.textContent = findingsStatusText();
           }
         } else {
@@ -2319,11 +2324,23 @@
       selectSuggestedVariantForActive();
       state.pendingSwap = null;
       if (navigate && id) {
-        parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: id } }, "*");
+        requestGoTo(id);
       }
       // The newly active row may sit in a collapsed group or out of view.
       expandActiveContainers();
       render({ revealActive: true });
+    }
+
+    function requestGoTo(nodeId) {
+      state.goToSeq += 1;
+      parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId, seq: state.goToSeq } }, "*");
+    }
+
+    // Writes a status message that the Go to requests sent so far will not
+    // overwrite when they answer. The next Go to the user asks for will.
+    function holdStatus(text) {
+      status.textContent = text;
+      state.statusHeldThroughGoTo = state.goToSeq;
     }
 
     function activeItem() {
@@ -2385,9 +2402,9 @@
           render();
         }
       } else if (verdict === "broken") {
-        status.textContent = `${item.name} is still broken, but no longer reads as a missing variant. Rescan to see what changed.`;
+        holdStatus(`${item.name} is still broken, but no longer reads as a missing variant. Rescan to see what changed.`);
       } else if (verdict === "error") {
-        status.textContent = `Could not check ${item.name}: ${payload.error}`;
+        holdStatus(`Could not check ${item.name}: ${payload.error}`);
       }
     }
 
@@ -2454,14 +2471,15 @@
         if (index >= 0) {
           state.findings.splice(index, 1);
         }
-        status.textContent = "Applied. Use Cmd+Z to undo.";
         if (stillThere) {
           state.activeId = nextId;
           selectSuggestedVariantForActive();
           if (nextId) {
-            parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId, quiet: true } }, "*");
+            requestGoTo(nextId);
           }
         }
+        // Held through the Go to above, which the plugin sent by itself.
+        holdStatus("Applied. Use Cmd+Z to undo.");
       } else {
         status.textContent = "Swap applied, but this occurrence is still detected.";
       }
