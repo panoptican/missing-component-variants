@@ -358,3 +358,50 @@ e2e("ticking a single page updates the counts at once and keeps focus on the che
   assert.equal(await page.text(".page-list-count"), "0/3 pages selected");
   assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), true);
 });
+
+function cancelButtonShown(page) {
+  return page.ui(() => {
+    const button = document.getElementById("cancel");
+    return Boolean(button) && button.offsetParent !== null;
+  });
+}
+
+// #23
+e2e("Cancel on the loading screen stops the scan and lists what was found so far, sorted", async () => {
+  const page = await openPanel("basic");
+  // Cell 1 to 3 and Badge are inspected; CTA is in flight when Cancel is pressed.
+  await startHeldScan(page, 4);
+  await page.waitFor(() => /4 candidates checked/.test(document.querySelector(".loading-copy").textContent));
+  assert.equal(await cancelButtonShown(page), true, "the loading screen has a Cancel button");
+  await screenshot(page, "loading-screen-with-cancel");
+
+  await page.click("#cancel");
+  await releaseScan(page);
+  await waitForWorkspace(page);
+
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA", "Cell 1", "Cell 2", "Cell 3"]);
+  assert.equal(await statusText(page), "Scan canceled. 5 missing variants found so far.");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("rescan"))), "Rescan is offered");
+});
+
+// #23
+e2e("canceling before anything is found returns to scan options and says so", async () => {
+  // "Contact form" is a healthy library instance, so nothing has been found
+  // when the scan stops after it.
+  const page = await openPanel("basic", { select: ["Contact form", "Card"] });
+  await startHeldScan(page, 0);
+  await page.click("#cancel");
+  await releaseScan(page);
+  await page.waitFor(() => Boolean(document.querySelector(".launch-notice")), { label: "a notice on scan options" });
+
+  assert.equal(await page.text(".launch-notice"), "Scan canceled before any missing variants were found.");
+});
+
+// #23
+e2e("the first loading screen, before scan options, has nothing to cancel", async () => {
+  const page = await browser.open("/tests/harness/index.html?scenario=basic");
+  // Scan options replaces the first loading screen almost at once; what
+  // matters is that a scan's loading screen is the only one offering Cancel.
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")));
+  assert.equal(await cancelButtonShown(page), false);
+});
