@@ -709,6 +709,14 @@
       }
     }
 
+    .no-match-note {
+      margin: 0;
+      padding: 7px 8px;
+      border: 1px solid var(--figma-color-border-warning, var(--figma-color-border));
+      border-radius: 6px;
+      background: var(--figma-color-bg-secondary);
+    }
+
     .variant-list {
       display: grid;
       gap: 8px;
@@ -2082,6 +2090,7 @@
           <div class="section">
             <h3>Replacement</h3>
             <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.</p>
+            ${renderNoMatchNote(item)}
             ${renderVariantTable(item)}
           </div>
           <div class="section">
@@ -2097,6 +2106,16 @@
           ${renderConfirmSwapRow(item)}
         </div>
       `;
+    }
+
+    // Nothing in the set matches the deleted variant, so nothing is suggested
+    // or preselected. Say why: an empty choice with no explanation looks like
+    // a fault, and a swap here changes what the instance is.
+    function renderNoMatchNote(item) {
+      if (item.suggestedVariantId || (item.siblingVariants || []).length === 0) {
+        return "";
+      }
+      return `<p class="no-match-note">No variant in this set matches the deleted one, so none is suggested. Choose one only if it is a true replacement.</p>`;
     }
 
     function renderVariantTable(item) {
