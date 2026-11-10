@@ -58,7 +58,7 @@ if (typeof figma !== "undefined") {
     }
 
     if (message.type === "go-to-node") {
-      await goToNode(message.nodeId);
+      await goToNode(message.nodeId, message.quiet);
       return;
     }
 
@@ -897,7 +897,9 @@ function sortOccurrences(occurrences) {
   });
 }
 
-async function goToNode(nodeId) {
+// `quiet` marks a Go to the panel asked for by itself (moving on after a
+// swap). It is echoed back so the panel can leave its status line alone.
+async function goToNode(nodeId, quiet) {
   try {
     const node = await figma.getNodeByIdAsync(nodeId);
     if (!node) {
@@ -926,6 +928,7 @@ async function goToNode(nodeId) {
       type: "go-to-result",
       payload: {
         ok: true,
+        quiet: Boolean(quiet),
         nodeId,
         name: node.name,
         focusNodeId: focusNode.id,

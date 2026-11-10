@@ -1230,7 +1230,11 @@
 
       if (message.type === "go-to-result") {
         if (message.payload.ok) {
-          status.textContent = findingsStatusText();
+          // A Go to the plugin ran by itself, after a swap, must not replace
+          // "Applied. Use Cmd+Z to undo." a moment after it appears.
+          if (!message.payload.quiet) {
+            status.textContent = findingsStatusText();
+          }
         } else {
           status.textContent = message.payload.error;
         }
@@ -2378,7 +2382,7 @@
         selectSuggestedVariantForActive();
         status.textContent = "Applied. Use Cmd+Z to undo.";
         if (nextId) {
-          parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId } }, "*");
+          parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId, quiet: true } }, "*");
         }
       } else {
         status.textContent = "Swap applied, but this occurrence is still detected.";

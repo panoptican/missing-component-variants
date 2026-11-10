@@ -755,3 +755,25 @@ e2e("each swap is committed to undo history as its own step", async () => {
   const steps = await page.host(() => window.figma.__harness.log.filter((entry) => entry.type === "swap" || entry.type === "commit-undo").map((entry) => entry.type));
   assert.deepEqual(steps, ["swap", "commit-undo", "swap", "commit-undo"]);
 });
+
+// #34
+e2e("the undo guidance stays on the status line after the plugin moves to the next occurrence", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  const goTosBefore = await page.host(() => window.figma.__harness.posted("go-to-result").length);
+  await swapActive(page);
+
+  // The swap moves on to the next occurrence by itself, which runs Go to.
+  await waitForActive(page, "Cell 1");
+  await page.waitFor((count) => window.figma.__harness.posted("go-to-result").length > count, { inHost: true, args: [goTosBefore], label: "the plugin's own Go to" });
+  await waitForGoTo(page, "Cell 1");
+  await sleep(50);
+  assert.equal(await statusText(page), "Applied. Use Cmd+Z to undo.");
+  await screenshot(page, "undo-guidance-after-swap");
+
+  // A Go to the user asks for goes back to the count.
+  await page.click("#rail-go-to");
+  await page.waitFor(() => document.getElementById("status").textContent !== "Applied. Use Cmd+Z to undo.");
+  assert.equal(await statusText(page), "5 missing variants");
+});
