@@ -149,3 +149,12 @@ e2e("a selection that includes text and shape layers scans the rest and skips th
   assert.equal(await statusText(page), "2 missing variants");
   assert.ok(await page.ui(() => Boolean(document.getElementById("rescan"))), "the scan completed, so Rescan is offered");
 });
+
+// #45
+e2e("a frame and an instance inside it, both selected, list the instance once", async () => {
+  const page = await openPanel("basic", { select: ["Card", "Badge"] });
+  await scan(page);
+
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+  assert.equal(await statusText(page), "2 missing variants");
+});
