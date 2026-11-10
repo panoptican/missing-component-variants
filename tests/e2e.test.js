@@ -777,3 +777,85 @@ e2e("the undo guidance stays on the status line after the plugin moves to the ne
   await page.waitFor(() => document.getElementById("status").textContent !== "Applied. Use Cmd+Z to undo.");
   assert.equal(await statusText(page), "5 missing variants");
 });
+
+// Presses Next and waits for the background check of the occurrence just left.
+async function nextAndWaitForCheck(page) {
+  const before = await page.host(() => window.figma.__harness.posted("check-result").length);
+  await page.click("#rail-next");
+  await page.waitFor((count) => window.figma.__harness.posted("check-result").length > count, { inHost: true, args: [before], label: "the background check answer" });
+  await sleep(50);
+}
+
+function isRowDone(page, name) {
+  return page.ui((title) => {
+    const row = Array.from(document.querySelectorAll(".result-row")).find((candidate) => candidate.querySelector(".row-title").textContent.trim() === title);
+    return row.classList.contains("done");
+  }, name);
+}
+
+// Repairs an instance on the canvas, as a designer would by hand.
+function fixByHand(page, layerName, setName) {
+  return page.host((layer, set) => {
+    const harness = window.figma.__harness;
+    harness.layer(layer).__setMain(harness.componentSet(set).children[0]);
+  }, layerName, setName);
+}
+
+// #35
+e2e("leaving an occurrence that was fixed by hand marks it done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await fixByHand(page, "CTA", "CTA");
+
+  await nextAndWaitForCheck(page);
+  assert.equal(await isRowDone(page, "CTA"), true);
+});
+
+// #35
+e2e("an occurrence whose component set is gone is not marked done by the background check", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  // Renaming the set leaves the instance broken, but no longer a missing
+  // variant of any set the plugin can find.
+  await page.host(() => {
+    window.figma.__harness.componentSet("CTA").name = "Call to action";
+  });
+
+  await nextAndWaitForCheck(page);
+  assert.equal(await isRowDone(page, "CTA"), false, "still broken, so not done");
+  assert.equal(await statusText(page), "CTA is still broken, but no longer reads as a missing variant. Rescan to see what changed.");
+});
+
+// #35
+e2e("the background check does not overrule Mark not done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await fixByHand(page, "CTA", "CTA");
+  // The user marks it done, then decides it is not.
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => !document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+
+  await nextAndWaitForCheck(page);
+  assert.equal(await isRowDone(page, "CTA"), false, "the user's Mark not done stands");
+});
+
+// #35
+e2e("a background check that fails says so instead of staying silent", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  // Let the click's own Go to finish, so the failure lands on the check.
+  await waitForGoTo(page, "CTA");
+  await page.host(() => {
+    window.figma.__harness.failLookupOf = "CTA";
+  });
+
+  await nextAndWaitForCheck(page);
+  assert.equal(await isRowDone(page, "CTA"), false);
+  assert.equal(await statusText(page), "Could not check CTA: Simulated lookup failure");
+});

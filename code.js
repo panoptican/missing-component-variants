@@ -944,27 +944,38 @@ async function goToNode(nodeId, quiet) {
   }
 }
 
+// Re-inspects one listed occurrence for the panel. It always answers: a
+// failure is reported, because a check that says nothing leaves the panel
+// unable to tell "still missing" from "could not look".
 async function checkOccurrence(requestId, nodeId) {
-  const node = await figma.getNodeByIdAsync(nodeId);
-  if (!node) {
+  try {
+    const node = await figma.getNodeByIdAsync(nodeId);
+    if (!node) {
+      figma.ui.postMessage({
+        type: "check-result",
+        payload: { requestId, nodeId, ok: true, present: false, stillMissingVariant: false, classification: null }
+      });
+      return;
+    }
+
+    const classification = await classifyInstance(node);
     figma.ui.postMessage({
       type: "check-result",
-      payload: { requestId, nodeId, present: false, stillMissingVariant: false }
+      payload: {
+        requestId,
+        nodeId,
+        ok: true,
+        present: true,
+        stillMissingVariant: classification.classification === "missing-variant" && classification.repairable,
+        classification: classification.classification
+      }
     });
-    return;
+  } catch (error) {
+    figma.ui.postMessage({
+      type: "check-result",
+      payload: { requestId, nodeId, ok: false, error: formatError(error) }
+    });
   }
-
-  const classification = await classifyInstance(node);
-  figma.ui.postMessage({
-    type: "check-result",
-    payload: {
-      requestId,
-      nodeId,
-      present: true,
-      stillMissingVariant: classification.classification === "missing-variant" && classification.repairable,
-      classification: classification.classification
-    }
-  });
 }
 
 async function repairOccurrence(requestId, nodeId, componentId) {
