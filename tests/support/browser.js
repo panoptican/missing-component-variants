@@ -262,6 +262,24 @@ function createPage(connection, sessionId) {
       await page.send("Input.dispatchKeyEvent", Object.assign({ type: "keyUp" }, base));
     },
 
+    // Holds a key down long enough to auto-repeat `repeats` times.
+    async holdKey(name, repeats) {
+      const definition = KEYS[name];
+      const base = {
+        key: definition.key,
+        code: definition.code,
+        windowsVirtualKeyCode: definition.keyCode,
+        nativeVirtualKeyCode: definition.keyCode
+      };
+      const down = Object.assign({ type: definition.text ? "keyDown" : "rawKeyDown" }, base, definition.text ? { text: definition.text } : {});
+      await page.send("Input.dispatchKeyEvent", down);
+      for (let index = 0; index < repeats; index += 1) {
+        await page.send("Input.dispatchKeyEvent", Object.assign({}, down, { autoRepeat: true }));
+        await sleep(30);
+      }
+      await page.send("Input.dispatchKeyEvent", Object.assign({ type: "keyUp" }, base));
+    },
+
     // Gives the panel keyboard focus without focusing any control, like
     // clicking an empty part of it.
     focusPanel() {
