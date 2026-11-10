@@ -1747,8 +1747,7 @@
 
     function renderSubgroups(subgroups, groupItems) {
       return subgroups.map((subgroup) => {
-        const stored = state.collapsedSubgroups[subgroup.key];
-        const collapsed = stored === undefined ? true : stored;
+        const collapsed = isSubgroupCollapsed(subgroup.key);
         return `
           <section class="subgroup">
             <button class="subgroup-header" data-subgroup-key="${escapeHtml(subgroup.key)}" aria-expanded="${collapsed ? "false" : "true"}">
@@ -1760,6 +1759,13 @@
           </section>
         `;
       }).join("");
+    }
+
+    // Subgroups start collapsed, so a key that was never set means
+    // "collapsed". Drawing and toggling both read the state from here.
+    function isSubgroupCollapsed(key) {
+      const stored = state.collapsedSubgroups[key];
+      return stored === undefined ? true : stored;
     }
 
     function renderResultRow(item, groupItems) {
@@ -1955,7 +1961,7 @@
       for (const header of main.querySelectorAll("[data-subgroup-key]")) {
         header.addEventListener("click", () => {
           const key = header.dataset.subgroupKey;
-          state.collapsedSubgroups[key] = !state.collapsedSubgroups[key];
+          state.collapsedSubgroups[key] = !isSubgroupCollapsed(key);
           renderWorkspace({ preserveResultsScroll: true });
         });
       }

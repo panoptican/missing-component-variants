@@ -507,3 +507,27 @@ e2e("a new scan starts on the first occurrence that is not marked done", async (
 
   assert.equal(await activeRailName(page), "Loose badge");
 });
+
+async function toggleSubgroup(page, label) {
+  const key = await page.ui((title) => {
+    const header = Array.from(document.querySelectorAll(".subgroup-header")).find((candidate) => candidate.querySelector(".subgroup-title").textContent.trim() === title);
+    return header ? header.dataset.subgroupKey : null;
+  }, label);
+  assert.ok(key, `subgroup "${label}" is listed`);
+  await page.ui((subgroupKey) => {
+    Array.from(document.querySelectorAll(".subgroup-header")).find((candidate) => candidate.dataset.subgroupKey === subgroupKey).click();
+  }, key);
+}
+
+// #33
+e2e("a subgroup opens on the first click and closes on the second", async () => {
+  const page = await openPanel("large");
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Badge"], "the Table cell subgroup starts collapsed");
+
+  await toggleSubgroup(page, "Column");
+  assert.equal((await rowNames(page)).length, 46, "one click opens it");
+
+  await toggleSubgroup(page, "Column");
+  assert.deepEqual(await rowNames(page), ["Badge"], "a second click closes it");
+});
