@@ -735,3 +735,25 @@ e2e("the match score leaves out deleted values that no current property can matc
     ["0/1", "0/1"]
   );
 });
+
+// Found in review of #32: focus now survives a redraw, so key repeat reaches
+// the rebuilt button.
+e2e("holding Enter on Confirm swap arms it and does nothing more", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.ui(() => {
+    window.focus();
+    document.getElementById("repair").focus();
+  });
+
+  await page.holdKey("Enter", 25);
+  await sleep(150);
+
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "a held key never applies a swap");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "the first press armed the swap");
+  assert.equal(await activeRailName(page), "Badge");
+
+  // A second, separate press applies it: two presses, as with two clicks.
+  await page.key("Enter");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the second press to swap" });
+});
