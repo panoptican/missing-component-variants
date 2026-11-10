@@ -10,6 +10,9 @@ const path = require("node:path");
 const { launchBrowser, sleep } = require("./support/browser.js");
 
 const SCREENSHOT_DIR = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : null;
+// A little longer than the panel waits after arming a swap before it will
+// apply one. Tests that confirm and then apply pause this long in between.
+const ARM_SETTLE_MS = 450;
 let browser = null;
 
 test.before(async () => {
@@ -783,6 +786,9 @@ async function swapActive(page) {
   const before = await page.host(() => window.figma.__harness.posted("repair-result").length);
   await page.click("#repair");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
+  // Applying is a separate decision: the panel ignores a press that comes
+  // straight after arming.
+  await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor((count) => window.figma.__harness.posted("repair-result").length > count, { inHost: true, args: [before], label: "the swap answer" });
 }
@@ -922,6 +928,65 @@ e2e("after a failed swap the button is still armed, and one press retries", asyn
   assert.equal(await statusText(page), "Applied. Use Cmd+Z to undo.");
 });
 
+// Found in review, and the same on main. "Apply swap to ..." is drawn where
+// the left part of "Confirm swap" was, so the second click of a double-click
+// lands on it.
+e2e("a double-click on Confirm swap arms it and does not apply the swap", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.ui(() => {
+    window.clicksOnSwapButton = [];
+    document.addEventListener("click", (event) => {
+      if (event.target.closest("#repair")) {
+        window.clicksOnSwapButton.push(event.detail);
+      }
+    }, true);
+    return true;
+  });
+
+  await page.doubleClick("#repair", { fromLeft: 40 });
+  await sleep(150);
+  assert.deepEqual(await page.ui(() => window.clicksOnSwapButton), [1, 2], "both clicks of the gesture reached the swap button");
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "a double-click is one gesture, not a confirmation");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "the swap is armed");
+
+  // A separate click, a moment later, applies it.
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair", { fromLeft: 40 });
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the separate click to swap" });
+});
+
+e2e("a second press straight after arming is ignored, by mouse or keyboard", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const swaps = () => page.host(() => window.figma.__harness.swaps().length);
+
+  // Two single clicks faster than anyone could read the armed button.
+  await page.click("#repair", { fromLeft: 40 });
+  await page.click("#repair", { fromLeft: 40 });
+  await sleep(150);
+  assert.equal(await swaps(), 0);
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "still armed");
+
+  // The same with two quick Enter presses.
+  await page.click("#cancel-swap");
+  await page.waitFor(() => !document.getElementById("cancel-swap"));
+  await page.ui(() => {
+    window.focus();
+    document.getElementById("repair").focus();
+    return true;
+  });
+  await page.key("Enter");
+  await page.key("Enter");
+  await sleep(150);
+  assert.equal(await swaps(), 0);
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "armed by the first press");
+
+  await sleep(ARM_SETTLE_MS);
+  await page.key("Enter");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "a later press to swap" });
+});
+
 // Found in review of #32: focus now survives a redraw, so key repeat reaches
 // the rebuilt button.
 e2e("holding Enter on Confirm swap arms it and does nothing more", async () => {
@@ -962,6 +1027,7 @@ e2e("a swap answer that arrives after the user moved on leaves them where they a
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
   // The main thread is slow to reach Badge, so the swap and its answer come late.
   await page.host(() => window.figma.__harness.holdLookupsOf("Badge"));
+  await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
 
