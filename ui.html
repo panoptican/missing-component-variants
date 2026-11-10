@@ -270,6 +270,16 @@
       background: var(--figma-color-bg);
     }
 
+    .launch-footer-text {
+      display: grid;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .launch-notice.danger {
+      color: var(--figma-color-text-danger);
+    }
+
     .workspace {
       display: grid;
       grid-template-columns: minmax(240px, var(--results-width, 42%)) 6px minmax(320px, 1fr);
@@ -1045,6 +1055,8 @@
       selectedPageIds: new Set(),
       scanStatus: "idle",
       scanId: 0,
+      // What the last scan left to say on scan options: a failure, for example.
+      launchNotice: null,
       findings: [],
       diagnostics: [],
       doneById: {},
@@ -1123,8 +1135,12 @@
       }
 
       if (message.type === "scan-error") {
+        // A failed scan's partial list is unsorted and incomplete. Return to
+        // scan options and show the error there: the status line is hidden on
+        // that screen, so a message written to it would never be seen.
+        clearResults();
         state.scanStatus = "idle";
-        status.textContent = `Scan failed: ${message.payload.error}`;
+        state.launchNotice = { tone: "danger", text: `Scan failed: ${message.payload.error}` };
         render();
       }
 
@@ -1267,20 +1283,24 @@
       `;
 
       bind("back", () => {
-        state.findings = [];
-        state.diagnostics = [];
-        state.activeId = null;
-        state.selectedVariantId = null;
-        state.pendingSwap = null;
-        state.collapsedGroups = {};
-        state.collapsedSubgroups = {};
-        state.diagnosticsExpanded = false;
+        clearResults();
         state.scanStatus = "idle";
         render();
       });
       bind("cancel", () => parent.postMessage({ pluginMessage: { type: "cancel-scan" } }, "*"));
       bind("rescan", () => startScan());
       bind("topbar-collapse-all", () => collapseAllGroups());
+    }
+
+    function clearResults() {
+      state.findings = [];
+      state.diagnostics = [];
+      state.activeId = null;
+      state.selectedVariantId = null;
+      state.pendingSwap = null;
+      state.collapsedGroups = {};
+      state.collapsedSubgroups = {};
+      state.diagnosticsExpanded = false;
     }
 
     function renderLaunch() {
@@ -1297,8 +1317,11 @@
           </div>
           ${state.scope === "whole-file" ? renderPageChecklist() : ""}
           <div class="launch-footer">
-            <span class="muted">${escapeHtml(launchScanSummary())}</span>
-            <button class="primary" id="start-scan">Start scan</button>
+            <div class="launch-footer-text">
+              ${renderLaunchNotice()}
+              <span class="muted" id="launch-summary">${escapeHtml(launchScanSummary())}</span>
+            </div>
+            <button class="primary" id="start-scan" ${canStartScan() ? "" : "disabled"}>Start scan</button>
           </div>
         </section>
       `;
@@ -1306,6 +1329,7 @@
       for (const button of main.querySelectorAll("[data-scope]")) {
         button.addEventListener("click", () => {
           state.scope = button.dataset.scope;
+          state.launchNotice = null;
           render();
           requestLaunchResize();
         });
@@ -1347,9 +1371,29 @@
       }
       if (state.scope === "whole-file") {
         const count = state.selectedPageIds.size;
+        if (count === 0) {
+          return "Choose at least one page to scan.";
+        }
         return `${count} page${count === 1 ? "" : "s"} selected`;
       }
       return "Ready to scan the current page";
+    }
+
+    // "Start scan" is disabled when there is nothing to scan, and the footer
+    // summary beside it says why.
+    function canStartScan() {
+      if (state.scope === "whole-file") {
+        return state.selectedPageIds.size > 0;
+      }
+      return true;
+    }
+
+    function renderLaunchNotice() {
+      const notice = state.launchNotice;
+      if (!notice) {
+        return "";
+      }
+      return `<span class="launch-notice ${notice.tone}" role="${notice.tone === "danger" ? "alert" : "status"}">${escapeHtml(notice.text)}</span>`;
     }
 
     function scopeCard(scope, title, description, disabled) {
@@ -1988,11 +2032,11 @@
       if (state.scanStatus === "scanning") {
         return;
       }
-      const pageIds = state.scope === "whole-file" ? Array.from(state.selectedPageIds) : [];
-      if (state.scope === "whole-file" && pageIds.length === 0) {
-        status.textContent = "Choose at least one page.";
+      if (!canStartScan()) {
         return;
       }
+      const pageIds = state.scope === "whole-file" ? Array.from(state.selectedPageIds) : [];
+      state.launchNotice = null;
       state.scanId += 1;
       resetForScan();
       // Show the loading screen at once. On a large file the main thread can
