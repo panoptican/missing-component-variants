@@ -61,8 +61,9 @@ function startStaticServer(pluginRoot) {
   });
 }
 
+// `options.chromePath` names the browser to launch instead of looking for one.
 async function launchBrowser(options) {
-  const chromePath = findChrome();
+  const chromePath = (options && options.chromePath) || findChrome();
   if (!chromePath) {
     return null;
   }
@@ -81,21 +82,49 @@ async function launchBrowser(options) {
     "about:blank"
   ], { stdio: ["ignore", "ignore", "pipe"] });
 
-  const debuggerUrl = await new Promise((resolve, reject) => {
-    let stderr = "";
-    const timer = setTimeout(() => reject(new Error(`Chrome did not start: ${stderr}`)), 15000);
-    chrome.stderr.on("data", (chunk) => {
-      stderr += chunk;
-      const match = stderr.match(/DevTools listening on (ws:\/\/\S+)/);
-      if (match) {
-        clearTimeout(timer);
-        resolve(match[1]);
-      }
-    });
-    chrome.on("exit", () => reject(new Error(`Chrome exited early: ${stderr}`)));
-  });
+  // Stops everything launchBrowser started. Used when the tests finish and
+  // when startup fails: a server left listening keeps the test process alive.
+  const shutDown = async () => {
+    if (chrome.pid && chrome.exitCode === null && chrome.signalCode === null) {
+      chrome.kill();
+      await new Promise((resolve) => chrome.once("exit", resolve));
+    }
+    // Wait for the server to be gone, not just asked to go.
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    try {
+      // Chrome's helper processes can still be writing for a moment.
+      fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch (error) {
+      // A leftover temporary profile is not a test failure.
+    }
+  };
 
-  const connection = await connect(debuggerUrl);
+  let connection = null;
+  try {
+    const debuggerUrl = await new Promise((resolve, reject) => {
+      let stderr = "";
+      const timer = setTimeout(() => reject(new Error(`Chrome did not start: ${stderr}`)), 15000);
+      const fail = (error) => {
+        clearTimeout(timer);
+        reject(error);
+      };
+      chrome.stderr.on("data", (chunk) => {
+        stderr += chunk;
+        const match = stderr.match(/DevTools listening on (ws:\/\/\S+)/);
+        if (match) {
+          clearTimeout(timer);
+          resolve(match[1]);
+        }
+      });
+      chrome.once("exit", () => fail(new Error(`Chrome exited early: ${stderr}`)));
+      chrome.once("error", fail);
+    });
+    connection = await connect(debuggerUrl);
+  } catch (error) {
+    await shutDown();
+    throw error;
+  }
 
   return {
     origin,
@@ -115,15 +144,7 @@ async function launchBrowser(options) {
     },
     async close() {
       connection.close();
-      chrome.kill();
-      server.close();
-      await new Promise((resolve) => chrome.on("exit", resolve));
-      try {
-        // Chrome's helper processes can still be writing for a moment.
-        fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-      } catch (error) {
-        // A leftover temporary profile is not a test failure.
-      }
+      await shutDown();
     }
   };
 }
@@ -214,10 +235,27 @@ function createPage(connection, sessionId) {
       }, selector);
     },
 
-    // A real mouse click at the element's center, so focus and the
-    // mousedown/mouseup pairing behave as they do for a person.
-    async click(selector) {
-      const point = await page.ui((sel) => {
+    // A real mouse click, so focus and the mousedown/mouseup pairing behave
+    // as they do for a person. It lands on the element's center, or
+    // `options.fromLeft` pixels in from its left edge.
+    async click(selector, options) {
+      const point = await page.pointOn(selector, options);
+      await page.pressAt(point, 1);
+    },
+
+    // A double-click: two presses at one spot, the second flagged as the
+    // second click of the gesture, as the operating system would flag it. The
+    // spot is fixed before the first press, because that press may redraw
+    // what is under the pointer.
+    async doubleClick(selector, options) {
+      const point = await page.pointOn(selector, options);
+      await page.pressAt(point, 1);
+      await page.pressAt(point, 2);
+    },
+
+    async pointOn(selector, options) {
+      const fromLeft = options && options.fromLeft !== undefined ? options.fromLeft : null;
+      const point = await page.ui((sel, offset) => {
         const element = document.querySelector(sel);
         if (!element) {
           return null;
@@ -226,15 +264,19 @@ function createPage(connection, sessionId) {
         const rect = element.getBoundingClientRect();
         const frame = window.frameElement.getBoundingClientRect();
         return {
-          x: frame.left + window.frameElement.clientLeft + rect.left + rect.width / 2,
+          x: frame.left + window.frameElement.clientLeft + rect.left + (offset === null ? rect.width / 2 : offset),
           y: frame.top + window.frameElement.clientTop + rect.top + rect.height / 2
         };
-      }, selector);
+      }, selector, fromLeft);
       if (!point) {
         throw new Error(`Cannot click ${selector}: not found`);
       }
-      const base = { x: point.x, y: point.y, button: "left", clickCount: 1 };
-      await page.send("Input.dispatchMouseEvent", Object.assign({ type: "mouseMoved" }, base, { button: "none" }));
+      return point;
+    },
+
+    async pressAt(point, clickCount) {
+      const base = { x: point.x, y: point.y, button: "left", clickCount };
+      await page.send("Input.dispatchMouseEvent", Object.assign({ type: "mouseMoved" }, base, { button: "none", clickCount: 0 }));
       await page.send("Input.dispatchMouseEvent", Object.assign({ type: "mousePressed" }, base));
       await page.send("Input.dispatchMouseEvent", Object.assign({ type: "mouseReleased" }, base));
     },
