@@ -212,9 +212,11 @@
     // options.main: the main component node. options.missingMain: reading the
     // instance throws the way Figma does for a missing main component.
     // options.nested: number of nested instances to place inside it.
-    instance(name, options) {
+    // options.inside: nested instances with a main component of their own,
+    // as [{ name, main }]. `id` is for those nested instances only.
+    instance(name, options, id) {
       const settings = options || {};
-      const instance = makeNode("INSTANCE", name);
+      const instance = makeNode("INSTANCE", name, null, id);
       let main = settings.main || null;
       Object.defineProperty(instance, "variantProperties", {
         get() {
@@ -265,6 +267,9 @@
         Object.defineProperty(nested, "variantProperties", { get: () => null });
         append(instance, nested);
       }
+      (settings.inside || []).forEach((nested, index) => {
+        append(instance, builders.instance(nested.name, { main: nested.main }, `I${instance.id};7:${index + 1}`));
+      });
       for (let index = 0; index < (settings.layers || 0); index += 1) {
         append(instance, makeNode("TEXT", `${name} layer ${index + 1}`, null, `I${instance.id};8:${index + 1}`));
       }

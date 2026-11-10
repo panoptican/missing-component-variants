@@ -139,3 +139,102 @@ e2e("an occurrence marked done stays done after a rescan and is flagged still de
   assert.equal(await page.text(".result-row.done .row-title"), doneName);
   assert.equal(await page.text(".result-row.done .badge.warning"), "Still detected");
 });
+
+// #28
+e2e("a selection that includes text and shape layers scans the rest and skips them", async () => {
+  const page = await openPanel("basic", { select: ["Card", "Label", "Divider"] });
+  await scan(page);
+
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+  assert.equal(await statusText(page), "2 missing variants");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("rescan"))), "the scan completed, so Rescan is offered");
+});
+
+// #45
+e2e("a frame and an instance inside it, both selected, list the instance once", async () => {
+  const page = await openPanel("basic", { select: ["Card", "Badge"] });
+  await scan(page);
+
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+  assert.equal(await statusText(page), "2 missing variants");
+});
+
+// #45, found in review: skipping an instance as nested must not stop it
+// being scanned when the user also selected it directly.
+e2e("a nested instance the user selected directly is scanned, whichever order the selection is in", async () => {
+  let page = await openPanel("nested", { select: ["Panel"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), [], "inside Outer it is nested, and not scanned");
+  assert.equal(await page.text(".diagnostics-note"), "1 nested instance not scanned");
+
+  page = await openPanel("nested", { select: ["Panel", "Inner"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Inner"], "selected after the frame that holds it");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".diagnostics-note"))), false, "and no longer counted as skipped");
+
+  page = await openPanel("nested", { select: ["Inner", "Panel"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Inner"], "selected before the frame that holds it");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".diagnostics-note"))), false);
+});
+
+// #30
+e2e("the excluded footer leaves out healthy instances and counts nested instances on their own", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+
+  // "Lost icon" has no main component. Healthy instances are not counted.
+  assert.equal(await page.text(".diagnostics-header span"), "1 excluded or unknown instance");
+  // One nested instance inside Badge, two inside Healthy badge; their text
+  // layers are not instances and are not counted.
+  assert.equal(await page.text(".diagnostics-note"), "3 nested instances not scanned");
+
+  await page.click("#show-diagnostics");
+  await page.waitFor(() => Boolean(document.querySelector(".diagnostics-table")));
+  const rows = await page.ui(() => Array.from(document.querySelectorAll(".diagnostics-row")).map((row) => Array.from(row.children).map((cell) => cell.textContent.trim())));
+  assert.deepEqual(rows, [["Main component is missing. Only missing variants can be repaired here.", "1"]]);
+  await screenshot(page, "excluded-footer");
+});
+
+// #31
+e2e("a healthy library instance with a slash in its name is not reported as unknown", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+
+  // Only "Lost icon" is left: "Contact form" comes from a library and is healthy.
+  assert.equal(await page.text(".diagnostics-header span"), "1 excluded or unknown instance");
+  await page.click("#show-diagnostics");
+  await page.waitFor(() => Boolean(document.querySelector(".diagnostics-table")));
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".diagnostics-row span:first-child")).map((cell) => cell.textContent.trim())),
+    ["Main component is missing. Only missing variants can be repaired here."]
+  );
+});
+
+// #31, from review: when two sets could explain an orphan name, the one whose
+// property count fits the values is chosen.
+e2e("an orphan name two sets could explain goes to the set its values fit", async () => {
+  const page = await openPanel("slashAmbiguous");
+  await scan(page);
+
+  assert.deepEqual(await rowNames(page), ["Close"]);
+  assert.equal(await page.text(".group-header span:nth-child(2)"), "Button");
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => [row.children[0].textContent.trim(), row.children[1].textContent.trim()])),
+    [["Type", "Icon"], ["Size", "XL"]]
+  );
+});
+
+// #31
+e2e("a missing variant of a component set named with a slash is found under that set", async () => {
+  const page = await openPanel("slash");
+  await scan(page);
+
+  assert.deepEqual(await rowNames(page), ["Save"]);
+  assert.equal(await page.text(".group-header span:nth-child(2)"), "Buttons/Button");
+  // The deleted variant's values line up with the set's own properties.
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => [row.children[0].textContent.trim(), row.children[1].textContent.trim()])),
+    [["Kind", "Secondary"], ["Size", "Large"]]
+  );
+});
