@@ -70,6 +70,42 @@
     holdInspectionsAfter(count) {
       harness.readsUntilHold = count;
     },
+    // While held, setCurrentPageAsync does not finish, so a Go to answers
+    // late, as it can in Figma when it has to switch pages.
+    pageSwitchGate: null,
+    holdPageSwitches() {
+      let release;
+      const promise = new Promise((resolve) => {
+        release = resolve;
+      });
+      harness.pageSwitchGate = { promise, release };
+    },
+    releasePageSwitches() {
+      const gate = harness.pageSwitchGate;
+      harness.pageSwitchGate = null;
+      if (gate) {
+        gate.release();
+      }
+    },
+    // While held, getNodeByIdAsync for a layer with this name does not
+    // finish, so whatever the main thread was asked to do with it answers late.
+    lookupGate: null,
+    holdLookupsOf(name) {
+      let release;
+      const promise = new Promise((resolve) => {
+        release = resolve;
+      });
+      harness.lookupGate = { name, promise, release };
+    },
+    releaseLookups() {
+      const gate = harness.lookupGate;
+      harness.lookupGate = null;
+      if (gate) {
+        gate.release();
+      }
+    },
+    // The next getNodeByIdAsync for a layer with this name throws, once.
+    failLookupOf: null,
     // The next findAllWithCriteria call throws this message, once. A scan
     // builds its component set index first, so this fails the whole scan.
     failNextFind: null,
@@ -346,6 +382,9 @@
         emit("currentpagechange");
       },
       async setCurrentPageAsync(page) {
+        if (harness.pageSwitchGate) {
+          await harness.pageSwitchGate.promise;
+        }
         figma.currentPage = page;
       },
       async loadAllPagesAsync() {},
@@ -356,6 +395,13 @@
           run();
         }
         const node = nodesById.get(id);
+        if (node && harness.lookupGate && harness.lookupGate.name === node.name) {
+          await harness.lookupGate.promise;
+        }
+        if (node && harness.failLookupOf === node.name) {
+          harness.failLookupOf = null;
+          throw new Error("Simulated lookup failure");
+        }
         return node && !node.removed ? node : null;
       },
       viewport: {

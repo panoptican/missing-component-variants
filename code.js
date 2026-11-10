@@ -48,7 +48,7 @@ if (typeof figma !== "undefined") {
     }
 
     if (message.type === "go-to-node") {
-      await goToNode(message.nodeId);
+      await goToNode(message.nodeId, message.seq);
       return;
     }
 
@@ -133,11 +133,7 @@ async function runScan(scan) {
   // instance is inspected once, under the first root that reaches it.
   const seenInstances = createSeenInstances();
   setSkipInvisibleInstanceChildren(true);
-  const scanContext = {
-    componentSetsByName: buildComponentSetIndex(),
-    componentSetSummaryById: {},
-    siblingVariantsById: {}
-  };
+  const scanContext = createLookupContext();
 
   // Reports a canceled scan once and tells the caller to stop.
   function stopIfCanceled() {
@@ -369,6 +365,19 @@ function setSkipInvisibleInstanceChildren(value) {
   }
 }
 
+// What classifyInstance needs to find component sets by name: an index built
+// with one criteria query per page. Without it every lookup walks the whole
+// document, and an orphan name is looked up once for each way it can be split.
+// Built fresh for each scan, check, and swap, so a renamed or deleted set is
+// never read from a stale index.
+function createLookupContext() {
+  return {
+    componentSetsByName: buildComponentSetIndex(),
+    componentSetSummaryById: {},
+    siblingVariantsById: {}
+  };
+}
+
 function buildComponentSetIndex() {
   const index = {};
   for (const page of figma.root.children) {
@@ -414,7 +423,8 @@ async function inspectCandidate(node, order, scanContext) {
     return { occurrence: null, diagnostic };
   }
 
-  const suggestion = scoreClosestVariant(classification.missingVariantProperties, classification.siblingVariants, classification.defaultVariantId);
+  const scored = scoreClosestVariant(classification.missingVariantProperties, classification.siblingVariants, classification.defaultVariantId);
+  const suggestion = scored && scored.suggested ? scored : null;
   const occurrence = Object.assign({}, base, {
     classification: "missing-variant",
     confidence: "high",
@@ -425,8 +435,8 @@ async function inspectCandidate(node, order, scanContext) {
     siblingVariants: classification.siblingVariants,
     suggestedVariantId: suggestion ? suggestion.variant.id : null,
     suggestionExplanation: suggestion ? suggestion.explanation : null,
-    variantMatches: suggestion ? suggestion.matchesByVariantId : {},
-    variantMatchTotal: suggestion ? suggestion.total : 0
+    variantMatches: scored ? scored.matchesByVariantId : {},
+    variantMatchTotal: scored ? scored.total : 0
   });
 
   return { occurrence, diagnostic };
@@ -816,6 +826,10 @@ function scoreClosestVariant(missingProperties, siblingVariants, defaultVariantI
   return {
     variant: winner.variant,
     score: winner.matches,
+    // The winner is a suggestion only if it matches something. With no match
+    // at all it is just the set's default variant, and offering it as "the
+    // closest" would invite swapping to something unrelated.
+    suggested: winner.matches > 0,
     // Every sibling's score and what it is out of, for the panel's Match
     // column. Scored here, once, so the column and the suggestion agree.
     total,
@@ -839,13 +853,15 @@ function sortOccurrences(occurrences) {
   });
 }
 
-async function goToNode(nodeId) {
+// `seq` numbers the panel's Go to requests. It is echoed back so the panel can
+// tell an answer to an old request from an answer to its latest one.
+async function goToNode(nodeId, seq) {
   try {
     const node = await figma.getNodeByIdAsync(nodeId);
     if (!node) {
       figma.ui.postMessage({
         type: "go-to-result",
-        payload: { ok: false, nodeId, error: "Node no longer exists." }
+        payload: { ok: false, seq, nodeId, error: "Node no longer exists." }
       });
       return;
     }
@@ -868,6 +884,7 @@ async function goToNode(nodeId) {
       type: "go-to-result",
       payload: {
         ok: true,
+        seq,
         nodeId,
         name: node.name,
         focusNodeId: focusNode.id,
@@ -878,32 +895,43 @@ async function goToNode(nodeId) {
   } catch (error) {
     figma.ui.postMessage({
       type: "go-to-result",
-      payload: { ok: false, nodeId, error: formatError(error) }
+      payload: { ok: false, seq, nodeId, error: formatError(error) }
     });
   }
 }
 
+// Re-inspects one listed occurrence for the panel. It always answers: a
+// failure is reported, because a check that says nothing leaves the panel
+// unable to tell "still missing" from "could not look".
 async function checkOccurrence(requestId, nodeId) {
-  const node = await figma.getNodeByIdAsync(nodeId);
-  if (!node) {
+  try {
+    const node = await figma.getNodeByIdAsync(nodeId);
+    if (!node) {
+      figma.ui.postMessage({
+        type: "check-result",
+        payload: { requestId, nodeId, ok: true, present: false, stillMissingVariant: false, classification: null }
+      });
+      return;
+    }
+
+    const classification = await classifyInstance(node, createLookupContext());
     figma.ui.postMessage({
       type: "check-result",
-      payload: { requestId, nodeId, present: false, stillMissingVariant: false }
+      payload: {
+        requestId,
+        nodeId,
+        ok: true,
+        present: true,
+        stillMissingVariant: classification.classification === "missing-variant" && classification.repairable,
+        classification: classification.classification
+      }
     });
-    return;
+  } catch (error) {
+    figma.ui.postMessage({
+      type: "check-result",
+      payload: { requestId, nodeId, ok: false, error: formatError(error) }
+    });
   }
-
-  const classification = await classifyInstance(node);
-  figma.ui.postMessage({
-    type: "check-result",
-    payload: {
-      requestId,
-      nodeId,
-      present: true,
-      stillMissingVariant: classification.classification === "missing-variant" && classification.repairable,
-      classification: classification.classification
-    }
-  });
 }
 
 async function repairOccurrence(requestId, nodeId, componentId) {
@@ -920,14 +948,26 @@ async function repairOccurrence(requestId, nodeId, componentId) {
     }
 
     node.swapComponent(component);
-    const classification = await classifyInstance(node);
+    commitUndoStep();
+    // The swap is done. Anything that goes wrong from here is a failure to
+    // re-check it, not a failure to repair. Reporting "failed" would invite a
+    // retry on an occurrence that is already swapped.
+    let stillMissingVariant = false;
+    let unverified = false;
+    try {
+      const classification = await classifyInstance(node, createLookupContext());
+      stillMissingVariant = classification.classification === "missing-variant" && classification.repairable;
+    } catch (error) {
+      unverified = true;
+    }
     figma.ui.postMessage({
       type: "repair-result",
       payload: {
         requestId,
         nodeId,
         ok: true,
-        stillMissingVariant: classification.classification === "missing-variant" && classification.repairable
+        stillMissingVariant,
+        unverified
       }
     });
   } catch (error) {
@@ -940,6 +980,17 @@ async function repairOccurrence(requestId, nodeId, componentId) {
         error: formatError(error)
       }
     });
+  }
+}
+
+// Figma does not commit a plugin's changes to undo history by default: its
+// documentation shows one undo taking back two uncommitted plugin actions.
+// Committing after each swap makes each swap its own undo step, which is what
+// "Use Cmd+Z to undo" promises. This follows the documentation; how Cmd+Z
+// behaves in a real file has not been checked by hand.
+function commitUndoStep() {
+  if (typeof figma.commitUndo === "function") {
+    figma.commitUndo();
   }
 }
 

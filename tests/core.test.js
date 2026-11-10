@@ -116,6 +116,7 @@ test("closest variant suggestion counts property matches and resolves ties by de
 
   assert.equal(suggestion.variant.id, "best");
   assert.equal(suggestion.score, 2);
+  assert.equal(suggestion.suggested, true);
   // Every sibling's score, and what each is out of, for the panel's Match column.
   assert.deepEqual(suggestion.matchesByVariantId, { default: 1, best: 2, tie: 2 });
   assert.equal(suggestion.total, 3);
@@ -130,6 +131,7 @@ test("the suggestion's explanation counts only properties the current variants h
 
   assert.match(suggestion.explanation, /^0 of 1 /);
   assert.equal(suggestion.total, 1, "the deleted property is not part of the total");
+  assert.equal(suggestion.suggested, false, "a variant that matches nothing is only the default, not a suggestion");
   assert.deepEqual(suggestion.matchesByVariantId, { primary: 0, secondary: 0 });
 });
 
@@ -145,7 +147,6 @@ test("repair workflow UI requires explicit confirmation and handles post-swap re
   assert.ok(uiSource.includes("payload.stillMissingVariant"));
   assert.ok(uiSource.includes("Applied. Use Cmd+Z to undo."));
   assert.match(uiSource, /nextUnresolvedIdAfter/);
-  assert.ok(uiSource.includes('parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId } }, "*");'));
 });
 
 test("active occurrence defaults to the suggested replacement without bypassing confirmation", () => {
@@ -165,7 +166,6 @@ test("queue workflow UI moves immediately and auto-checks the previous occurrenc
   assert.doesNotMatch(uiSource, /Selected \$\{message\.payload\.name\}/);
   assert.match(uiSource, /findingsStatusText\(\)/);
   assert.ok(uiSource.includes('state.pendingChecks[requestId] = "auto-check";\n      move("next");'));
-  assert.ok(uiSource.includes('if (action === "auto-check" && !payload.stillMissingVariant)'));
   assert.match(uiSource, /"INPUT", "TEXTAREA", "SELECT"/);
 });
 
