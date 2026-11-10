@@ -978,6 +978,7 @@ async function repairOccurrence(requestId, nodeId, componentId) {
     }
 
     node.swapComponent(component);
+    commitUndoStep();
     const classification = await classifyInstance(node);
     figma.ui.postMessage({
       type: "repair-result",
@@ -998,6 +999,17 @@ async function repairOccurrence(requestId, nodeId, componentId) {
         error: formatError(error)
       }
     });
+  }
+}
+
+// Figma does not commit a plugin's changes to undo history by default: its
+// documentation shows one undo taking back two uncommitted plugin actions.
+// Committing after each swap makes each swap its own undo step, which is what
+// "Use Cmd+Z to undo" promises. This follows the documentation; how Cmd+Z
+// behaves in a real file has not been checked by hand.
+function commitUndoStep() {
+  if (typeof figma.commitUndo === "function") {
+    figma.commitUndo();
   }
 }
 
