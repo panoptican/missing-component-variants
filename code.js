@@ -63,7 +63,7 @@ if (typeof figma !== "undefined") {
     }
 
     if (message.type === "go-to-node") {
-      await goToNode(message.nodeId, message.quiet);
+      await goToNode(message.nodeId, message.seq);
       return;
     }
 
@@ -166,11 +166,7 @@ async function runScan(scan) {
   // instance is inspected once, under the first root that reaches it.
   const seenCandidateIds = new Set();
   setSkipInvisibleInstanceChildren(true);
-  const scanContext = {
-    componentSetsByName: buildComponentSetIndex(),
-    componentSetSummaryById: {},
-    siblingVariantsById: {}
-  };
+  const scanContext = createLookupContext();
 
   // Reports a canceled scan once and tells the caller to stop. A superseded
   // scan stops silently: the panel has already moved on to its replacement.
@@ -422,6 +418,19 @@ function setSkipInvisibleInstanceChildren(value) {
   } catch (error) {
     // Older runtimes may not expose this optimization.
   }
+}
+
+// What classifyInstance needs to find component sets by name: an index built
+// with one criteria query per page. Without it every lookup walks the whole
+// document, and an orphan name is looked up once for each way it can be split.
+// Built fresh for each scan, check, and swap, so a renamed or deleted set is
+// never read from a stale index.
+function createLookupContext() {
+  return {
+    componentSetsByName: buildComponentSetIndex(),
+    componentSetSummaryById: {},
+    siblingVariantsById: {}
+  };
 }
 
 function buildComponentSetIndex() {
@@ -911,15 +920,15 @@ function sortOccurrences(occurrences) {
   });
 }
 
-// `quiet` marks a Go to the panel asked for by itself (moving on after a
-// swap). It is echoed back so the panel can leave its status line alone.
-async function goToNode(nodeId, quiet) {
+// `seq` numbers the panel's Go to requests. It is echoed back so the panel can
+// tell an answer to an old request from an answer to its latest one.
+async function goToNode(nodeId, seq) {
   try {
     const node = await figma.getNodeByIdAsync(nodeId);
     if (!node) {
       figma.ui.postMessage({
         type: "go-to-result",
-        payload: { ok: false, nodeId, error: "Node no longer exists." }
+        payload: { ok: false, seq, nodeId, error: "Node no longer exists." }
       });
       return;
     }
@@ -942,7 +951,7 @@ async function goToNode(nodeId, quiet) {
       type: "go-to-result",
       payload: {
         ok: true,
-        quiet: Boolean(quiet),
+        seq,
         nodeId,
         name: node.name,
         focusNodeId: focusNode.id,
@@ -953,7 +962,7 @@ async function goToNode(nodeId, quiet) {
   } catch (error) {
     figma.ui.postMessage({
       type: "go-to-result",
-      payload: { ok: false, nodeId, error: formatError(error) }
+      payload: { ok: false, seq, nodeId, error: formatError(error) }
     });
   }
 }
@@ -972,7 +981,7 @@ async function checkOccurrence(requestId, nodeId) {
       return;
     }
 
-    const classification = await classifyInstance(node);
+    const classification = await classifyInstance(node, createLookupContext());
     figma.ui.postMessage({
       type: "check-result",
       payload: {
@@ -1007,7 +1016,7 @@ async function repairOccurrence(requestId, nodeId, componentId) {
 
     node.swapComponent(component);
     commitUndoStep();
-    const classification = await classifyInstance(node);
+    const classification = await classifyInstance(node, createLookupContext());
     figma.ui.postMessage({
       type: "repair-result",
       payload: {
