@@ -1310,6 +1310,19 @@
       }
     };
 
+    // Whether focus was last moved by the keyboard (Tab, or arrow keys inside
+    // a group) rather than left behind by a click.
+    let focusCameFromKeyboard = false;
+    let swallowSpaceKeyup = false;
+    document.addEventListener("pointerdown", () => {
+      focusCameFromKeyboard = false;
+    }, true);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Tab" || event.key.indexOf("Arrow") === 0) {
+        focusCameFromKeyboard = true;
+      }
+    }, true);
+
     document.addEventListener("keydown", (event) => {
       // The shortcuts belong to the workspace. During a scan findings are
       // already streaming in, but there is nothing on screen to act on.
@@ -1333,20 +1346,38 @@
 
       if (event.code === "Space") {
         const target = event.target instanceof Element ? event.target : null;
-        const row = target ? target.closest("[data-row-id]") : null;
-        if (row) {
-          // On a focused row Space checks that row off, like a list item;
-          // Enter goes to it.
+        // Space belongs to the focused control only when the keyboard put
+        // focus there. A click also leaves focus on the button it pressed,
+        // and that focus survives redraws: someone who clicks "Confirm swap"
+        // and then presses Space means "mark done", not "apply".
+        const control = focusCameFromKeyboard && target
+          ? target.closest("[data-row-id], button, summary, a[href], [role='radio'], [role='separator']")
+          : null;
+        if (control && control.hasAttribute("data-row-id")) {
+          // On a row reached by keyboard Space checks that row off, like a
+          // list item; Enter goes to it.
           event.preventDefault();
-          toggleDone(row.dataset.rowId);
-        } else if (!target || !target.closest("button, summary, a[href], [role='radio'], [role='separator']")) {
-          // Any other focused control keeps Space for itself: it presses a
-          // button and opens a disclosure. Otherwise Space marks done.
+          swallowSpaceKeyup = true;
+          toggleDone(control.dataset.rowId);
+        } else if (!control) {
+          // No control chosen by keyboard: Space marks the active occurrence.
           event.preventDefault();
+          swallowSpaceKeyup = true;
           toggleDone(state.activeId);
         }
+        // Otherwise the control keeps Space: it presses a button, opens a
+        // disclosure, or chooses a replacement.
       }
     });
+
+    // Some browsers press a focused button when Space is released even though
+    // the key press was handled above. Stop that release as well.
+    document.addEventListener("keyup", (event) => {
+      if (event.code === "Space" && swallowSpaceKeyup) {
+        swallowSpaceKeyup = false;
+        event.preventDefault();
+      }
+    }, true);
 
     // Says `text` to screen readers. Setting the same text twice in a row
     // would not be read again, so it is cleared first.

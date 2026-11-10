@@ -880,9 +880,16 @@ e2e("after a failed swap the button is still armed, and one press retries", asyn
   assert.equal(await statusText(page), "Applied. Use Cmd+Z to undo.");
 });
 
-function focusControl(page, selector) {
-  return page.ui((sel) => {
+// Puts keyboard focus on a control, as tabbing to it would. The panel treats
+// focus that arrived by keyboard differently from focus a click left behind,
+// so a real Tab press comes first.
+async function focusControl(page, selector) {
+  await page.ui(() => {
     window.focus();
+    return true;
+  });
+  await page.key("Tab");
+  return page.ui((sel) => {
     document.querySelector(sel).focus();
     return document.activeElement === document.querySelector(sel);
   }, selector);
@@ -1109,4 +1116,39 @@ e2e("a Go to that answers late does not overwrite the background check's message
   await page.click("#rail-go-to");
   await page.waitFor((text) => document.getElementById("status").textContent !== text, { args: [message] });
   assert.equal(await statusText(page), "6 missing variants");
+});
+
+// Found in review of #32 with #38: a click leaves focus on the button it
+// pressed, and that focus now survives redraws.
+e2e("after a mouse click, Space still marks the active occurrence done instead of pressing the button again", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const isActiveDone = () => page.ui(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+
+  // Click "Confirm swap" to arm it, then press Space meaning "mark done".
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  await page.key("Space");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark Badge done" });
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "Space did not apply the armed swap");
+  await page.key("Space");
+  await page.waitFor(() => !document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+
+  // Click a row, move on with N, then Space: the active occurrence is marked,
+  // not the row that was clicked.
+  await clickRow(page, "Loose badge");
+  await page.key("n");
+  await waitForActive(page, "CTA");
+  await page.key("Space");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark CTA done" });
+  assert.equal(await isRowDone(page, "CTA"), true);
+  assert.equal(await isRowDone(page, "Loose badge"), false);
+
+  // Click "Next", then Space: marks done and stays put.
+  await page.click("#rail-next");
+  await waitForActive(page, "Cell 1");
+  await page.key("Space");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark Cell 1 done" });
+  assert.equal(await activeRailName(page), "Cell 1", "Space did not press Next again");
+  assert.equal(await isActiveDone(), true);
 });
