@@ -118,3 +118,16 @@ test("an occurrence directly on a page has no parent to name besides the page", 
   assert.equal(PanelLogic.parentLabel({ pageId: "1:1", parentContext: { id: "2:2", name: "Card", type: "FRAME" } }), "Card");
   assert.equal(PanelLogic.parentLabel({ pageId: "1:1", parentContext: null }), "");
 });
+
+test("a background check resolves an occurrence only when the layer is healthy or gone", () => {
+  const verdict = (payload) => PanelLogic.checkVerdict(payload);
+
+  assert.equal(verdict({ ok: true, present: false }), "resolved");
+  assert.equal(verdict({ ok: true, present: true, classification: "healthy-or-nonvariant-instance" }), "resolved");
+  // Detached, or otherwise no longer an instance: the occurrence is gone.
+  assert.equal(verdict({ ok: true, present: true, classification: "not-instance" }), "resolved");
+  assert.equal(verdict({ ok: true, present: true, stillMissingVariant: true, classification: "missing-variant" }), "still-missing");
+  assert.equal(verdict({ ok: true, present: true, classification: "unknown" }), "broken");
+  assert.equal(verdict({ ok: true, present: true, classification: "missing-main-component" }), "broken");
+  assert.equal(verdict({ ok: false, error: "Boom" }), "error");
+});

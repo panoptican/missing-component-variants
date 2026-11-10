@@ -10,6 +10,9 @@ const path = require("node:path");
 const { launchBrowser, sleep } = require("./support/browser.js");
 
 const SCREENSHOT_DIR = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : null;
+// A little longer than the panel waits after arming a swap before it will
+// apply one. Tests that confirm and then apply pause this long in between.
+const ARM_SETTLE_MS = 450;
 let browser = null;
 
 test.before(async () => {
@@ -783,6 +786,275 @@ e2e("the match score leaves out deleted values that no current property can matc
   );
 });
 
+// Some occurrences have no suggested replacement, because nothing in their
+// set matches the deleted variant. Then nothing is chosen and the swap button
+// waits. Tests that only need a swap to happen choose the first replacement.
+async function chooseReplacementIfNone(page) {
+  const chosen = await page.ui(() => Boolean(document.querySelector(".variant-table-row.selected")));
+  if (!chosen) {
+    await page.click(".variant-table-row");
+    await page.waitFor(() => Boolean(document.querySelector(".variant-table-row.selected")), { label: "a replacement to be chosen" });
+  }
+}
+
+// Arms and applies the swap for the active occurrence, and waits for the answer.
+async function swapActive(page) {
+  await chooseReplacementIfNone(page);
+  const before = await page.host(() => window.figma.__harness.posted("repair-result").length);
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
+  // Applying is a separate decision: the panel ignores a press that comes
+  // straight after arming.
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair");
+  await page.waitFor((count) => window.figma.__harness.posted("repair-result").length > count, { inHost: true, args: [before], label: "the swap answer" });
+}
+
+// #27
+e2e("each swap is committed to undo history as its own step", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await swapActive(page);
+  await swapActive(page);
+
+  const steps = await page.host(() => window.figma.__harness.log.filter((entry) => entry.type === "swap" || entry.type === "commit-undo").map((entry) => entry.type));
+  assert.deepEqual(steps, ["swap", "commit-undo", "swap", "commit-undo"]);
+});
+
+// Found testing in a real file: 51 text cells whose set now holds only
+// "File type icon" variants. The panel starred and preselected one of those.
+e2e("when no variant matches the deleted one, nothing is suggested or preselected", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  // CTA's deleted variant was Style=Ghost; the set has only Primary and Secondary.
+  await clickRow(page, "CTA");
+
+  assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row .star").length), 0, "no variant is starred");
+  assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row.selected").length), 0, "no variant is preselected");
+  assert.equal(await page.ui(() => document.getElementById("repair").disabled), true, "Confirm swap waits for a choice");
+  assert.equal(
+    await page.text(".no-match-note"),
+    "No variant in this set matches the deleted one, so none is suggested. Choose one only if it is a true replacement."
+  );
+  await screenshot(page, "no-matching-variant");
+
+  // Choosing one by hand still works.
+  await page.click(".variant-table-row");
+  await page.waitFor(() => !document.getElementById("repair").disabled, { label: "Confirm swap to be enabled" });
+
+  // An occurrence with a partial match is still starred and preselected.
+  await clickRow(page, "Badge");
+  assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row.selected .star").length), 1);
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".no-match-note"))), false);
+});
+
+// #34
+e2e("the undo guidance stays on the status line after the plugin moves to the next occurrence", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  const goTosBefore = await page.host(() => window.figma.__harness.posted("go-to-result").length);
+  await swapActive(page);
+
+  // The swap moves on to the next occurrence by itself, which runs Go to.
+  await waitForActive(page, "Cell 1");
+  await page.waitFor((count) => window.figma.__harness.posted("go-to-result").length > count, { inHost: true, args: [goTosBefore], label: "the plugin's own Go to" });
+  await waitForGoTo(page, "Cell 1");
+  await sleep(50);
+  assert.equal(await statusText(page), "Applied. Use Cmd+Z to undo.");
+  await screenshot(page, "undo-guidance-after-swap");
+
+  // A Go to the user asks for goes back to the count.
+  await page.click("#rail-go-to");
+  await page.waitFor(() => document.getElementById("status").textContent !== "Applied. Use Cmd+Z to undo.");
+  assert.equal(await statusText(page), "5 missing variants");
+});
+
+// Presses Next and waits for the background check of the occurrence just left.
+async function nextAndWaitForCheck(page) {
+  const before = await page.host(() => window.figma.__harness.posted("check-result").length);
+  await page.click("#rail-next");
+  await page.waitFor((count) => window.figma.__harness.posted("check-result").length > count, { inHost: true, args: [before], label: "the background check answer" });
+  await sleep(50);
+}
+
+function isRowDone(page, name) {
+  return page.ui((title) => {
+    const row = Array.from(document.querySelectorAll(".result-row")).find((candidate) => candidate.querySelector(".row-title").textContent.trim() === title);
+    return row.classList.contains("done");
+  }, name);
+}
+
+// Repairs an instance on the canvas, as a designer would by hand.
+function fixByHand(page, layerName, setName) {
+  return page.host((layer, set) => {
+    const harness = window.figma.__harness;
+    harness.layer(layer).__setMain(harness.componentSet(set).children[0]);
+  }, layerName, setName);
+}
+
+// #35
+e2e("leaving an occurrence that was fixed by hand marks it done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await fixByHand(page, "CTA", "CTA");
+
+  await nextAndWaitForCheck(page);
+  assert.equal(await isRowDone(page, "CTA"), true);
+});
+
+// #35
+e2e("an occurrence whose component set is gone is not marked done by the background check", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  // Renaming the set leaves the instance broken, but no longer a missing
+  // variant of any set the plugin can find.
+  await page.host(() => {
+    window.figma.__harness.componentSet("CTA").name = "Call to action";
+  });
+
+  await nextAndWaitForCheck(page);
+  assert.equal(await isRowDone(page, "CTA"), false, "still broken, so not done");
+  assert.equal(await statusText(page), "CTA is still broken, but no longer reads as a missing variant. Rescan to see what changed.");
+});
+
+// #35
+e2e("the background check does not overrule Mark not done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await fixByHand(page, "CTA", "CTA");
+  // The user marks it done, then decides it is not.
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => !document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+
+  await nextAndWaitForCheck(page);
+  assert.equal(await isRowDone(page, "CTA"), false, "the user's Mark not done stands");
+});
+
+// #35
+e2e("a background check that fails says so instead of staying silent", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  // Let the click's own Go to finish, so the failure lands on the check.
+  await waitForGoTo(page, "CTA");
+  await page.host(() => {
+    window.figma.__harness.failLookupOf = "CTA";
+  });
+
+  await nextAndWaitForCheck(page);
+  assert.equal(await isRowDone(page, "CTA"), false);
+  assert.equal(await statusText(page), "Could not check CTA: Simulated lookup failure");
+});
+
+// #41
+e2e("after a failed swap the button is still armed, and one press retries", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await page.host(() => {
+    window.figma.__harness.failNextSwap = "Simulated swap failure";
+  });
+  await swapActive(page);
+  await page.waitFor(() => document.getElementById("status").textContent.startsWith("Repair failed"));
+
+  assert.equal(await statusText(page), "Repair failed: Simulated swap failure");
+  assert.equal(await page.text("#repair"), "Apply swap to Style=Primary", "the label still says what one press will do");
+  assert.equal(await activeRailName(page), "CTA", "the failed occurrence is still active");
+
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the retry to swap" });
+  assert.equal(await statusText(page), "Applied. Use Cmd+Z to undo.");
+});
+
+// From review: once the swap is applied, failing to re-check it is not a
+// failed swap.
+e2e("a swap that is applied but cannot be re-checked is not reported as failed", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await chooseReplacementIfNone(page);
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
+  await sleep(ARM_SETTLE_MS);
+  // The swap goes through, but reading the file again afterwards fails.
+  await page.host(() => {
+    window.figma.__harness.failNextFind = "Simulated Figma failure";
+  });
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await sleep(50);
+
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "the swap was applied");
+  assert.equal(await statusText(page), "Swap applied, but it could not be re-checked. Rescan to confirm.");
+  assert.equal(await page.text("#repair"), "Confirm swap", "the swap is not left armed for a retry");
+  assert.equal(await activeRailName(page), "CTA", "the occurrence stays listed for the user to judge");
+});
+
+// Found in review, and the same on main. "Apply swap to ..." is drawn where
+// the left part of "Confirm swap" was, so the second click of a double-click
+// lands on it.
+e2e("a double-click on Confirm swap arms it and does not apply the swap", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.ui(() => {
+    window.clicksOnSwapButton = [];
+    document.addEventListener("click", (event) => {
+      if (event.target.closest("#repair")) {
+        window.clicksOnSwapButton.push(event.detail);
+      }
+    }, true);
+    return true;
+  });
+
+  await page.doubleClick("#repair", { fromLeft: 40 });
+  await sleep(150);
+  assert.deepEqual(await page.ui(() => window.clicksOnSwapButton), [1, 2], "both clicks of the gesture reached the swap button");
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "a double-click is one gesture, not a confirmation");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "the swap is armed");
+
+  // A separate click, a moment later, applies it.
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair", { fromLeft: 40 });
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the separate click to swap" });
+});
+
+e2e("a second press straight after arming is ignored, by mouse or keyboard", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const swaps = () => page.host(() => window.figma.__harness.swaps().length);
+
+  // Two single clicks faster than anyone could read the armed button.
+  await page.click("#repair", { fromLeft: 40 });
+  await page.click("#repair", { fromLeft: 40 });
+  await sleep(150);
+  assert.equal(await swaps(), 0);
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "still armed");
+
+  // The same with two quick Enter presses.
+  await page.click("#cancel-swap");
+  await page.waitFor(() => !document.getElementById("cancel-swap"));
+  await page.ui(() => {
+    window.focus();
+    document.getElementById("repair").focus();
+    return true;
+  });
+  await page.key("Enter");
+  await page.key("Enter");
+  await sleep(150);
+  assert.equal(await swaps(), 0);
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "armed by the first press");
+
+  await sleep(ARM_SETTLE_MS);
+  await page.key("Enter");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "a later press to swap" });
+});
+
 // Found in review of #32: focus now survives a redraw, so key repeat reaches
 // the rebuilt button.
 e2e("holding Enter on Confirm swap arms it and does nothing more", async () => {
@@ -803,4 +1075,71 @@ e2e("holding Enter on Confirm swap arms it and does nothing more", async () => {
   // A second, separate press applies it: two presses, as with two clicks.
   await page.key("Enter");
   await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the second press to swap" });
+});
+
+// Waits until every Go to the panel has asked for has been answered.
+function waitForGoToIdle(page) {
+  return page.waitFor(() => {
+    const harness = window.figma.__harness;
+    return harness.received("go-to-node").length === harness.posted("go-to-result").length;
+  }, { inHost: true, label: "pending Go to answers" });
+}
+
+// Found in review: a swap's answer must not move a user who has moved on.
+e2e("a swap answer that arrives after the user moved on leaves them where they are", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  assert.equal(await activeRailName(page), "Badge");
+  await waitForGoToIdle(page);
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  // The main thread is slow to reach Badge, so the swap and its answer come late.
+  await page.host(() => window.figma.__harness.holdLookupsOf("Badge"));
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
+
+  await clickRow(page, "Cell 2");
+  await waitForGoTo(page, "Cell 2");
+  await page.click(".variant-table-row:not(.selected)");
+  const chosen = await page.ui(() => document.querySelector(".variant-table-row.selected").dataset.variantId);
+
+  await page.host(() => window.figma.__harness.releaseLookups());
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await sleep(100);
+
+  assert.equal(await activeRailName(page), "Cell 2", "the user's occurrence is still active");
+  assert.equal(await page.ui(() => document.querySelector(".variant-table-row.selected").dataset.variantId), chosen, "and so is their replacement choice");
+  assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Cell 2"], "the canvas did not move");
+  assert.deepEqual(await rowNames(page), ["Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"], "the repaired occurrence left the list");
+});
+
+// Found in review: the check's message must outlive a Go to already under way.
+e2e("a Go to that answers late does not overwrite the background check's message", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+  await page.host(() => {
+    const harness = window.figma.__harness;
+    harness.componentSet("CTA").name = "Call to action";
+    harness.holdPageSwitches();
+  });
+
+  // Next sends a Go to (held) and the check, which answers first.
+  await page.click("#rail-next");
+  await page.waitFor(() => window.figma.__harness.posted("check-result").length === 1, { inHost: true });
+  const message = "CTA is still broken, but no longer reads as a missing variant. Rescan to see what changed.";
+  await page.waitFor((text) => document.getElementById("status").textContent === text, { args: [message] });
+
+  const goTosBefore = await page.host(() => window.figma.__harness.posted("go-to-result").length);
+  await page.host(() => window.figma.__harness.releasePageSwitches());
+  await page.waitFor((count) => window.figma.__harness.posted("go-to-result").length > count, { inHost: true, args: [goTosBefore] });
+  await sleep(50);
+  assert.equal(await statusText(page), message);
+
+  // The next Go to the user asks for shows the count again.
+  await page.click("#rail-go-to");
+  await page.waitFor((text) => document.getElementById("status").textContent !== text, { args: [message] });
+  assert.equal(await statusText(page), "6 missing variants");
 });

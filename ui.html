@@ -699,6 +699,14 @@
       }
     }
 
+    .no-match-note {
+      margin: 0;
+      padding: 7px 8px;
+      border: 1px solid var(--figma-color-border-warning, var(--figma-color-border));
+      border-radius: 6px;
+      background: var(--figma-color-bg-secondary);
+    }
+
     .variant-list {
       display: grid;
       gap: 8px;
@@ -1032,6 +1040,26 @@
         return findings[0] ? findings[0].id : null;
       }
 
+      // What a background check of a listed occurrence means. "Not a missing
+      // variant any more" is not the same as repaired: an occurrence whose
+      // component set was renamed or deleted reads as unknown and is still
+      // broken. Only a healthy layer, or one that is gone, counts as resolved.
+      function checkVerdict(payload) {
+        if (payload.ok === false) {
+          return "error";
+        }
+        if (!payload.present) {
+          return "resolved";
+        }
+        if (payload.stillMissingVariant) {
+          return "still-missing";
+        }
+        if (payload.classification === "healthy-or-nonvariant-instance" || payload.classification === "not-instance") {
+          return "resolved";
+        }
+        return "broken";
+      }
+
       // What the excluded footer reports: instances the scan looked at and
       // could not list. Healthy instances are not excluded, and missing
       // variants are in the queue, so neither is counted.
@@ -1053,6 +1081,7 @@
       }
 
       return {
+        checkVerdict,
         chooseActiveAfterScan,
         formatCount,
         groupFindings,
@@ -1099,6 +1128,9 @@
       findings: [],
       diagnostics: [],
       doneById: {},
+      // Occurrences the user marked not done by hand. The background check
+      // does not mark these done again.
+      keepNotDoneById: {},
       activeId: null,
       // The occurrence that was active when the current scan started.
       previousActiveId: null,
@@ -1110,6 +1142,13 @@
       collapsedGroups: {},
       collapsedSubgroups: {},
       pendingSwap: null,
+      // The request id of a swap sent to the main thread and not yet answered.
+      swapRequestId: null,
+      // Go to requests are numbered. A status message that must be read (the
+      // undo guidance, a failed check) is held through the Go to requests
+      // already sent when it was written: their answers do not replace it.
+      goToSeq: 0,
+      statusHeldThroughGoTo: 0,
       diagnosticsExpanded: false,
       rawOrphanOpen: false,
       resultsWidth: 42
@@ -1221,7 +1260,11 @@
 
       if (message.type === "go-to-result") {
         if (message.payload.ok) {
-          status.textContent = findingsStatusText();
+          // An answer to a Go to that was already under way when a held
+          // message was written must not replace it a moment later.
+          if (!(message.payload.seq <= state.statusHeldThroughGoTo)) {
+            status.textContent = findingsStatusText();
+          }
         } else {
           status.textContent = message.payload.error;
         }
@@ -1885,6 +1928,7 @@
           <div class="section">
             <h3>Replacement</h3>
             <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.</p>
+            ${renderNoMatchNote(item)}
             ${renderVariantTable(item)}
           </div>
           <div class="section">
@@ -1900,6 +1944,16 @@
           ${renderConfirmSwapRow(item)}
         </div>
       `;
+    }
+
+    // Nothing in the set matches the deleted variant, so nothing is suggested
+    // or preselected. Say why: an empty choice with no explanation looks like
+    // a fault, and a swap here changes what the instance is.
+    function renderNoMatchNote(item) {
+      if (item.suggestedVariantId || (item.siblingVariants || []).length === 0) {
+        return "";
+      }
+      return `<p class="no-match-note">No variant in this set matches the deleted one, so none is suggested. Choose one only if it is a true replacement.</p>`;
     }
 
     function renderVariantTable(item) {
@@ -1955,6 +2009,11 @@
       }
       const variant = (item.siblingVariants || []).find((candidate) => candidate.id === state.selectedVariantId);
       const variantName = variant ? variant.name : "selected variant";
+      if (state.swapRequestId) {
+        // Not `disabled`: a disabled button drops keyboard focus, and the
+        // answer arrives in a moment. repairActive() ignores presses meanwhile.
+        return `<button class="primary" id="repair" aria-disabled="true">Applying…</button>`;
+      }
       return `
         <div class="confirm-row">
           <button class="primary" id="repair">Apply swap to ${escapeHtml(variantName)}</button>
@@ -2069,7 +2128,7 @@
       bind("rail-toggle-done", () => toggleDone(state.activeId));
       bind("rail-previous", () => previousItem());
       bind("rail-next", () => nextItem());
-      bind("repair", () => repairActive());
+      bind("repair", (event) => repairActive(event));
       bind("cancel-swap", () => {
         state.pendingSwap = null;
         render();
@@ -2256,11 +2315,23 @@
       selectSuggestedVariantForActive();
       state.pendingSwap = null;
       if (navigate && id) {
-        parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: id } }, "*");
+        requestGoTo(id);
       }
       // The newly active row may sit in a collapsed group or out of view.
       expandActiveContainers();
       render({ revealActive: true });
+    }
+
+    function requestGoTo(nodeId) {
+      state.goToSeq += 1;
+      parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId, seq: state.goToSeq } }, "*");
+    }
+
+    // Writes a status message that the Go to requests sent so far will not
+    // overwrite when they answer. The next Go to the user asks for will.
+    function holdStatus(text) {
+      status.textContent = text;
+      state.statusHeldThroughGoTo = state.goToSeq;
     }
 
     function activeItem() {
@@ -2276,7 +2347,15 @@
       if (!id) {
         return;
       }
-      state.doneById[id] = !state.doneById[id];
+      const nowDone = !state.doneById[id];
+      state.doneById[id] = nowDone;
+      // An explicit "not done" is the user's decision; remember it so the
+      // background check does not overrule it.
+      if (nowDone) {
+        delete state.keepNotDoneById[id];
+      } else {
+        state.keepNotDoneById[id] = true;
+      }
       render();
     }
 
@@ -2301,9 +2380,22 @@
     function handleCheckResult(payload) {
       const action = state.pendingChecks[payload.requestId];
       delete state.pendingChecks[payload.requestId];
-      if (action === "auto-check" && !payload.stillMissingVariant) {
-        state.doneById[payload.nodeId] = true;
-        render();
+      const item = state.findings.find((finding) => finding.id === payload.nodeId);
+      // No listed occurrence: the list has moved on since the check was sent.
+      if (action !== "auto-check" || !item) {
+        return;
+      }
+
+      const verdict = PanelLogic.checkVerdict(payload);
+      if (verdict === "resolved") {
+        if (!state.keepNotDoneById[item.id]) {
+          state.doneById[item.id] = true;
+          render();
+        }
+      } else if (verdict === "broken") {
+        holdStatus(`${item.name} is still broken, but no longer reads as a missing variant. Rescan to see what changed.`);
+      } else if (verdict === "error") {
+        holdStatus(`Could not check ${item.name}: ${payload.error}`);
       }
     }
 
@@ -2319,20 +2411,43 @@
       return PanelLogic.nextUnresolvedAfter(state.findings, state.doneById, id);
     }
 
-    function repairActive() {
+    // How long after arming a swap the panel ignores a press on the armed
+    // button. Long enough to cover a double-click, shorter than it takes to
+    // read "Apply swap to ..." and decide.
+    const ARM_SETTLE_MS = 400;
+
+    // Arming a swap and applying it are two decisions. A double-click is one
+    // gesture, and its second click lands on "Apply swap to ..." because that
+    // button is drawn where "Confirm swap" was. So a press that belongs to the
+    // gesture that armed the swap does not apply it: the second or later click
+    // of a multi-click (the browser counts those in `event.detail`), or any
+    // press, by mouse or keyboard, in the moment after arming.
+    function isPartOfArmingGesture(event) {
+      const multiClick = Boolean(event) && event.detail > 1;
+      return multiClick || Date.now() - state.pendingSwap.armedAt < ARM_SETTLE_MS;
+    }
+
+    function repairActive(event) {
       const item = activeItem();
-      if (!item || !state.selectedVariantId) {
+      // One swap at a time: a second press while one is in flight does nothing.
+      if (!item || !state.selectedVariantId || state.swapRequestId) {
         return;
       }
       const pending = state.pendingSwap
         && state.pendingSwap.nodeId === item.id
         && state.pendingSwap.variantId === state.selectedVariantId;
       if (!pending) {
-        state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId };
+        state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId, armedAt: Date.now() };
         render();
         return;
       }
+      if (isPartOfArmingGesture(event)) {
+        return;
+      }
       const requestId = String(Date.now());
+      // The swap stays armed until the answer arrives. If it fails, the
+      // button still says "Apply swap to ..." and one press retries.
+      state.swapRequestId = requestId;
       parent.postMessage({
         pluginMessage: {
           type: "repair-occurrence",
@@ -2341,33 +2456,51 @@
           componentId: state.selectedVariantId
         }
       }, "*");
-      state.pendingSwap = null;
+      render();
     }
 
     function handleRepairResult(payload) {
+      state.swapRequestId = null;
+      // Is the user still on the occurrence this answer is about? If they have
+      // gone to another occurrence, back to scan options, or started a rescan,
+      // the answer still updates the list, but it must not move them or the canvas.
+      const stillThere = state.activeId === payload.nodeId && currentScreen() === "workspace";
       if (!payload.ok) {
         status.textContent = `Repair failed: ${payload.error}`;
+        render();
         return;
       }
 
-      if (!payload.stillMissingVariant) {
+      if (state.pendingSwap && state.pendingSwap.nodeId === payload.nodeId) {
+        state.pendingSwap = null;
+      }
+      if (payload.unverified) {
+        // Applied, but the main thread could not look at it again, so whether
+        // it is repaired is unknown. It stays listed for the user to judge.
+        status.textContent = "Swap applied, but it could not be re-checked. Rescan to confirm.";
+      } else if (!payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
-        const nextId = nextUnresolvedIdAfter(payload.nodeId);
+        const nextId = stillThere ? nextUnresolvedIdAfter(payload.nodeId) : null;
         const index = state.findings.findIndex((item) => item.id === payload.nodeId);
         if (index >= 0) {
           state.findings.splice(index, 1);
         }
-        state.activeId = nextId;
-        selectSuggestedVariantForActive();
-        status.textContent = "Applied. Use Cmd+Z to undo.";
-        if (nextId) {
-          parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId } }, "*");
+        if (stillThere) {
+          state.activeId = nextId;
+          selectSuggestedVariantForActive();
+          if (nextId) {
+            requestGoTo(nextId);
+          }
         }
+        // Held through the Go to above, which the plugin sent by itself.
+        holdStatus("Applied. Use Cmd+Z to undo.");
       } else {
         status.textContent = "Swap applied, but this occurrence is still detected.";
       }
-      expandActiveContainers();
-      render({ revealActive: true });
+      if (stillThere) {
+        expandActiveContainers();
+      }
+      render({ revealActive: stillThere });
     }
 
     function bind(id, handler) {
