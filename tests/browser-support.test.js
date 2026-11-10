@@ -17,3 +17,22 @@ test("a browser that fails to start is cleaned up, so the test run can end", asy
   }
   assert.equal(process.getActiveResourcesInfo().includes("TCPServerWrap"), false, "the static server is closed");
 });
+
+test("a request still waiting when the browser goes away fails instead of hanging", async (t) => {
+  const browser = await launchBrowser();
+  if (!browser) {
+    t.skip("Chrome not found. Set CHROME_PATH to run this test.");
+    return;
+  }
+  const page = await browser.open("/tests/harness/index.html?scenario=basic");
+
+  // A request Chrome will never answer.
+  const never = page.host(() => new Promise(() => {}));
+  const outcome = Promise.race([
+    never.then(() => "answered", (error) => `failed: ${error.message}`),
+    sleep(3000).then(() => "still waiting")
+  ]);
+  await browser.close();
+
+  assert.match(await outcome, /^failed: .*connection to Chrome closed/);
+});
