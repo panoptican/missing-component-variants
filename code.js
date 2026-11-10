@@ -152,11 +152,7 @@ async function runScan(scan) {
   // instance is inspected once, under the first root that reaches it.
   const seenCandidateIds = new Set();
   setSkipInvisibleInstanceChildren(true);
-  const scanContext = {
-    componentSetsByName: buildComponentSetIndex(),
-    componentSetSummaryById: {},
-    siblingVariantsById: {}
-  };
+  const scanContext = createLookupContext();
 
   // Reports a canceled scan once and tells the caller to stop. A superseded
   // scan stops silently: the panel has already moved on to its replacement.
@@ -408,6 +404,19 @@ function setSkipInvisibleInstanceChildren(value) {
   } catch (error) {
     // Older runtimes may not expose this optimization.
   }
+}
+
+// What classifyInstance needs to find component sets by name: an index built
+// with one criteria query per page. Without it every lookup walks the whole
+// document, and an orphan name is looked up once for each way it can be split.
+// Built fresh for each scan, check, and swap, so a renamed or deleted set is
+// never read from a stale index.
+function createLookupContext() {
+  return {
+    componentSetsByName: buildComponentSetIndex(),
+    componentSetSummaryById: {},
+    siblingVariantsById: {}
+  };
 }
 
 function buildComponentSetIndex() {
@@ -958,7 +967,7 @@ async function checkOccurrence(requestId, nodeId) {
       return;
     }
 
-    const classification = await classifyInstance(node);
+    const classification = await classifyInstance(node, createLookupContext());
     figma.ui.postMessage({
       type: "check-result",
       payload: {
@@ -993,7 +1002,7 @@ async function repairOccurrence(requestId, nodeId, componentId) {
 
     node.swapComponent(component);
     commitUndoStep();
-    const classification = await classifyInstance(node);
+    const classification = await classifyInstance(node, createLookupContext());
     figma.ui.postMessage({
       type: "repair-result",
       payload: {
