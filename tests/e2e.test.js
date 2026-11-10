@@ -933,6 +933,29 @@ e2e("after a failed swap the button is still armed, and one press retries", asyn
   assert.equal(await statusText(page), "Applied. Use Cmd+Z to undo.");
 });
 
+// From review: once the swap is applied, failing to re-check it is not a
+// failed swap.
+e2e("a swap that is applied but cannot be re-checked is not reported as failed", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
+  await sleep(ARM_SETTLE_MS);
+  // The swap goes through, but reading the file again afterwards fails.
+  await page.host(() => {
+    window.figma.__harness.failNextFind = "Simulated Figma failure";
+  });
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await sleep(50);
+
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "the swap was applied");
+  assert.equal(await statusText(page), "Swap applied, but it could not be re-checked. Rescan to confirm.");
+  assert.equal(await page.text("#repair"), "Confirm swap", "the swap is not left armed for a retry");
+  assert.equal(await activeRailName(page), "CTA", "the occurrence stays listed for the user to judge");
+});
+
 // Found in review, and the same on main. "Apply swap to ..." is drawn where
 // the left part of "Confirm swap" was, so the second click of a double-click
 // lands on it.

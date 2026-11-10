@@ -944,14 +944,25 @@ async function repairOccurrence(requestId, nodeId, componentId) {
 
     node.swapComponent(component);
     commitUndoStep();
-    const classification = await classifyInstance(node, createLookupContext());
+    // The swap is done. Anything that goes wrong from here is a failure to
+    // re-check it, not a failure to repair. Reporting "failed" would invite a
+    // retry on an occurrence that is already swapped.
+    let stillMissingVariant = false;
+    let unverified = false;
+    try {
+      const classification = await classifyInstance(node, createLookupContext());
+      stillMissingVariant = classification.classification === "missing-variant" && classification.repairable;
+    } catch (error) {
+      unverified = true;
+    }
     figma.ui.postMessage({
       type: "repair-result",
       payload: {
         requestId,
         nodeId,
         ok: true,
-        stillMissingVariant: classification.classification === "missing-variant" && classification.repairable
+        stillMissingVariant,
+        unverified
       }
     });
   } catch (error) {
