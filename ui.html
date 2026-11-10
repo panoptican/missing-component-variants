@@ -1044,6 +1044,7 @@
       scope: "current-page",
       selectedPageIds: new Set(),
       scanStatus: "idle",
+      scanId: 0,
       findings: [],
       diagnostics: [],
       doneById: {},
@@ -1079,19 +1080,14 @@
         requestLaunchResize();
       }
 
+      // The panel listens only to the scan it last asked for. Anything else
+      // comes from a scan that has been replaced, and would mix into this one.
+      if (message.type.indexOf("scan-") === 0 && message.payload.scanId !== state.scanId) {
+        return;
+      }
+
       if (message.type === "scan-started") {
-        state.scanStatus = "scanning";
-        state.findings = [];
-        state.diagnostics = [];
-        state.activeId = null;
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
-        state.pendingSwap = null;
-        state.selectedVariantId = null;
-        state.collapsedSubgroups = {};
-        state.diagnosticsExpanded = false;
-        state.loadingTitle = "Loading instances";
-        state.loadingDetail = "Checking instances before results appear.";
-        status.textContent = state.loadingDetail;
         render();
       }
 
@@ -1988,21 +1984,46 @@
     }
 
     function startScan() {
+      // A scan is already starting or running; a second press must not start another.
+      if (state.scanStatus === "scanning") {
+        return;
+      }
       const pageIds = state.scope === "whole-file" ? Array.from(state.selectedPageIds) : [];
       if (state.scope === "whole-file" && pageIds.length === 0) {
         status.textContent = "Choose at least one page.";
         return;
       }
+      state.scanId += 1;
+      resetForScan();
+      // Show the loading screen at once. On a large file the main thread can
+      // take a moment to answer, and "Start scan" must not stay pressable.
+      render();
       requestWindowResize(windowSize.defaultWidth, windowSize.defaultHeight);
       parent.postMessage({
         pluginMessage: {
           type: "start-scan",
           payload: {
+            scanId: state.scanId,
             scope: state.scope,
             pageIds
           }
         }
       }, "*");
+    }
+
+    function resetForScan() {
+      state.scanStatus = "scanning";
+      state.findings = [];
+      state.diagnostics = [];
+      state.activeId = null;
+      state.skippedNestedInstances = 0;
+      state.pendingSwap = null;
+      state.selectedVariantId = null;
+      state.collapsedSubgroups = {};
+      state.diagnosticsExpanded = false;
+      state.loadingTitle = "Loading instances";
+      state.loadingDetail = "Checking instances before results appear.";
+      status.textContent = state.loadingDetail;
     }
 
     function appendFindings(findings) {

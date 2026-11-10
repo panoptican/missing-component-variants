@@ -92,14 +92,26 @@ async function postLaunchState() {
 }
 
 function startScan(payload) {
+  // One scan runs at a time. A newer request supersedes a running scan, which
+  // then stops without reporting, so two scans never report into one panel.
+  if (activeScan) {
+    activeScan.canceled = true;
+    activeScan.superseded = true;
+  }
+
   const scan = {
-    id: Date.now(),
+    // The panel names each scan it asks for and ignores messages about any other.
+    id: payload.scanId !== undefined ? payload.scanId : Date.now(),
     canceled: false,
+    superseded: false,
     scope: payload.scope,
     pageIds: payload.pageIds || []
   };
   activeScan = scan;
   runScan(scan).catch((error) => {
+    if (scan.superseded) {
+      return;
+    }
     figma.ui.postMessage({
       type: "scan-error",
       payload: {
@@ -107,6 +119,10 @@ function startScan(payload) {
         error: formatError(error)
       }
     });
+  }).then(() => {
+    if (activeScan === scan) {
+      activeScan = null;
+    }
   });
 }
 
@@ -128,6 +144,26 @@ async function runScan(scan) {
     siblingVariantsById: {}
   };
 
+  // Reports a canceled scan once and tells the caller to stop. A superseded
+  // scan stops silently: the panel has already moved on to its replacement.
+  function stopIfCanceled() {
+    if (!scan.canceled) {
+      return false;
+    }
+    if (!scan.superseded) {
+      figma.ui.postMessage({
+        type: "scan-canceled",
+        payload: {
+          scanId: scan.id,
+          findings,
+          diagnostics,
+          skippedNestedInstances
+        }
+      });
+    }
+    return true;
+  }
+
   figma.ui.postMessage({
     type: "scan-started",
     payload: {
@@ -141,16 +177,7 @@ async function runScan(scan) {
   await waitForUi();
 
   for (let rootIndex = 0; rootIndex < roots.length; rootIndex += 1) {
-    if (scan.canceled) {
-      figma.ui.postMessage({
-        type: "scan-canceled",
-        payload: {
-          scanId: scan.id,
-          findings,
-          diagnostics,
-          skippedNestedInstances
-        }
-      });
+    if (stopIfCanceled()) {
       return;
     }
 
@@ -162,16 +189,7 @@ async function runScan(scan) {
     skippedNestedInstances += candidates.skippedNestedInstances;
 
     for (let index = 0; index < candidates.length; index += 1) {
-      if (scan.canceled) {
-        figma.ui.postMessage({
-          type: "scan-canceled",
-          payload: {
-            scanId: scan.id,
-            findings,
-            diagnostics,
-            skippedNestedInstances
-          }
-        });
+      if (stopIfCanceled()) {
         return;
       }
 
@@ -193,6 +211,10 @@ async function runScan(scan) {
         await waitForUi();
       }
     }
+  }
+
+  if (stopIfCanceled()) {
+    return;
   }
 
   const sortedFindings = sortOccurrences(findings);
