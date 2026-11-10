@@ -77,6 +77,9 @@
     failNextSwap: null,
     // The next check of a node (classification) throws this message, once.
     failNextMainComponentRead: null,
+    // Run once, at the start of the next getNodeByIdAsync: lets a test change
+    // the file while the main thread is in the middle of a lookup.
+    beforeNextLookup: null,
     uiSize: null,
     // A layer on the current page, by name. Component sets on other pages
     // often share a name with their instances.
@@ -347,6 +350,11 @@
       },
       async loadAllPagesAsync() {},
       async getNodeByIdAsync(id) {
+        if (harness.beforeNextLookup) {
+          const run = harness.beforeNextLookup;
+          harness.beforeNextLookup = null;
+          run();
+        }
         const node = nodesById.get(id);
         return node && !node.removed ? node : null;
       },
