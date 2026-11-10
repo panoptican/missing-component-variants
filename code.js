@@ -13,9 +13,17 @@ let activeScan = null;
 // so a rescan cannot read the selection again; it reuses these roots.
 let lastSelectionRootIds = null;
 let lastGoToNodeId = null;
+// The page the most recent "Current page" scan covered. The user can move to
+// another page while results are showing; a rescan still means this one.
+let lastScannedPageId = null;
 
 if (typeof figma !== "undefined") {
   figma.showUI(__html__, { width: PLUGIN_SIZE.width, height: PLUGIN_SIZE.height, themeColors: true });
+
+  // Scan options shows how many layers are selected and disables "Selection"
+  // when none are. Keep that current while the panel is open.
+  figma.on("selectionchange", postSelectionState);
+  figma.on("currentpagechange", postSelectionState);
 
   figma.ui.onmessage = async (message) => {
     if (message.type === "ui-ready") {
@@ -93,6 +101,15 @@ async function postLaunchState() {
   });
 }
 
+function postSelectionState() {
+  figma.ui.postMessage({
+    type: "selection-state",
+    payload: {
+      selectionCount: figma.currentPage.selection.length
+    }
+  });
+}
+
 function startScan(payload) {
   const scan = {
     // The panel names each scan it asks for and listens only to that one. It
@@ -102,8 +119,9 @@ function startScan(payload) {
     canceled: false,
     scope: payload.scope,
     pageIds: payload.pageIds || [],
-    // A rescan repeats the scan before it, including which layers it covered.
-    reuseSelection: Boolean(payload.reuseSelection)
+    // A rescan repeats the scan before it: the same layers, or the same page,
+    // whatever is selected or showing now.
+    rescan: Boolean(payload.rescan)
   };
   activeScan = scan;
   runScan(scan).catch((error) => {
@@ -223,7 +241,7 @@ async function runScan(scan) {
 
 async function getScanRoots(scan) {
   if (scan.scope === "selection") {
-    if (scan.reuseSelection && lastSelectionRootIds) {
+    if (scan.rescan && lastSelectionRootIds) {
       const roots = await getNodesByIds(lastSelectionRootIds);
       if (roots.length === 0) {
         throw new Error("The layers from the original selection no longer exist. Choose what to scan again.");
@@ -238,6 +256,15 @@ async function getScanRoots(scan) {
   }
 
   if (scan.scope === "current-page") {
+    if (scan.rescan && lastScannedPageId) {
+      const page = figma.root.children.find((candidate) => candidate.id === lastScannedPageId);
+      if (!page) {
+        throw new Error("The page that was scanned no longer exists. Choose what to scan again.");
+      }
+      return [page];
+    }
+
+    lastScannedPageId = figma.currentPage.id;
     return [figma.currentPage];
   }
 

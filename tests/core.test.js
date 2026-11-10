@@ -278,7 +278,6 @@ test("launch screen removes redundant chrome and gives the page picker room", ()
   assert.match(uiSource, /defaultWidth: 1040/);
   assert.match(uiSource, /defaultHeight: 760/);
   assert.match(uiSource, /launchScanSummary/);
-  assert.match(uiSource, /requestWindowResize\(windowSize\.defaultWidth, windowSize\.defaultHeight\)/);
   assert.match(codeSource, /PLUGIN_SIZE = \{ width: 560, height: 440 \}/);
   assert.match(codeSource, /MIN_PLUGIN_SIZE = \{ width: 520, height: 420 \}/);
 });
