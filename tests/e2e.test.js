@@ -158,3 +158,25 @@ e2e("a frame and an instance inside it, both selected, list the instance once", 
   assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
   assert.equal(await statusText(page), "2 missing variants");
 });
+
+// #30
+e2e("the excluded footer leaves out healthy instances and counts nested instances on their own", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+
+  // "Lost icon" has no main component and "Contact form" matches no set.
+  // Healthy instances are not counted.
+  assert.equal(await page.text(".diagnostics-header span"), "2 excluded or unknown instances");
+  // One nested instance inside Badge, two inside Healthy badge; their text
+  // layers are not instances and are not counted.
+  assert.equal(await page.text(".diagnostics-note"), "3 nested instances not scanned");
+
+  await page.click("#show-diagnostics");
+  await page.waitFor(() => Boolean(document.querySelector(".diagnostics-table")));
+  const rows = await page.ui(() => Array.from(document.querySelectorAll(".diagnostics-row")).map((row) => Array.from(row.children).map((cell) => cell.textContent.trim())));
+  assert.deepEqual(rows, [
+    ["Main component is missing. Only missing variants can be repaired here.", "1"],
+    ["No component set with a matching name is in this file.", "1"]
+  ]);
+  await screenshot(page, "excluded-footer");
+});

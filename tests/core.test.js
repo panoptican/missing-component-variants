@@ -142,9 +142,6 @@ test("queue workflow UI moves immediately and auto-checks the previous occurrenc
 test("diagnostic surface keeps excluded cases visible outside the main queue", () => {
   assert.match(uiSource, /excluded or unknown instance/);
   assert.match(uiSource, /id="show-diagnostics" class="link" type="button">Show<\/button>/);
-  assert.match(uiSource, /classification !== "missing-variant"/);
-  assert.match(uiSource, /const totalExcluded = excluded\.length \+ skippedCount/);
-  assert.match(uiSource, /reasonCounts\.set\("skipped nested contents", skippedCount\)/);
   assert.ok(uiSource.includes(`bind("show-diagnostics", () => {
         state.diagnosticsExpanded = true;
         renderWorkspace({ preserveResultsScroll: true });
