@@ -164,7 +164,7 @@ async function runScan(scan) {
   let pendingFindings = [];
   // Selected layers can overlap (a frame and an instance inside it). Each
   // instance is inspected once, under the first root that reaches it.
-  const seenCandidateIds = new Set();
+  const seenInstances = createSeenInstances();
   setSkipInvisibleInstanceChildren(true);
   const scanContext = createLookupContext();
 
@@ -210,7 +210,7 @@ async function runScan(scan) {
     postScanProgress(scan.id, [], scannedCount, rootIndex + 1, roots.length, skippedNestedInstances, getNodeLabel(roots[rootIndex]));
     await waitForUi();
 
-    const candidates = getScanCandidates(roots[rootIndex], order, seenCandidateIds);
+    const candidates = getScanCandidates(roots[rootIndex], order, seenInstances);
     order += candidates.length;
     skippedNestedInstances += candidates.skippedNestedInstances;
 
@@ -306,7 +306,14 @@ async function restoreScanSelection() {
     if (selection.length !== 1 || selection[0].id !== lastGoToNodeId) {
       return;
     }
-    const roots = (await getNodesByIds(lastSelectionRootIds)).filter((node) => findPageForNode(node) === figma.currentPage);
+    const found = await getNodesByIds(lastSelectionRootIds);
+    // The lookup takes time. Check again: the user may have selected
+    // something else, or changed page, while it ran.
+    const current = figma.currentPage.selection;
+    if (current.length !== 1 || current[0].id !== lastGoToNodeId) {
+      return;
+    }
+    const roots = found.filter((node) => findPageForNode(node) === figma.currentPage);
     if (roots.length > 0) {
       figma.currentPage.selection = roots;
     }
@@ -352,7 +359,14 @@ function collectScanNodes(roots) {
   }
 }
 
-function getScanCandidates(root, firstOrder, seenCandidateIds) {
+// Which instances a scan has dealt with so far, across roots that may overlap.
+// Inspected and skipped are kept apart: an instance skipped as nested inside
+// one root must still be inspected if the user also selected it directly.
+function createSeenInstances() {
+  return { inspected: new Set(), nested: new Set() };
+}
+
+function getScanCandidates(root, firstOrder, seen) {
   const matches = [];
   const rawMatches = root.type === "INSTANCE"
     ? [root].concat(findInstances(root))
@@ -361,18 +375,21 @@ function getScanCandidates(root, firstOrder, seenCandidateIds) {
 
   for (let index = 0; index < rawMatches.length; index += 1) {
     const node = rawMatches[index];
-    if (seenCandidateIds && seenCandidateIds.has(node.id)) {
-      continue;
-    }
-    if (seenCandidateIds) {
-      seenCandidateIds.add(node.id);
-    }
 
     if (node !== root && hasInstanceAncestorBeforeRoot(node, root)) {
       // Instances inside another instance are not scanned. Count each one
       // once, as an instance; its own layers are not instances.
-      skippedNestedInstances += 1;
-    } else {
+      if (!seen.inspected.has(node.id) && !seen.nested.has(node.id)) {
+        seen.nested.add(node.id);
+        skippedNestedInstances += 1;
+      }
+    } else if (!seen.inspected.has(node.id)) {
+      seen.inspected.add(node.id);
+      // Counted as skipped under an earlier root, but selected directly, so
+      // it is scanned after all and no longer counts as skipped.
+      if (seen.nested.delete(node.id)) {
+        skippedNestedInstances -= 1;
+      }
       matches.push({
         node,
         order: firstOrder + matches.length

@@ -2302,7 +2302,7 @@
       bind("rail-toggle-done", () => toggleDone(state.activeId));
       bind("rail-previous", () => previousItem());
       bind("rail-next", () => nextItem());
-      bind("repair", () => repairActive());
+      bind("repair", (event) => repairActive(event));
       bind("cancel-swap", () => {
         state.pendingSwap = null;
         render();
@@ -2644,7 +2644,23 @@
       return PanelLogic.nextUnresolvedAfter(state.findings, state.doneById, id);
     }
 
-    function repairActive() {
+    // How long after arming a swap the panel ignores a press on the armed
+    // button. Long enough to cover a double-click, shorter than it takes to
+    // read "Apply swap to ..." and decide.
+    const ARM_SETTLE_MS = 400;
+
+    // Arming a swap and applying it are two decisions. A double-click is one
+    // gesture, and its second click lands on "Apply swap to ..." because that
+    // button is drawn where "Confirm swap" was. So a press that belongs to the
+    // gesture that armed the swap does not apply it: the second or later click
+    // of a multi-click (the browser counts those in `event.detail`), or any
+    // press, by mouse or keyboard, in the moment after arming.
+    function isPartOfArmingGesture(event) {
+      const multiClick = Boolean(event) && event.detail > 1;
+      return multiClick || Date.now() - state.pendingSwap.armedAt < ARM_SETTLE_MS;
+    }
+
+    function repairActive(event) {
       const item = activeItem();
       // One swap at a time: a second press while one is in flight does nothing.
       if (!item || !state.selectedVariantId || state.swapRequestId) {
@@ -2654,8 +2670,11 @@
         && state.pendingSwap.nodeId === item.id
         && state.pendingSwap.variantId === state.selectedVariantId;
       if (!pending) {
-        state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId };
+        state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId, armedAt: Date.now() };
         render();
+        return;
+      }
+      if (isPartOfArmingGesture(event)) {
         return;
       }
       const requestId = String(Date.now());
