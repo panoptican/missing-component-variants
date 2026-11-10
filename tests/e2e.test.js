@@ -972,6 +972,157 @@ e2e("after a failed swap the button is still armed, and one press retries", asyn
   assert.equal(await statusText(page), "Applied. Use Cmd+Z to undo.");
 });
 
+// Puts keyboard focus on a control, as tabbing to it would. The panel treats
+// focus that arrived by keyboard differently from focus a click left behind,
+// so a real Tab press comes first.
+async function focusControl(page, selector) {
+  await page.ui(() => {
+    window.focus();
+    return true;
+  });
+  await page.key("Tab");
+  return page.ui((sel) => {
+    document.querySelector(sel).focus();
+    return document.activeElement === document.querySelector(sel);
+  }, selector);
+}
+
+function announced(page) {
+  return page.text("#announcer");
+}
+
+// #38
+e2e("Space presses the focused button; with no control focused it marks the active occurrence done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+
+  assert.equal(await focusControl(page, "#topbar-collapse-all"), true);
+  await page.key("Space");
+  await page.waitFor(() => document.querySelectorAll(".result-row").length === 0, { label: "Collapse all to run" });
+  assert.equal(await page.ui(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done")), false, "Space did not mark done");
+
+  await focusControl(page, ".raw-orphan summary");
+  await page.key("Space");
+  await page.waitFor(() => document.querySelector(".raw-orphan").open, { label: "the disclosure to open" });
+
+  await page.focusPanel();
+  await page.key("Space");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark done" });
+});
+
+// #38
+e2e("Space on a focused result row marks that row done, and Enter goes to it", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const ctaRow = await page.ui(() => Array.from(document.querySelectorAll(".result-row")).find((row) => row.textContent.includes("CTA")).dataset.rowId);
+
+  await focusControl(page, `[data-row-id="${ctaRow}"]`);
+  await page.key("Space");
+  await page.waitFor((id) => document.querySelector(`[data-row-id="${id}"]`).classList.contains("done"), { args: [ctaRow] });
+  assert.equal(await activeRailName(page), "Badge", "marking a row done does not move the active occurrence");
+
+  await page.key("Enter");
+  await waitForActive(page, "CTA");
+});
+
+// #38
+e2e("N and P ignore Cmd, Ctrl, and Alt, so system shortcuts do not move the queue", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.focusPanel();
+
+  await page.key("n", ["meta"]);
+  await page.key("p", ["meta"]);
+  await page.key("n", ["ctrl"]);
+  await page.key("n", ["alt"]);
+  await sleep(100);
+  assert.equal(await activeRailName(page), "Badge");
+  assert.equal(await page.host(() => window.figma.__harness.received("go-to-node").length), 0);
+
+  await page.key("n");
+  await waitForActive(page, "Loose badge");
+});
+
+// #38
+e2e("the panel splitter and the resize grip move with the arrow keys", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const splitterValue = () => page.ui(() => Number(document.getElementById("panel-splitter").getAttribute("aria-valuenow")));
+
+  assert.equal(await page.ui(() => document.getElementById("panel-splitter").getAttribute("role")), "separator");
+  assert.equal(await splitterValue(), 42);
+  await focusControl(page, "#panel-splitter");
+  await page.key("ArrowLeft");
+  assert.equal(await splitterValue(), 40);
+  assert.equal(await page.ui(() => document.querySelector(".workspace").style.getPropertyValue("--results-width")), "40%");
+  await page.key("ArrowRight");
+  await page.key("ArrowRight");
+  assert.equal(await splitterValue(), 44);
+
+  const size = () => page.host(() => window.figma.__harness.uiSize);
+  const before = await size();
+  await focusControl(page, "#resize-grip");
+  await page.key("ArrowRight");
+  await page.key("ArrowDown");
+  await page.waitFor((start) => window.figma.__harness.uiSize.height > start.height, { inHost: true, args: [before] });
+  const after = await size();
+  assert.ok(after.width > before.width && after.height > before.height, "the panel grew");
+});
+
+// #38
+e2e("the replacement variants are a radio group that the arrow keys move through", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const radios = () => page.ui(() => Array.from(document.querySelectorAll('[role="radiogroup"] [role="radio"]')).map((radio) => ({
+    checked: radio.getAttribute("aria-checked"),
+    tabindex: radio.getAttribute("tabindex"),
+    label: radio.getAttribute("aria-label"),
+    focused: radio === document.activeElement
+  })));
+
+  const initial = await radios();
+  assert.equal(initial.length, 3);
+  assert.deepEqual(initial.map((radio) => radio.checked), ["false", "true", "false"], "the suggested variant is checked");
+  assert.deepEqual(initial.map((radio) => radio.tabindex), ["-1", "0", "-1"], "Tab stops on the checked one only");
+  assert.equal(initial[1].label, "Size md, Type Pill. 1 of 2 properties match. Suggested.");
+
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  await focusControl(page, '[role="radio"][aria-checked="true"]');
+  await page.key("ArrowDown");
+  const moved = await radios();
+  assert.deepEqual(moved.map((radio) => radio.checked), ["false", "false", "true"]);
+  assert.deepEqual(moved.map((radio) => radio.focused), [false, false, true], "focus moves with the selection");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false, "choosing another variant disarms the swap");
+
+  await page.key("ArrowDown");
+  assert.deepEqual((await radios()).map((radio) => radio.checked), ["true", "false", "false"], "the arrows wrap around");
+  await page.key("ArrowUp");
+  assert.deepEqual((await radios()).map((radio) => radio.checked), ["false", "false", "true"]);
+});
+
+// #38
+e2e("scan progress and queue changes are announced to screen readers", async () => {
+  const page = await openPanel("basic");
+  await startHeldScan(page, 2);
+  assert.equal(await announced(page), "Scanning.");
+  assert.equal(await page.ui(() => document.querySelector(".loading-screen").hasAttribute("aria-busy")), false, "no live region is left busy");
+  assert.equal(await page.ui(() => document.querySelector(".loading-screen").hasAttribute("aria-live")), false, "progress text is not read out on every update");
+  assert.equal(await page.ui(() => document.getElementById("status").hasAttribute("aria-live")), false, "nor is the status line, which repeats it");
+
+  await releaseScan(page);
+  await waitForWorkspace(page);
+  assert.equal(await announced(page), "Scan complete. 6 missing variants.");
+
+  await page.click("#rail-next");
+  await waitForActive(page, "Loose badge");
+  assert.equal(await announced(page), "Loose badge, 2 of 6.");
+
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  assert.equal(await announced(page), "Loose badge marked done.");
+});
+
 // From review: once the swap is applied, failing to re-check it is not a
 // failed swap.
 e2e("a swap that is applied but cannot be re-checked is not reported as failed", async () => {
@@ -994,6 +1145,29 @@ e2e("a swap that is applied but cannot be re-checked is not reported as failed",
   assert.equal(await statusText(page), "Swap applied, but it could not be re-checked. Rescan to confirm.");
   assert.equal(await page.text("#repair"), "Confirm swap", "the swap is not left armed for a retry");
   assert.equal(await activeRailName(page), "CTA", "the occurrence stays listed for the user to judge");
+});
+
+// #38, from review: the status line is not a live region, so what it says has
+// to reach screen readers through the announcer.
+e2e("status messages that matter are spoken through the announcer, once", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  assert.equal(await page.ui(() => document.querySelectorAll("[aria-live]").length), 1, "one live region: the announcer");
+  assert.equal(await announced(page), "Scan complete. 6 missing variants.");
+
+  await clickRow(page, "CTA");
+  await page.host(() => {
+    window.figma.__harness.failNextSwap = "Simulated swap failure";
+  });
+  await swapActive(page);
+  await page.waitFor(() => document.getElementById("status").textContent.startsWith("Repair failed"));
+  assert.equal(await announced(page), "Repair failed: Simulated swap failure");
+
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the retry to swap" });
+  await page.waitFor(() => document.getElementById("status").textContent === "Applied. Use Cmd+Z to undo.");
+  assert.equal(await announced(page), "Applied. Use Cmd+Z to undo.");
 });
 
 // Found in review, and the same on main. "Apply swap to ..." is drawn where
@@ -1142,4 +1316,39 @@ e2e("a Go to that answers late does not overwrite the background check's message
   await page.click("#rail-go-to");
   await page.waitFor((text) => document.getElementById("status").textContent !== text, { args: [message] });
   assert.equal(await statusText(page), "6 missing variants");
+});
+
+// Found in review of #32 with #38: a click leaves focus on the button it
+// pressed, and that focus now survives redraws.
+e2e("after a mouse click, Space still marks the active occurrence done instead of pressing the button again", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const isActiveDone = () => page.ui(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+
+  // Click "Confirm swap" to arm it, then press Space meaning "mark done".
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  await page.key("Space");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark Badge done" });
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "Space did not apply the armed swap");
+  await page.key("Space");
+  await page.waitFor(() => !document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+
+  // Click a row, move on with N, then Space: the active occurrence is marked,
+  // not the row that was clicked.
+  await clickRow(page, "Loose badge");
+  await page.key("n");
+  await waitForActive(page, "CTA");
+  await page.key("Space");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark CTA done" });
+  assert.equal(await isRowDone(page, "CTA"), true);
+  assert.equal(await isRowDone(page, "Loose badge"), false);
+
+  // Click "Next", then Space: marks done and stays put.
+  await page.click("#rail-next");
+  await waitForActive(page, "Cell 1");
+  await page.key("Space");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark Cell 1 done" });
+  assert.equal(await activeRailName(page), "Cell 1", "Space did not press Next again");
+  assert.equal(await isActiveDone(), true);
 });
