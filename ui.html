@@ -1173,6 +1173,11 @@
       pendingSwap: null,
       // The request id of a swap sent to the main thread and not yet answered.
       swapRequestId: null,
+      // Go to requests are numbered. A status message that must be read (the
+      // undo guidance, a failed check) is held through the Go to requests
+      // already sent when it was written: their answers do not replace it.
+      goToSeq: 0,
+      statusHeldThroughGoTo: 0,
       diagnosticsExpanded: false,
       rawOrphanOpen: false,
       resultsWidth: 42
@@ -1191,6 +1196,17 @@
       "hide-diagnostics": "show-diagnostics",
       "cancel-swap": "repair"
     };
+
+    // A held key counts as one press. Enter repeats while it is held, and each
+    // repeat presses the focused button again. Focus survives a redraw, so
+    // holding Enter on "Confirm swap" would arm it, apply it, and carry on down
+    // the queue. Checked first, before any other key handling.
+    document.addEventListener("keydown", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (event.repeat && event.key === "Enter" && target && target.closest("button, summary, [role='separator']")) {
+        event.preventDefault();
+      }
+    }, true);
 
     setupWindowControls();
     renderLoading();
@@ -1289,9 +1305,9 @@
 
       if (message.type === "go-to-result") {
         if (message.payload.ok) {
-          // A Go to the plugin ran by itself, after a swap, must not replace
-          // "Applied. Use Cmd+Z to undo." a moment after it appears.
-          if (!message.payload.quiet) {
+          // An answer to a Go to that was already under way when a held
+          // message was written must not replace it a moment later.
+          if (!(message.payload.seq <= state.statusHeldThroughGoTo)) {
             status.textContent = findingsStatusText();
           }
         } else {
@@ -1307,6 +1323,19 @@
         handleRepairResult(message.payload);
       }
     };
+
+    // Whether focus was last moved by the keyboard (Tab, or arrow keys inside
+    // a group) rather than left behind by a click.
+    let focusCameFromKeyboard = false;
+    let swallowSpaceKeyup = false;
+    document.addEventListener("pointerdown", () => {
+      focusCameFromKeyboard = false;
+    }, true);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Tab" || event.key.indexOf("Arrow") === 0) {
+        focusCameFromKeyboard = true;
+      }
+    }, true);
 
     document.addEventListener("keydown", (event) => {
       // The shortcuts belong to the workspace. During a scan findings are
@@ -1331,20 +1360,38 @@
 
       if (event.code === "Space") {
         const target = event.target instanceof Element ? event.target : null;
-        const row = target ? target.closest("[data-row-id]") : null;
-        if (row) {
-          // On a focused row Space checks that row off, like a list item;
-          // Enter goes to it.
+        // Space belongs to the focused control only when the keyboard put
+        // focus there. A click also leaves focus on the button it pressed,
+        // and that focus survives redraws: someone who clicks "Confirm swap"
+        // and then presses Space means "mark done", not "apply".
+        const control = focusCameFromKeyboard && target
+          ? target.closest("[data-row-id], button, summary, a[href], [role='radio'], [role='separator']")
+          : null;
+        if (control && control.hasAttribute("data-row-id")) {
+          // On a row reached by keyboard Space checks that row off, like a
+          // list item; Enter goes to it.
           event.preventDefault();
-          toggleDone(row.dataset.rowId);
-        } else if (!target || !target.closest("button, summary, a[href], [role='radio'], [role='separator']")) {
-          // Any other focused control keeps Space for itself: it presses a
-          // button and opens a disclosure. Otherwise Space marks done.
+          swallowSpaceKeyup = true;
+          toggleDone(control.dataset.rowId);
+        } else if (!control) {
+          // No control chosen by keyboard: Space marks the active occurrence.
           event.preventDefault();
+          swallowSpaceKeyup = true;
           toggleDone(state.activeId);
         }
+        // Otherwise the control keeps Space: it presses a button, opens a
+        // disclosure, or chooses a replacement.
       }
     });
+
+    // Some browsers press a focused button when Space is released even though
+    // the key press was handled above. Stop that release as well.
+    document.addEventListener("keyup", (event) => {
+      if (event.code === "Space" && swallowSpaceKeyup) {
+        swallowSpaceKeyup = false;
+        event.preventDefault();
+      }
+    }, true);
 
     // Says `text` to screen readers. Setting the same text twice in a row
     // would not be read again, so it is cleared first.
@@ -2479,7 +2526,7 @@
         state.pendingSwap = null;
       }
       if (navigate && id) {
-        parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: id } }, "*");
+        requestGoTo(id);
       }
       // The newly active row may sit in a collapsed group or out of view.
       expandActiveContainers();
@@ -2495,6 +2542,18 @@
       }
       const position = state.findings.findIndex((finding) => finding.id === item.id) + 1;
       announce(`${item.name}, ${formatCount(position)} of ${formatCount(state.findings.length)}${state.doneById[item.id] ? ", done" : ""}.`);
+    }
+
+    function requestGoTo(nodeId) {
+      state.goToSeq += 1;
+      parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId, seq: state.goToSeq } }, "*");
+    }
+
+    // Writes a status message that the Go to requests sent so far will not
+    // overwrite when they answer. The next Go to the user asks for will.
+    function holdStatus(text) {
+      status.textContent = text;
+      state.statusHeldThroughGoTo = state.goToSeq;
     }
 
     function activeItem() {
@@ -2561,9 +2620,9 @@
           announce(`${item.name} marked done.`);
         }
       } else if (verdict === "broken") {
-        status.textContent = `${item.name} is still broken, but no longer reads as a missing variant. Rescan to see what changed.`;
+        holdStatus(`${item.name} is still broken, but no longer reads as a missing variant. Rescan to see what changed.`);
       } else if (verdict === "error") {
-        status.textContent = `Could not check ${item.name}: ${payload.error}`;
+        holdStatus(`Could not check ${item.name}: ${payload.error}`);
       }
     }
 
@@ -2610,31 +2669,42 @@
 
     function handleRepairResult(payload) {
       state.swapRequestId = null;
+      // Is the user still on the occurrence this answer is about? If they have
+      // gone to another occurrence, back to scan options, or started a rescan,
+      // the answer still updates the list, but it must not move them or the canvas.
+      const stillThere = state.activeId === payload.nodeId && currentScreen() === "workspace";
       if (!payload.ok) {
         status.textContent = `Repair failed: ${payload.error}`;
         render();
         return;
       }
 
-      state.pendingSwap = null;
+      if (state.pendingSwap && state.pendingSwap.nodeId === payload.nodeId) {
+        state.pendingSwap = null;
+      }
       if (!payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
-        const nextId = nextUnresolvedIdAfter(payload.nodeId);
+        const nextId = stillThere ? nextUnresolvedIdAfter(payload.nodeId) : null;
         const index = state.findings.findIndex((item) => item.id === payload.nodeId);
         if (index >= 0) {
           state.findings.splice(index, 1);
         }
-        state.activeId = nextId;
-        selectSuggestedVariantForActive();
-        status.textContent = "Applied. Use Cmd+Z to undo.";
-        if (nextId) {
-          parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId, quiet: true } }, "*");
+        if (stillThere) {
+          state.activeId = nextId;
+          selectSuggestedVariantForActive();
+          if (nextId) {
+            requestGoTo(nextId);
+          }
         }
+        // Held through the Go to above, which the plugin sent by itself.
+        holdStatus("Applied. Use Cmd+Z to undo.");
       } else {
         status.textContent = "Swap applied, but this occurrence is still detected.";
       }
-      expandActiveContainers();
-      render({ revealActive: true });
+      if (stillThere) {
+        expandActiveContainers();
+      }
+      render({ revealActive: stillThere });
     }
 
     function bind(id, handler) {
