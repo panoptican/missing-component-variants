@@ -901,3 +901,39 @@ e2e("holding Enter on Confirm swap arms it and does nothing more", async () => {
   await page.key("Enter");
   await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the second press to swap" });
 });
+
+// Waits until every Go to the panel has asked for has been answered.
+function waitForGoToIdle(page) {
+  return page.waitFor(() => {
+    const harness = window.figma.__harness;
+    return harness.received("go-to-node").length === harness.posted("go-to-result").length;
+  }, { inHost: true, label: "pending Go to answers" });
+}
+
+// Found in review: a swap's answer must not move a user who has moved on.
+e2e("a swap answer that arrives after the user moved on leaves them where they are", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  assert.equal(await activeRailName(page), "Badge");
+  await waitForGoToIdle(page);
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  // The main thread is slow to reach Badge, so the swap and its answer come late.
+  await page.host(() => window.figma.__harness.holdLookupsOf("Badge"));
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
+
+  await clickRow(page, "Cell 2");
+  await waitForGoTo(page, "Cell 2");
+  await page.click(".variant-table-row:not(.selected)");
+  const chosen = await page.ui(() => document.querySelector(".variant-table-row.selected").dataset.variantId);
+
+  await page.host(() => window.figma.__harness.releaseLookups());
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await sleep(100);
+
+  assert.equal(await activeRailName(page), "Cell 2", "the user's occurrence is still active");
+  assert.equal(await page.ui(() => document.querySelector(".variant-table-row.selected").dataset.variantId), chosen, "and so is their replacement choice");
+  assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Cell 2"], "the canvas did not move");
+  assert.deepEqual(await rowNames(page), ["Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"], "the repaired occurrence left the list");
+});
