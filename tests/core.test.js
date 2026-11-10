@@ -110,6 +110,16 @@ test("closest variant suggestion counts property matches and resolves ties by de
   assert.equal(suggestion.score, 2);
 });
 
+test("the suggestion's explanation counts only properties the current variants have", () => {
+  const suggestion = scoreClosestVariant(
+    { Style: "Ghost", "Unknown dimension 2": "Large" },
+    [variant("primary", { Style: "Primary" }, 0), variant("secondary", { Style: "Secondary" }, 1)],
+    "primary"
+  );
+
+  assert.match(suggestion.explanation, /^0 of 1 /);
+});
+
 test("repair workflow UI requires explicit confirmation and handles post-swap reinspection", () => {
   // Explicit confirmation is enforced via an inline two-step pendingSwap state
   // rather than window.confirm so the prompt lives inside the plugin chrome.

@@ -842,7 +842,11 @@ function scoreClosestVariant(missingProperties, siblingVariants, defaultVariantI
     return null;
   }
 
-  const missingEntries = Object.entries(missingProperties || {});
+  // Only a value under a property the current variants still have can match
+  // anything. Values left over from a deleted property are not counted, or
+  // every score would be out of a total nothing can reach.
+  const knownValuesByName = getValidVariantValuesByName(siblingVariants);
+  const missingEntries = Object.entries(missingProperties || {}).filter(([name]) => Boolean(knownValuesByName[name]));
   const scored = siblingVariants.map((variant, index) => {
     let matches = 0;
     for (const [name, value] of missingEntries) {
