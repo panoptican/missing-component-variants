@@ -30,7 +30,9 @@
       const s = sets();
       const badgeOrphan = b.orphanVariant("Badge/sm/Pill");
       const cellOrphan = b.orphanVariant("Table cell/Number/Hover");
-      const ctaOrphan = b.orphanVariant("CTA/Ghost");
+      // One more value than CTA has properties: "Large" belonged to a
+      // property that no longer exists.
+      const ctaOrphan = b.orphanVariant("CTA/Ghost/Large");
 
       const wip = b.page("WIP", [
         b.frame("Table", [

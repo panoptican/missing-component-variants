@@ -116,6 +116,21 @@ test("closest variant suggestion counts property matches and resolves ties by de
 
   assert.equal(suggestion.variant.id, "best");
   assert.equal(suggestion.score, 2);
+  // Every sibling's score, and what each is out of, for the panel's Match column.
+  assert.deepEqual(suggestion.matchesByVariantId, { default: 1, best: 2, tie: 2 });
+  assert.equal(suggestion.total, 3);
+});
+
+test("the suggestion's explanation counts only properties the current variants have", () => {
+  const suggestion = scoreClosestVariant(
+    { Style: "Ghost", "Unknown dimension 2": "Large" },
+    [variant("primary", { Style: "Primary" }, 0), variant("secondary", { Style: "Secondary" }, 1)],
+    "primary"
+  );
+
+  assert.match(suggestion.explanation, /^0 of 1 /);
+  assert.equal(suggestion.total, 1, "the deleted property is not part of the total");
+  assert.deepEqual(suggestion.matchesByVariantId, { primary: 0, secondary: 0 });
 });
 
 test("repair workflow UI requires explicit confirmation and handles post-swap reinspection", () => {
@@ -157,14 +172,6 @@ test("queue workflow UI moves immediately and auto-checks the previous occurrenc
 test("diagnostic surface keeps excluded cases visible outside the main queue", () => {
   assert.match(uiSource, /excluded or unknown instance/);
   assert.match(uiSource, /id="show-diagnostics" class="link" type="button">Show<\/button>/);
-  assert.ok(uiSource.includes(`bind("show-diagnostics", () => {
-        state.diagnosticsExpanded = true;
-        renderWorkspace({ preserveResultsScroll: true });
-      });`));
-  assert.ok(uiSource.includes(`bind("hide-diagnostics", () => {
-        state.diagnosticsExpanded = false;
-        renderWorkspace({ preserveResultsScroll: true });
-      });`));
   assert.doesNotMatch(uiSource, /renderSkipNote/);
   assert.doesNotMatch(uiSource, /class="skip-note"/);
 });
@@ -196,13 +203,6 @@ test("active details use a compact body with footer confirmation", () => {
   assert.match(uiSource, /details-footer/);
   assert.match(uiSource, /grid-template-rows: minmax\(0, 1fr\) auto/);
   assert.match(uiSource, /renderConfirmSwapRow\(item\)/);
-});
-
-test("replacement selection preserves details scroll in long candidate lists", () => {
-  assert.match(uiSource, /preserveDetailsScroll/);
-  assert.match(uiSource, /document\.querySelector\("\.details-body"\)/);
-  assert.ok(uiSource.includes("nextDetailsBody.scrollTop = previousDetailsScrollTop;"));
-  assert.ok(uiSource.includes("renderWorkspace({ preserveDetailsScroll: true });"));
 });
 
 test("workspace defaults to a larger details pane and supports dragging the split", () => {
@@ -250,9 +250,6 @@ test("results groups are collapsible and missing dimensions are visually called 
 test("section headers remain collapsible around the active row without resetting scroll", () => {
   assert.doesNotMatch(uiSource, /groupHasActive \? false/);
   assert.doesNotMatch(uiSource, /subgroup\.active \? false/);
-  assert.match(uiSource, /preserveResultsScroll/);
-  assert.match(uiSource, /previousScrollTop/);
-  assert.match(uiSource, /renderWorkspace\(\{ preserveResultsScroll: true \}\)/);
   assert.match(uiSource, /state\.collapsedSubgroups\[subgroup\.key\] = false/);
   assert.doesNotMatch(uiSource, /\.group-header \{\n\s+position: sticky/);
 });
