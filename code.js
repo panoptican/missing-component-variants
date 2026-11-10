@@ -423,7 +423,8 @@ async function inspectCandidate(node, order, scanContext) {
     return { occurrence: null, diagnostic };
   }
 
-  const suggestion = scoreClosestVariant(classification.missingVariantProperties, classification.siblingVariants, classification.defaultVariantId);
+  const scored = scoreClosestVariant(classification.missingVariantProperties, classification.siblingVariants, classification.defaultVariantId);
+  const suggestion = scored && scored.suggested ? scored : null;
   const occurrence = Object.assign({}, base, {
     classification: "missing-variant",
     confidence: "high",
@@ -434,8 +435,8 @@ async function inspectCandidate(node, order, scanContext) {
     siblingVariants: classification.siblingVariants,
     suggestedVariantId: suggestion ? suggestion.variant.id : null,
     suggestionExplanation: suggestion ? suggestion.explanation : null,
-    variantMatches: suggestion ? suggestion.matchesByVariantId : {},
-    variantMatchTotal: suggestion ? suggestion.total : 0
+    variantMatches: scored ? scored.matchesByVariantId : {},
+    variantMatchTotal: scored ? scored.total : 0
   });
 
   return { occurrence, diagnostic };
@@ -825,6 +826,10 @@ function scoreClosestVariant(missingProperties, siblingVariants, defaultVariantI
   return {
     variant: winner.variant,
     score: winner.matches,
+    // The winner is a suggestion only if it matches something. With no match
+    // at all it is just the set's default variant, and offering it as "the
+    // closest" would invite swapping to something unrelated.
+    suggested: winner.matches > 0,
     // Every sibling's score and what it is out of, for the panel's Match
     // column. Scored here, once, so the column and the suggestion agree.
     total,
