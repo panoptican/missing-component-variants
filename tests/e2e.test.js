@@ -1110,3 +1110,50 @@ e2e("scope changes and Start scan keep a panel size the user chose on scan optio
   await scan(page);
   assert.deepEqual(await panelSize(page), chosen, "starting a scan does not resize it");
 });
+
+function selectionCard(page) {
+  return page.ui(() => {
+    const card = document.querySelector('[data-scope="selection"]');
+    return {
+      disabled: card.disabled,
+      text: card.querySelector(".muted").textContent.trim(),
+      chosen: card.classList.contains("selected")
+    };
+  });
+}
+
+function selectOnCanvas(page, names) {
+  return page.host((layerNames) => {
+    const harness = window.figma.__harness;
+    window.figma.currentPage.selection = layerNames.map((name) => harness.layer(name));
+  }, names);
+}
+
+// #43
+e2e("the Selection card follows the canvas selection while scan options is open", async () => {
+  const page = await openPanel("basic");
+  assert.deepEqual(await selectionCard(page), { disabled: true, text: "0 selected", chosen: false });
+
+  await selectOnCanvas(page, ["Card", "Table"]);
+  await page.waitFor(() => !document.querySelector('[data-scope="selection"]').disabled, { label: "the Selection card to be enabled" });
+  assert.deepEqual(await selectionCard(page), { disabled: false, text: "2 selected", chosen: false }, "enabled, but the user's scope choice is left alone");
+
+  await chooseScope(page, "selection");
+  await selectOnCanvas(page, ["Card"]);
+  await page.waitFor(() => document.getElementById("launch-summary").textContent === "1 selected node");
+  await page.click("#start-scan");
+  await waitForWorkspace(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+});
+
+// #43
+e2e("clearing the canvas selection while Selection is chosen falls back to Current page", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  assert.deepEqual(await selectionCard(page), { disabled: false, text: "1 selected", chosen: true });
+
+  await selectOnCanvas(page, []);
+  await page.waitFor(() => document.querySelector('[data-scope="selection"]').disabled, { label: "the Selection card to be disabled" });
+  assert.deepEqual(await selectionCard(page), { disabled: true, text: "0 selected", chosen: false });
+  assert.ok(await page.ui(() => document.querySelector('[data-scope="current-page"]').classList.contains("selected")));
+  assert.equal(await page.text("#launch-summary"), "Ready to scan the current page");
+});
