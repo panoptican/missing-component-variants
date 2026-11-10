@@ -682,3 +682,56 @@ e2e("a group that holds the active row can be collapsed and stays collapsed", as
   await page.waitFor(() => Boolean(document.getElementById("hide-diagnostics")));
   assert.equal(await focusedControl(page), "hide-diagnostics", "focus follows Show to Hide");
 });
+
+// #49
+e2e("an instance placed directly on a page shows the page name once", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Loose badge");
+
+  assert.equal(await page.text(".result-row.selected .row-meta"), "WIP");
+  assert.equal(await page.text(".active-rail-summary"), "Missing variant · Badge / WIP");
+  // An instance inside a frame still shows the frame.
+  await clickRow(page, "Badge");
+  assert.equal(await page.text(".result-row.selected .row-meta"), "WIP · Card");
+});
+
+// #49
+e2e("subgroup headers word their progress like group headers", async () => {
+  const page = await openPanel("large");
+  await scan(page);
+
+  assert.equal(await page.text(".subgroup-header .progress"), "0/45 done");
+  assert.equal(await page.text('[data-group-name="Table cell"] .progress'), "0/45 done");
+});
+
+// #49
+e2e("Still detected goes away when the occurrence is marked not done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".result-row.done")));
+  await rescan(page);
+  assert.equal(await page.text(".result-row .badge.warning"), "Still detected");
+
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => !document.querySelector(".result-row.done"));
+  assert.equal(await page.ui(() => document.querySelectorAll(".result-row .badge.warning").length), 0);
+});
+
+// #49
+e2e("the match score leaves out deleted values that no current property can match", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+
+  // CTA's deleted variant was "Ghost/Large", and the set now has one property.
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => `${row.children[0].textContent.trim()}=${row.children[1].textContent.trim()}`)),
+    ["Style=Ghost", "Deleted variant=Large"]
+  );
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".variant-table-row .variant-score")).map((score) => score.textContent.replace("★", "").trim())),
+    ["0/1", "0/1"]
+  );
+});

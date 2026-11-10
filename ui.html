@@ -1003,6 +1003,40 @@
         }));
       }
 
+      function formatCount(value) {
+        return Number(value || 0).toLocaleString("en-US");
+      }
+
+      // The deleted variant's values that a current variant could match: those
+      // under a property the set still has. A value left over from a deleted
+      // property ("Deleted variant") can match nothing and is left out of scores.
+      function comparableProperties(missingProperties, variants) {
+        const known = new Set();
+        for (const variant of variants || []) {
+          for (const name of Object.keys(variant.variantProperties || {})) {
+            known.add(name);
+          }
+        }
+        const comparable = {};
+        for (const name of Object.keys(missingProperties || {})) {
+          if (known.has(name)) {
+            comparable[name] = missingProperties[name];
+          }
+        }
+        return comparable;
+      }
+
+      // The frame or section an occurrence sits in. An instance placed
+      // directly on a page has the page as its nearest parent, and the page is
+      // already shown, so there is nothing more to name.
+      function parentLabel(item) {
+        const parent = item.parentContext;
+        if (!parent || parent.type === "PAGE" || parent.id === item.pageId) {
+          return "";
+        }
+        return parent.name || "";
+      }
+
       // Which occurrence is active when a scan finishes: the one the user was
       // on, if it is still listed; otherwise the first one not marked done, in
       // list order; otherwise, with everything done, the first in the list.
@@ -1039,7 +1073,10 @@
 
       return {
         chooseActiveAfterScan,
+        comparableProperties,
+        formatCount,
         groupFindings,
+        parentLabel,
         summarizeExclusions,
         nextUnresolvedAfter,
         stepToUnresolved,
@@ -1143,7 +1180,7 @@
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
         const nodeLabel = message.payload.currentNodeName ? ` / ${message.payload.currentNodeName}` : "";
         state.loadingTitle = "Loading instances";
-        state.loadingDetail = `Scanning ${message.payload.rootIndex}/${message.payload.rootCount}: ${message.payload.currentRootName}${nodeLabel} / ${message.payload.scannedCount} candidate${message.payload.scannedCount === 1 ? "" : "s"} checked`;
+        state.loadingDetail = `Scanning ${message.payload.rootIndex}/${message.payload.rootCount}: ${message.payload.currentRootName}${nodeLabel} / ${formatCount(message.payload.scannedCount)} candidate${message.payload.scannedCount === 1 ? "" : "s"} checked`;
         status.textContent = state.loadingDetail;
         render();
       }
@@ -1155,7 +1192,7 @@
         state.diagnostics = message.payload.diagnostics;
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
         selectSuggestedVariantForActive();
-        status.textContent = `${state.findings.length} missing variant${state.findings.length === 1 ? "" : "s"}`;
+        status.textContent = findingsStatusText();
         expandActiveContainers();
         render({ revealActive: true });
       }
@@ -1611,7 +1648,7 @@
         return status.textContent || "";
       }
       const count = state.findings.length;
-      const text = `${count} missing variant${count === 1 ? "" : "s"}`;
+      const text = `${formatCount(count)} missing variant${count === 1 ? "" : "s"}`;
       // A canceled scan's list is incomplete. Keep saying so, or the count
       // reads as the whole answer.
       return state.scanPartial ? `Scan canceled. ${text} found so far.` : text;
@@ -1622,8 +1659,9 @@
       if (item.pageName) {
         parts.push(item.pageName);
       }
-      if (item.parentContext && item.parentContext.name) {
-        parts.push(item.parentContext.name);
+      const parentName = PanelLogic.parentLabel(item);
+      if (parentName) {
+        parts.push(parentName);
       }
       return parts.join(" / ");
     }
@@ -1636,11 +1674,8 @@
       return "Missing " + chips.map((chip) => `${designerFacingChipName(chip.name)}=${chip.value}`).join(", ");
     }
 
-    function groupProgressLine(item) {
-      const groupItems = state.findings.filter((finding) => finding.componentSet.name === item.componentSet.name);
-      const done = groupItems.filter((finding) => state.doneById[finding.id]).length;
-      const total = groupItems.length;
-      return `${total} occurrence${total === 1 ? "" : "s"} in ${item.componentSet.name}, ${done} done`;
+    function formatCount(value) {
+      return PanelLogic.formatCount(value);
     }
 
     function variantScore(variant, missingProperties) {
@@ -1801,7 +1836,7 @@
           <button class="group-header" data-group-name="${escapeHtml(group.name)}" aria-expanded="${groupCollapsed ? "false" : "true"}">
             <span class="group-caret ${groupCollapsed ? "is-collapsed" : ""}" aria-hidden="true">${chevronIcon()}</span>
             <span>${escapeHtml(group.name)}</span>
-            <span class="progress">${group.doneCount}/${group.items.length} done</span>
+            <span class="progress">${formatCount(group.doneCount)}/${formatCount(group.items.length)} done</span>
           </button>
           ${groupCollapsed ? "" : subgroups ? renderSubgroups(subgroups, group.items) : group.items.map((item) => renderResultRow(item, group.items)).join("")}
         </section>
@@ -1816,7 +1851,7 @@
             <button class="subgroup-header" data-subgroup-key="${escapeHtml(subgroup.key)}" aria-expanded="${collapsed ? "false" : "true"}">
               <span class="group-caret ${collapsed ? "is-collapsed" : ""}" aria-hidden="true">${chevronIcon()}</span>
               <span class="subgroup-title">${escapeHtml(subgroup.label)}</span>
-              <span class="progress">${subgroup.doneCount}/${subgroup.items.length}</span>
+              <span class="progress">${formatCount(subgroup.doneCount)}/${formatCount(subgroup.items.length)} done</span>
             </button>
             ${collapsed ? "" : subgroup.items.map((item) => renderResultRow(item, groupItems)).join("")}
           </section>
@@ -1832,7 +1867,7 @@
     }
 
     function renderResultRow(item, groupItems) {
-      const parentName = item.parentContext ? item.parentContext.name : null;
+      const parentName = PanelLogic.parentLabel(item);
       const meta = parentName ? `${item.pageName} · ${parentName}` : item.pageName;
       const distinguishing = distinguishingMissingChips(item, groupItems);
       const chipsLine = distinguishing
@@ -1843,7 +1878,7 @@
           <span class="row-main">
             <span class="row-title">${escapeHtml(item.name)}</span>
             ${state.doneById[item.id] ? `<span class="badge">Done</span>` : ""}
-            ${item.stillDetected ? `<span class="badge warning">Still detected</span>` : ""}
+            ${item.stillDetected && state.doneById[item.id] ? `<span class="badge warning">Still detected</span>` : ""}
           </span>
           <span class="row-meta">${escapeHtml(meta)}</span>
           ${chipsLine}
@@ -1892,13 +1927,14 @@
         return `<p class="muted">No sibling variants available.</p>`;
       }
       const propertyNames = collectVariantPropertyNames(siblings);
-      const totalMissing = Object.keys(item.missingVariantProperties || {}).length;
+      const comparable = PanelLogic.comparableProperties(item.missingVariantProperties, siblings);
+      const totalMissing = Object.keys(comparable).length;
       const colTemplate = `auto ${propertyNames.map(() => "minmax(0, 1fr)").join(" ")} auto`;
       const headerCells = propertyNames.map((name) => `<span class="variant-cell-text">${escapeHtml(name)}</span>`).join("");
       const rows = siblings.map((variant) => {
         const selected = state.selectedVariantId === variant.id;
         const isSuggested = item.suggestedVariantId === variant.id;
-        const score = variantScore(variant, item.missingVariantProperties);
+        const score = variantScore(variant, comparable);
         const cells = propertyNames.map((name) => {
           const value = (variant.variantProperties || {})[name];
           return `<span class="variant-cell-text">${escapeHtml(value != null ? value : "—")}</span>`;
@@ -1950,7 +1986,7 @@
       if (excluded.count === 0 && nestedCount === 0) {
         return "";
       }
-      const headline = `${excluded.count} excluded or unknown instance${excluded.count === 1 ? "" : "s"}`;
+      const headline = `${formatCount(excluded.count)} excluded or unknown instance${excluded.count === 1 ? "" : "s"}`;
       const header = excluded.count === 0
         ? ""
         : state.diagnosticsExpanded
@@ -1960,7 +1996,7 @@
               <button id="hide-diagnostics" class="link" type="button">Hide</button>
             </div>
             <div class="diagnostics-table">
-              ${excluded.reasons.map(([reason, count]) => `<div class="diagnostics-row"><span>${escapeHtml(reason)}</span><span>${count}</span></div>`).join("")}
+              ${excluded.reasons.map(([reason, count]) => `<div class="diagnostics-row"><span>${escapeHtml(reason)}</span><span>${formatCount(count)}</span></div>`).join("")}
             </div>
           `
           : `
@@ -1973,7 +2009,7 @@
       // inside an instance. They get their own count.
       const nestedNote = nestedCount === 0
         ? ""
-        : `<div class="diagnostics-note">${nestedCount} nested instance${nestedCount === 1 ? "" : "s"} not scanned</div>`;
+        : `<div class="diagnostics-note">${formatCount(nestedCount)} nested instance${nestedCount === 1 ? "" : "s"} not scanned</div>`;
       return `
         <div class="diagnostics-footer">
           ${header}
@@ -2273,6 +2309,9 @@
     }
 
     function previousItem() {
+      if (!activeItem()) {
+        return;
+      }
       move("previous");
     }
 
@@ -2287,12 +2326,9 @@
 
     function move(direction) {
       const nextId = PanelLogic.stepToUnresolved(state.findings, state.doneById, state.activeId, direction);
+      // With every occurrence done there is nowhere to go, and nothing changes.
       if (nextId) {
         activate(nextId, true);
-        return;
-      }
-      if (state.findings.length > 0) {
-        render();
       }
     }
 

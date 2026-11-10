@@ -106,3 +106,24 @@ test("with everything done the first occurrence is active, and an empty list has
   assert.equal(PanelLogic.chooseActiveAfterScan(findings, { a: true, b: true }, null), "a");
   assert.equal(PanelLogic.chooseActiveAfterScan([], {}, "a"), null);
 });
+
+test("counts are written with a thousands separator", () => {
+  assert.equal(PanelLogic.formatCount(1687), "1,687");
+  assert.equal(PanelLogic.formatCount(45), "45");
+  assert.equal(PanelLogic.formatCount(1234567), "1,234,567");
+});
+
+test("only values under a property the current variants have can count toward a match", () => {
+  const comparable = PanelLogic.comparableProperties(
+    { Style: "Ghost", "Unknown dimension 2": "Large" },
+    [{ variantProperties: { Style: "Primary" } }, { variantProperties: { Style: "Secondary" } }]
+  );
+
+  assert.deepEqual(plain(comparable), { Style: "Ghost" });
+});
+
+test("an occurrence directly on a page has no parent to name besides the page", () => {
+  assert.equal(PanelLogic.parentLabel({ pageId: "1:1", parentContext: { id: "1:1", name: "WIP", type: "PAGE" } }), "");
+  assert.equal(PanelLogic.parentLabel({ pageId: "1:1", parentContext: { id: "2:2", name: "Card", type: "FRAME" } }), "Card");
+  assert.equal(PanelLogic.parentLabel({ pageId: "1:1", parentContext: null }), "");
+});
