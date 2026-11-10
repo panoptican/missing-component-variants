@@ -999,6 +999,20 @@
         }));
       }
 
+      // Which occurrence is active when a scan finishes: the one the user was
+      // on, if it is still listed; otherwise the first one not marked done, in
+      // list order; otherwise, with everything done, the first in the list.
+      function chooseActiveAfterScan(findings, doneById, previousActiveId) {
+        if (findings.some((item) => item.id === previousActiveId)) {
+          return previousActiveId;
+        }
+        const firstUnresolved = findings.find((item) => !doneById[item.id]);
+        if (firstUnresolved) {
+          return firstUnresolved.id;
+        }
+        return findings[0] ? findings[0].id : null;
+      }
+
       // What the excluded footer reports: instances the scan looked at and
       // could not list. Healthy instances are not excluded, and missing
       // variants are in the queue, so neither is counted.
@@ -1020,6 +1034,7 @@
       }
 
       return {
+        chooseActiveAfterScan,
         groupFindings,
         summarizeExclusions,
         nextUnresolvedAfter,
@@ -1064,6 +1079,8 @@
       diagnostics: [],
       doneById: {},
       activeId: null,
+      // The occurrence that was active when the current scan started.
+      previousActiveId: null,
       selectedVariantId: null,
       skippedNestedInstances: 0,
       loadingTitle: "Loading file",
@@ -1122,9 +1139,6 @@
         state.findings = reconcileFindings(message.payload.findings);
         state.diagnostics = message.payload.diagnostics;
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
-        if (!state.activeId && state.findings[0]) {
-          state.activeId = state.findings[0].id;
-        }
         selectSuggestedVariantForActive();
         status.textContent = `${state.findings.length} missing variant${state.findings.length === 1 ? "" : "s"}`;
         render();
@@ -2137,6 +2151,7 @@
       state.scanPartial = false;
       state.findings = [];
       state.diagnostics = [];
+      state.previousActiveId = state.activeId;
       state.activeId = null;
       state.skippedNestedInstances = 0;
       state.pendingSwap = null;
@@ -2151,22 +2166,16 @@
     function appendFindings(findings) {
       for (const finding of findings) {
         if (!state.findings.some((item) => item.id === finding.id)) {
-          const withState = applyDoneState(finding);
-          state.findings.push(withState);
-          if (!state.activeId) {
-            state.activeId = withState.id;
-            selectSuggestedVariantForActive();
-          }
+          // Findings stream in the order the scan meets them. Nothing is
+          // active until the scan ends and the list is in its final order.
+          state.findings.push(applyDoneState(finding));
         }
       }
     }
 
     function reconcileFindings(findings) {
       const nextFindings = findings.map(applyDoneState);
-      const activeStillExists = nextFindings.some((item) => item.id === state.activeId);
-      if (!activeStillExists) {
-        state.activeId = nextFindings[0] ? nextFindings[0].id : null;
-      }
+      state.activeId = PanelLogic.chooseActiveAfterScan(nextFindings, state.doneById, state.previousActiveId);
       return nextFindings;
     }
 

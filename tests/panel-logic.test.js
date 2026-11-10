@@ -85,3 +85,24 @@ test("the exclusion summary leaves out healthy instances and missing variants, a
 
   assert.deepEqual(plain(summary), { count: 3, reasons: [["No set.", 2], ["No main.", 1]] });
 });
+
+test("when a scan finishes, the occurrence the user was on stays active if it is still listed", () => {
+  const findings = [finding("a"), finding("b"), finding("c")];
+
+  assert.equal(PanelLogic.chooseActiveAfterScan(findings, {}, "b"), "b");
+  assert.equal(PanelLogic.chooseActiveAfterScan(findings, { b: true }, "b"), "b");
+});
+
+test("otherwise the first occurrence not marked done becomes active, in list order", () => {
+  const findings = [finding("a"), finding("b"), finding("c")];
+
+  assert.equal(PanelLogic.chooseActiveAfterScan(findings, {}, null), "a");
+  assert.equal(PanelLogic.chooseActiveAfterScan(findings, { a: true }, "gone"), "b");
+});
+
+test("with everything done the first occurrence is active, and an empty list has none", () => {
+  const findings = [finding("a"), finding("b")];
+
+  assert.equal(PanelLogic.chooseActiveAfterScan(findings, { a: true, b: true }, null), "a");
+  assert.equal(PanelLogic.chooseActiveAfterScan([], {}, "a"), null);
+});
