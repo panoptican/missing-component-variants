@@ -10,6 +10,9 @@ const path = require("node:path");
 const { launchBrowser, sleep } = require("./support/browser.js");
 
 const SCREENSHOT_DIR = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : null;
+// A little longer than the panel waits after arming a swap before it will
+// apply one. Tests that confirm and then apply pause this long in between.
+const ARM_SETTLE_MS = 450;
 let browser = null;
 
 test.before(async () => {
@@ -160,6 +163,25 @@ e2e("a frame and an instance inside it, both selected, list the instance once", 
 
   assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
   assert.equal(await statusText(page), "2 missing variants");
+});
+
+// #45, found in review: skipping an instance as nested must not stop it
+// being scanned when the user also selected it directly.
+e2e("a nested instance the user selected directly is scanned, whichever order the selection is in", async () => {
+  let page = await openPanel("nested", { select: ["Panel"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), [], "inside Outer it is nested, and not scanned");
+  assert.equal(await page.text(".diagnostics-note"), "1 nested instance not scanned");
+
+  page = await openPanel("nested", { select: ["Panel", "Inner"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Inner"], "selected after the frame that holds it");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".diagnostics-note"))), false, "and no longer counted as skipped");
+
+  page = await openPanel("nested", { select: ["Inner", "Panel"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Inner"], "selected before the frame that holds it");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".diagnostics-note"))), false);
 });
 
 // #30
@@ -472,6 +494,29 @@ e2e("Scan options leaves a selection the user made themselves alone", async () =
   assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Table"]);
 });
 
+// #25, found in review: the selection can change while the plugin is still
+// looking up the layers to put back.
+e2e("Scan options does not overwrite a selection made while it was restoring the old one", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+
+  // While the main thread is looking up Card again, the user selects Table.
+  await page.host(() => {
+    const harness = window.figma.__harness;
+    harness.beforeNextLookup = () => {
+      window.figma.currentPage.selection = [harness.layer("Table")];
+    };
+  });
+  await page.click("#back");
+  await page.waitFor(() => window.figma.__harness.received("restore-scan-selection").length === 1, { inHost: true });
+  await page.waitFor(() => window.figma.__harness.beforeNextLookup === null, { inHost: true, label: "the lookup to run" });
+  await sleep(100);
+
+  assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Table"]);
+});
+
 // #36
 e2e("after a scan the first occurrence in the list is active, not the first one found", async () => {
   const page = await openPanel("basic");
@@ -741,6 +786,9 @@ async function swapActive(page) {
   const before = await page.host(() => window.figma.__harness.posted("repair-result").length);
   await page.click("#repair");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
+  // Applying is a separate decision: the panel ignores a press that comes
+  // straight after arming.
+  await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor((count) => window.figma.__harness.posted("repair-result").length > count, { inHost: true, args: [before], label: "the swap answer" });
 }
@@ -1030,6 +1078,65 @@ e2e("scan progress and queue changes are announced to screen readers", async () 
   assert.equal(await announced(page), "Loose badge marked done.");
 });
 
+// Found in review, and the same on main. "Apply swap to ..." is drawn where
+// the left part of "Confirm swap" was, so the second click of a double-click
+// lands on it.
+e2e("a double-click on Confirm swap arms it and does not apply the swap", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.ui(() => {
+    window.clicksOnSwapButton = [];
+    document.addEventListener("click", (event) => {
+      if (event.target.closest("#repair")) {
+        window.clicksOnSwapButton.push(event.detail);
+      }
+    }, true);
+    return true;
+  });
+
+  await page.doubleClick("#repair", { fromLeft: 40 });
+  await sleep(150);
+  assert.deepEqual(await page.ui(() => window.clicksOnSwapButton), [1, 2], "both clicks of the gesture reached the swap button");
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "a double-click is one gesture, not a confirmation");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "the swap is armed");
+
+  // A separate click, a moment later, applies it.
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair", { fromLeft: 40 });
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the separate click to swap" });
+});
+
+e2e("a second press straight after arming is ignored, by mouse or keyboard", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const swaps = () => page.host(() => window.figma.__harness.swaps().length);
+
+  // Two single clicks faster than anyone could read the armed button.
+  await page.click("#repair", { fromLeft: 40 });
+  await page.click("#repair", { fromLeft: 40 });
+  await sleep(150);
+  assert.equal(await swaps(), 0);
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "still armed");
+
+  // The same with two quick Enter presses.
+  await page.click("#cancel-swap");
+  await page.waitFor(() => !document.getElementById("cancel-swap"));
+  await page.ui(() => {
+    window.focus();
+    document.getElementById("repair").focus();
+    return true;
+  });
+  await page.key("Enter");
+  await page.key("Enter");
+  await sleep(150);
+  assert.equal(await swaps(), 0);
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "armed by the first press");
+
+  await sleep(ARM_SETTLE_MS);
+  await page.key("Enter");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "a later press to swap" });
+});
+
 // Found in review of #32: focus now survives a redraw, so key repeat reaches
 // the rebuilt button.
 e2e("holding Enter on Confirm swap arms it and does nothing more", async () => {
@@ -1070,6 +1177,7 @@ e2e("a swap answer that arrives after the user moved on leaves them where they a
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
   // The main thread is slow to reach Badge, so the swap and its answer come late.
   await page.host(() => window.figma.__harness.holdLookupsOf("Badge"));
+  await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
 
