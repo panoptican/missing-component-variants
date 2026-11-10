@@ -1,0 +1,75 @@
+// Unit tests for the panel's pure logic. They load the `panel-logic` script
+// block out of ui.html, so they exercise the code the panel actually runs.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const PanelLogic = loadPanelLogic();
+
+function loadPanelLogic() {
+  const uiSource = fs.readFileSync(path.join(__dirname, "../ui.html"), "utf8");
+  const match = uiSource.match(/<script id="panel-logic">([\s\S]*?)<\/script>/);
+  assert.ok(match, "ui.html has a panel-logic script block");
+  const context = vm.createContext({});
+  vm.runInContext(`${match[1]}\n;this.PanelLogic = PanelLogic;`, context);
+  return context.PanelLogic;
+}
+
+// Values built inside the vm context have their own prototypes; compare them
+// by content.
+function plain(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function finding(id, componentSetName) {
+  return { id, componentSet: { name: componentSetName || "Button" } };
+}
+
+test("next and previous step to the nearest occurrence not marked done, wrapping around", () => {
+  const findings = [finding("a"), finding("b"), finding("c")];
+  const done = { a: true };
+
+  assert.equal(PanelLogic.stepToUnresolved(findings, done, "a", "next"), "b");
+  assert.equal(PanelLogic.stepToUnresolved(findings, done, "b", "previous"), "c");
+  assert.equal(PanelLogic.stepToUnresolved(findings, done, "c", "next"), "b");
+});
+
+test("stepping stays on the active occurrence when it is the only unresolved one", () => {
+  const findings = [finding("a"), finding("b")];
+
+  assert.equal(PanelLogic.stepToUnresolved(findings, { a: true }, "b", "next"), "b");
+});
+
+test("stepping has nowhere to go when every occurrence is done or the list is empty", () => {
+  const findings = [finding("a"), finding("b")];
+
+  assert.equal(PanelLogic.stepToUnresolved(findings, { a: true, b: true }, "a", "next"), null);
+  assert.equal(PanelLogic.stepToUnresolved([], {}, null, "next"), null);
+});
+
+test("after a repair the queue advances to the next unresolved occurrence, never the repaired one", () => {
+  const findings = [finding("a"), finding("b"), finding("c")];
+
+  assert.equal(PanelLogic.nextUnresolvedAfter(findings, { b: true }, "a"), "c");
+  assert.equal(PanelLogic.nextUnresolvedAfter(findings, {}, "c"), "a");
+  assert.equal(PanelLogic.nextUnresolvedAfter(findings, { b: true, c: true }, "a"), null);
+});
+
+test("an occurrence marked done that a scan finds again is flagged still detected", () => {
+  assert.equal(PanelLogic.withStillDetected(finding("a"), { a: true }).stillDetected, true);
+  assert.equal(PanelLogic.withStillDetected(finding("b"), { a: true }).stillDetected, false);
+});
+
+test("findings group by component set in list order with a done count per group", () => {
+  const groups = PanelLogic.groupFindings(
+    [finding("a", "Badge"), finding("b", "Badge"), finding("c", "CTA")],
+    { b: true }
+  );
+
+  assert.deepEqual(plain(groups.map((group) => [group.name, group.items.length, group.doneCount])), [
+    ["Badge", 2, 1],
+    ["CTA", 1, 0]
+  ]);
+});
