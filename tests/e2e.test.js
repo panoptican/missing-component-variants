@@ -554,3 +554,253 @@ e2e("a new scan starts on the first occurrence that is not marked done", async (
 
   assert.equal(await activeRailName(page), "Loose badge");
 });
+
+async function toggleSubgroup(page, label) {
+  const key = await page.ui((title) => {
+    const header = Array.from(document.querySelectorAll(".subgroup-header")).find((candidate) => candidate.querySelector(".subgroup-title").textContent.trim() === title);
+    return header ? header.dataset.subgroupKey : null;
+  }, label);
+  assert.ok(key, `subgroup "${label}" is listed`);
+  await page.ui((subgroupKey) => {
+    Array.from(document.querySelectorAll(".subgroup-header")).find((candidate) => candidate.dataset.subgroupKey === subgroupKey).click();
+  }, key);
+}
+
+// #33
+e2e("a subgroup opens on the first click and closes on the second", async () => {
+  const page = await openPanel("large");
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Badge"], "the Table cell subgroup starts collapsed");
+
+  await toggleSubgroup(page, "Column");
+  assert.equal((await rowNames(page)).length, 46, "one click opens it");
+
+  await toggleSubgroup(page, "Column");
+  assert.deepEqual(await rowNames(page), ["Badge"], "a second click closes it");
+});
+
+function resultsScrollTop(page) {
+  return page.ui(() => Math.round(document.getElementById("results").scrollTop));
+}
+
+function focusedControl(page) {
+  return page.ui(() => {
+    const element = document.activeElement;
+    if (!element || element === document.body) {
+      return null;
+    }
+    return element.id || element.dataset.rowId || element.dataset.variantId || element.tagName;
+  });
+}
+
+// True when the active row is drawn and fully in view below the sticky rail.
+function activeRowInView(page) {
+  return page.ui(() => {
+    const results = document.getElementById("results");
+    const row = results.querySelector(".result-row.selected");
+    if (!row) {
+      return false;
+    }
+    const rail = results.querySelector(".active-rail").getBoundingClientRect();
+    const view = results.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    return rect.top >= rail.bottom - 1 && rect.bottom <= view.bottom + 1;
+  });
+}
+
+// Opens the large list and scrolls it partway down.
+async function openScrolledList(page) {
+  await scan(page);
+  await toggleSubgroup(page, "Column");
+  await page.ui(() => {
+    document.getElementById("results").scrollTop = 900;
+  });
+  return resultsScrollTop(page);
+}
+
+// #32
+e2e("clicking a row, marking done, choosing a replacement, and arming keep the list's scroll position and keyboard focus", async () => {
+  const page = await openPanel("large");
+  const scrolledTo = await openScrolledList(page);
+  assert.ok(scrolledTo > 500, "the list is scrolled down");
+
+  // Click a row in the middle of what is showing.
+  const rowId = await page.ui(() => {
+    const view = document.getElementById("results").getBoundingClientRect();
+    const middle = view.top + view.height * 0.6;
+    return Array.from(document.querySelectorAll(".result-row")).find((row) => row.getBoundingClientRect().top > middle).dataset.rowId;
+  });
+  await page.click(`[data-row-id="${rowId}"]`);
+  await page.waitFor((id) => document.querySelector(`[data-row-id="${id}"]`).classList.contains("selected"), { args: [rowId] });
+  assert.equal(await resultsScrollTop(page), scrolledTo, "clicking a row does not scroll the list");
+  assert.equal(await focusedControl(page), rowId, "the clicked row keeps focus");
+
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  assert.equal(await resultsScrollTop(page), scrolledTo, "Mark done does not scroll the list");
+  assert.equal(await focusedControl(page), "rail-toggle-done", "Mark done keeps focus");
+
+  await page.click(".variant-table-row:not(.selected)");
+  assert.equal(await resultsScrollTop(page), scrolledTo, "choosing a replacement does not scroll the list");
+  assert.equal(await page.ui(() => document.activeElement.classList.contains("variant-table-row") && document.activeElement.classList.contains("selected")), true, "the chosen replacement keeps focus");
+
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  assert.equal(await resultsScrollTop(page), scrolledTo, "arming does not scroll the list");
+  assert.equal(await focusedControl(page), "repair", "the swap button keeps focus, so Enter can confirm");
+
+  await page.click("#cancel-swap");
+  await page.waitFor(() => !document.getElementById("cancel-swap"));
+  assert.equal(await resultsScrollTop(page), scrolledTo, "Cancel does not scroll the list");
+  assert.equal(await focusedControl(page), "repair", "focus falls back to the swap button when Cancel goes away");
+});
+
+// #32
+e2e("Next opens the collapsed group it lands in and scrolls the new active row into view", async () => {
+  const page = await openPanel("large");
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Badge"], "the Table cell subgroup starts collapsed");
+
+  await page.click("#rail-next");
+  await waitForActive(page, "Cell 1");
+  assert.equal(await activeRowInView(page), true, "Cell 1's subgroup opened and its row is in view");
+
+  for (let press = 0; press < 20; press += 1) {
+    await page.click("#rail-next");
+  }
+  await waitForActive(page, "Cell 21");
+  assert.equal(await activeRowInView(page), true, "the list followed the active row down");
+  assert.equal(await focusedControl(page), "rail-next", "Next keeps focus, so it can be pressed again");
+});
+
+// #32
+e2e("a rescan opens and scrolls to the occurrence the user was on", async () => {
+  const page = await openPanel("large");
+  await scan(page);
+  await toggleSubgroup(page, "Column");
+  await clickRow(page, "Cell 30");
+
+  await rescan(page);
+  assert.equal(await activeRailName(page), "Cell 30");
+  assert.equal(await activeRowInView(page), true);
+});
+
+// #32
+e2e("the raw orphan name stays open, and the details pane keeps its scroll, across redraws", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  // A short panel makes the details pane scroll.
+  await page.host(() => window.figma.ui.resize(1040, 420));
+  await page.click(".raw-orphan summary");
+  await page.waitFor(() => document.querySelector(".raw-orphan").open);
+  await page.ui(() => {
+    document.querySelector(".details-body").scrollTop = 40;
+  });
+  const detailsScroll = await page.ui(() => Math.round(document.querySelector(".details-body").scrollTop));
+  assert.ok(detailsScroll > 0, "the details pane is scrolled");
+
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  assert.equal(await page.ui(() => document.querySelector(".raw-orphan").open), true, "the disclosure is still open");
+  assert.equal(await page.ui(() => Math.round(document.querySelector(".details-body").scrollTop)), detailsScroll, "the details pane did not scroll");
+
+  // A different occurrence shows different details, from the top.
+  await page.click("#rail-next");
+  await waitForActive(page, "Loose badge");
+  assert.equal(await page.ui(() => Math.round(document.querySelector(".details-body").scrollTop)), 0);
+});
+
+// #32
+e2e("a group that holds the active row can be collapsed and stays collapsed", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  assert.equal(await activeRailName(page), "Badge");
+
+  await page.click('[data-group-name="Badge"]');
+  await page.waitFor(() => document.querySelector('[data-group-name="Badge"]').getAttribute("aria-expanded") === "false");
+  assert.deepEqual(await rowNames(page), ["CTA", "Cell 1", "Cell 2", "Cell 3"]);
+
+  // Another redraw does not force it open again.
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  assert.deepEqual(await rowNames(page), ["CTA", "Cell 1", "Cell 2", "Cell 3"]);
+
+  await page.click("#show-diagnostics");
+  await page.waitFor(() => Boolean(document.getElementById("hide-diagnostics")));
+  assert.equal(await focusedControl(page), "hide-diagnostics", "focus follows Show to Hide");
+});
+
+// #49
+e2e("an instance placed directly on a page shows the page name once", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Loose badge");
+
+  assert.equal(await page.text(".result-row.selected .row-meta"), "WIP");
+  assert.equal(await page.text(".active-rail-summary"), "Missing variant · Badge / WIP");
+  // An instance inside a frame still shows the frame.
+  await clickRow(page, "Badge");
+  assert.equal(await page.text(".result-row.selected .row-meta"), "WIP · Card");
+});
+
+// #49
+e2e("subgroup headers word their progress like group headers", async () => {
+  const page = await openPanel("large");
+  await scan(page);
+
+  assert.equal(await page.text(".subgroup-header .progress"), "0/45 done");
+  assert.equal(await page.text('[data-group-name="Table cell"] .progress'), "0/45 done");
+});
+
+// #49
+e2e("Still detected goes away when the occurrence is marked not done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".result-row.done")));
+  await rescan(page);
+  assert.equal(await page.text(".result-row .badge.warning"), "Still detected");
+
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => !document.querySelector(".result-row.done"));
+  assert.equal(await page.ui(() => document.querySelectorAll(".result-row .badge.warning").length), 0);
+});
+
+// #49
+e2e("the match score leaves out deleted values that no current property can match", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+
+  // CTA's deleted variant was "Ghost/Large", and the set now has one property.
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => `${row.children[0].textContent.trim()}=${row.children[1].textContent.trim()}`)),
+    ["Style=Ghost", "Deleted variant=Large"]
+  );
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".variant-table-row .variant-score")).map((score) => score.textContent.replace("★", "").trim())),
+    ["0/1", "0/1"]
+  );
+});
+
+// Found in review of #32: focus now survives a redraw, so key repeat reaches
+// the rebuilt button.
+e2e("holding Enter on Confirm swap arms it and does nothing more", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.ui(() => {
+    window.focus();
+    document.getElementById("repair").focus();
+  });
+
+  await page.holdKey("Enter", 25);
+  await sleep(150);
+
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "a held key never applies a swap");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "the first press armed the swap");
+  assert.equal(await activeRailName(page), "Badge");
+
+  // A second, separate press applies it: two presses, as with two clicks.
+  await page.key("Enter");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the second press to swap" });
+});

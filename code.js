@@ -424,7 +424,9 @@ async function inspectCandidate(node, order, scanContext) {
     rawOrphanName: classification.rawOrphanName,
     siblingVariants: classification.siblingVariants,
     suggestedVariantId: suggestion ? suggestion.variant.id : null,
-    suggestionExplanation: suggestion ? suggestion.explanation : null
+    suggestionExplanation: suggestion ? suggestion.explanation : null,
+    variantMatches: suggestion ? suggestion.matchesByVariantId : {},
+    variantMatchTotal: suggestion ? suggestion.total : 0
   });
 
   return { occurrence, diagnostic };
@@ -774,7 +776,11 @@ function scoreClosestVariant(missingProperties, siblingVariants, defaultVariantI
     return null;
   }
 
-  const missingEntries = Object.entries(missingProperties || {});
+  // Only a value under a property the current variants still have can match
+  // anything. Values left over from a deleted property are not counted, or
+  // every score would be out of a total nothing can reach.
+  const knownValuesByName = getValidVariantValuesByName(siblingVariants);
+  const missingEntries = Object.entries(missingProperties || {}).filter(([name]) => Boolean(knownValuesByName[name]));
   const scored = siblingVariants.map((variant, index) => {
     let matches = 0;
     for (const [name, value] of missingEntries) {
@@ -803,9 +809,17 @@ function scoreClosestVariant(missingProperties, siblingVariants, defaultVariantI
 
   const winner = scored[0];
   const total = missingEntries.length;
+  const matchesByVariantId = {};
+  for (const entry of scored) {
+    matchesByVariantId[entry.variant.id] = entry.matches;
+  }
   return {
     variant: winner.variant,
     score: winner.matches,
+    // Every sibling's score and what it is out of, for the panel's Match
+    // column. Scored here, once, so the column and the suggestion agree.
+    total,
+    matchesByVariantId,
     explanation: total > 0
       ? `${winner.matches} of ${total} missing variant properties match. Ties prefer the default variant, then document order.`
       : "No reconstructed properties were available. Suggestion falls back to default variant, then document order."
