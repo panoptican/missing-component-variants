@@ -13,6 +13,9 @@ const SCANNABLE_TYPES = new Set([
   "SECTION"
 ]);
 const MEANINGFUL_PARENT_TYPES = new Set(["FRAME", "SECTION", "COMPONENT", "COMPONENT_SET", "PAGE"]);
+// Diagnostic reasons are shown to designers in the excluded-instances table,
+// so they are written in plain language, not as internal codes.
+const MISSING_MAIN_COMPONENT_REASON = "Main component is missing. Only missing variants can be repaired here.";
 
 let activeScan = null;
 
@@ -112,7 +115,7 @@ async function runScan(scan) {
   const findings = [];
   const diagnostics = [];
   let scannedCount = 0;
-  let skippedInstanceChildren = 0;
+  let skippedNestedInstances = 0;
   let order = 0;
   let pendingFindings = [];
   // Selected layers can overlap (a frame and an instance inside it). Each
@@ -131,7 +134,7 @@ async function runScan(scan) {
       scanId: scan.id,
       scannedCount,
       rootCount: roots.length,
-      skippedInstanceChildren,
+      skippedNestedInstances,
       scope: scan.scope
     }
   });
@@ -145,18 +148,18 @@ async function runScan(scan) {
           scanId: scan.id,
           findings,
           diagnostics,
-          skippedInstanceChildren
+          skippedNestedInstances
         }
       });
       return;
     }
 
-    postScanProgress(scan.id, [], scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]));
+    postScanProgress(scan.id, [], scannedCount, rootIndex + 1, roots.length, skippedNestedInstances, getNodeLabel(roots[rootIndex]));
     await waitForUi();
 
     const candidates = getScanCandidates(roots[rootIndex], order, seenCandidateIds);
     order += candidates.length;
-    skippedInstanceChildren += candidates.skippedNestedInstances;
+    skippedNestedInstances += candidates.skippedNestedInstances;
 
     for (let index = 0; index < candidates.length; index += 1) {
       if (scan.canceled) {
@@ -166,7 +169,7 @@ async function runScan(scan) {
             scanId: scan.id,
             findings,
             diagnostics,
-            skippedInstanceChildren
+            skippedNestedInstances
           }
         });
         return;
@@ -185,7 +188,7 @@ async function runScan(scan) {
       }
 
       if (scannedCount % SCAN_BATCH_SIZE === 0 || pendingFindings.length > 0) {
-        postScanProgress(scan.id, pendingFindings, scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]), getNodeLabel(candidates[index].node));
+        postScanProgress(scan.id, pendingFindings, scannedCount, rootIndex + 1, roots.length, skippedNestedInstances, getNodeLabel(roots[rootIndex]), getNodeLabel(candidates[index].node));
         pendingFindings = [];
         await waitForUi();
       }
@@ -199,7 +202,7 @@ async function runScan(scan) {
       scanId: scan.id,
       findings: sortedFindings,
       diagnostics,
-      skippedInstanceChildren,
+      skippedNestedInstances,
       scannedCount,
       rootCount: roots.length
     }
@@ -230,7 +233,7 @@ function collectScanNodes(roots) {
 
   return {
     nodes,
-    skippedInstanceChildren: skipped.instanceChildren
+    skippedNestedInstances: skipped.instanceChildren
   };
 
   function walkScanNode(node, isRoot) {
@@ -258,25 +261,28 @@ function collectScanNodes(roots) {
 function getScanCandidates(root, firstOrder, seenCandidateIds) {
   const matches = [];
   const rawMatches = root.type === "INSTANCE"
-    ? [root]
+    ? [root].concat(findInstances(root))
     : findInstances(root);
   let skippedNestedInstances = 0;
 
   for (let index = 0; index < rawMatches.length; index += 1) {
     const node = rawMatches[index];
-    if (node !== root && hasInstanceAncestorBeforeRoot(node, root)) {
-      skippedNestedInstances += 1;
-    } else if (seenCandidateIds && seenCandidateIds.has(node.id)) {
+    if (seenCandidateIds && seenCandidateIds.has(node.id)) {
       continue;
+    }
+    if (seenCandidateIds) {
+      seenCandidateIds.add(node.id);
+    }
+
+    if (node !== root && hasInstanceAncestorBeforeRoot(node, root)) {
+      // Instances inside another instance are not scanned. Count each one
+      // once, as an instance; its own layers are not instances.
+      skippedNestedInstances += 1;
     } else {
-      if (seenCandidateIds) {
-        seenCandidateIds.add(node.id);
-      }
       matches.push({
         node,
         order: firstOrder + matches.length
       });
-      skippedNestedInstances += countImmediateChildren(node);
     }
   }
 
@@ -351,21 +357,21 @@ function takeTraversalStep(traversal, order) {
   if (node.type === "INSTANCE") {
     return {
       candidate: { node, order },
-      skippedInstanceChildren: countImmediateChildren(node)
+      skippedNestedInstances: countImmediateChildren(node)
     };
   }
 
   if (!("children" in node)) {
     return {
       candidate: null,
-      skippedInstanceChildren: 0
+      skippedNestedInstances: 0
     };
   }
 
   if (!entry.isRoot && !SCANNABLE_TYPES.has(node.type)) {
     return {
       candidate: null,
-      skippedInstanceChildren: 0
+      skippedNestedInstances: 0
     };
   }
 
@@ -378,11 +384,11 @@ function takeTraversalStep(traversal, order) {
 
   return {
     candidate: null,
-    skippedInstanceChildren: 0
+    skippedNestedInstances: 0
   };
 }
 
-function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, skippedInstanceChildren, currentRootName, currentNodeName) {
+function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, skippedNestedInstances, currentRootName, currentNodeName) {
   figma.ui.postMessage({
     type: "scan-progress",
     payload: {
@@ -391,7 +397,7 @@ function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, 
       scannedCount,
       rootIndex,
       rootCount,
-      skippedInstanceChildren,
+      skippedNestedInstances,
       currentRootName,
       currentNodeName
     }
@@ -458,8 +464,8 @@ async function classifyInstance(instance, scanContext) {
       classification: isComponentSetError(variantProperties.error) ? "missing-main-component" : "unknown",
       repairable: false,
       reason: isComponentSetError(variantProperties.error)
-        ? "Excluded because this looks like a missing main component, not a missing variant."
-        : "Variant properties could not be read safely.",
+        ? MISSING_MAIN_COMPONENT_REASON
+        : "Variant properties could not be read.",
       error: variantProperties.error
     };
   }
@@ -468,7 +474,7 @@ async function classifyInstance(instance, scanContext) {
     return {
       classification: "healthy-or-nonvariant-instance",
       repairable: false,
-      reason: "Variant properties are readable, so this does not match the missing-variant orphan shape."
+      reason: "Healthy instance."
     };
   }
 
@@ -478,8 +484,8 @@ async function classifyInstance(instance, scanContext) {
       classification: isComponentSetError(mainResult.error) ? "missing-main-component" : "unknown",
       repairable: false,
       reason: isComponentSetError(mainResult.error)
-        ? "Excluded because this looks like a missing main component, not a missing variant."
-        : "Main component could not be read safely.",
+        ? MISSING_MAIN_COMPONENT_REASON
+        : "Main component could not be read.",
       error: mainResult.error
     };
   }
@@ -489,7 +495,7 @@ async function classifyInstance(instance, scanContext) {
     return {
       classification: "missing-main-component",
       repairable: false,
-      reason: "Excluded because the instance has no readable main component."
+      reason: MISSING_MAIN_COMPONENT_REASON
     };
   }
 
@@ -501,7 +507,7 @@ async function classifyInstance(instance, scanContext) {
         return {
           classification: "missing-main-component",
           repairable: false,
-          reason: "Excluded because component property reads match Figma's missing-main-component error shape.",
+          reason: MISSING_MAIN_COMPONENT_REASON,
           error
         };
       }
@@ -510,7 +516,7 @@ async function classifyInstance(instance, scanContext) {
     return {
       classification: "healthy-or-nonvariant-instance",
       repairable: false,
-      reason: "Main component is still attached to a component source."
+      reason: "Healthy instance."
     };
   }
 
@@ -519,7 +525,7 @@ async function classifyInstance(instance, scanContext) {
     return {
       classification: "unknown",
       repairable: false,
-      reason: "Orphan component name did not match the verified variant naming shape.",
+      reason: "Component name does not look like a deleted variant.",
       rawOrphanName: component.name
     };
   }
@@ -529,7 +535,7 @@ async function classifyInstance(instance, scanContext) {
     return {
       classification: "unknown",
       repairable: false,
-      reason: "No component set with the parsed orphan name was found in this file.",
+      reason: "No component set with a matching name is in this file.",
       rawOrphanName: component.name
     };
   }
@@ -539,7 +545,7 @@ async function classifyInstance(instance, scanContext) {
     return {
       classification: "unknown",
       repairable: false,
-      reason: "The matching component set has no enumerable sibling variants.",
+      reason: "The matching component set has no variants left to swap to.",
       rawOrphanName: component.name
     };
   }
@@ -550,7 +556,7 @@ async function classifyInstance(instance, scanContext) {
   return {
     classification: "missing-variant",
     repairable: true,
-    reason: "High-confidence missing variant: orphan component plus matching component set and valid siblings.",
+    reason: "Missing variant.",
     rawOrphanName: component.name,
     componentSet: summarizeComponentSet(componentSet, scanContext),
     missingVariantProperties: mapped.variantProperties,
