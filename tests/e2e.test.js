@@ -323,26 +323,17 @@ e2e("pressing Start scan twice runs one scan, and the loading screen appears at 
 });
 
 // #37
-e2e("a scan superseded by a newer one stops without reporting, and the panel ignores scans it did not ask for", async () => {
+e2e("the panel ignores a scan it did not ask for", async () => {
   const page = await openPanel("basic");
-  const startFromOutside = (scanId) => page.host((id) => {
-    window.figma.ui.onmessage({ type: "start-scan", payload: { scanId: id, scope: "current-page", pageIds: [] } });
-  }, scanId);
-
-  await page.host(() => window.figma.__harness.holdInspectionsAfter(1));
-  await startFromOutside(901);
-  await page.waitFor(() => window.figma.__harness.posted("scan-progress").some((message) => message.payload.findings.length > 0), { inHost: true });
-  await startFromOutside(902);
-  await releaseScan(page);
-  await page.waitFor(() => window.figma.__harness.posted("scan-complete").length > 0, { inHost: true });
+  // A scan started behind the panel's back, with an id the panel never issued.
+  await page.host(() => {
+    window.figma.ui.onmessage({ type: "start-scan", payload: { scanId: 901, scope: "current-page", pageIds: [] } });
+  });
+  await page.waitFor(() => window.figma.__harness.posted("scan-complete").length === 1, { inHost: true });
   await sleep(100);
 
-  const finished = await page.host(() => {
-    const harness = window.figma.__harness;
-    return harness.posted("scan-complete").concat(harness.posted("scan-canceled")).map((message) => `${message.type} ${message.payload.scanId}`);
-  });
-  assert.deepEqual(finished, ["scan-complete 902"]);
   assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "the panel stayed on scan options");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".workspace"))), false, "and showed none of that scan's results");
 });
 
 // #24

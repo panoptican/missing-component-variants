@@ -94,18 +94,12 @@ async function postLaunchState() {
 }
 
 function startScan(payload) {
-  // One scan runs at a time. A newer request supersedes a running scan, which
-  // then stops without reporting, so two scans never report into one panel.
-  if (activeScan) {
-    activeScan.canceled = true;
-    activeScan.superseded = true;
-  }
-
   const scan = {
-    // The panel names each scan it asks for and ignores messages about any other.
+    // The panel names each scan it asks for and listens only to that one. It
+    // also refuses to start a scan while one is running, so "one scan at a
+    // time" is the panel's rule and is not enforced a second time here.
     id: payload.scanId !== undefined ? payload.scanId : Date.now(),
     canceled: false,
-    superseded: false,
     scope: payload.scope,
     pageIds: payload.pageIds || [],
     // A rescan repeats the scan before it, including which layers it covered.
@@ -113,9 +107,6 @@ function startScan(payload) {
   };
   activeScan = scan;
   runScan(scan).catch((error) => {
-    if (scan.superseded) {
-      return;
-    }
     figma.ui.postMessage({
       type: "scan-error",
       payload: {
@@ -148,25 +139,22 @@ async function runScan(scan) {
     siblingVariantsById: {}
   };
 
-  // Reports a canceled scan once and tells the caller to stop. A superseded
-  // scan stops silently: the panel has already moved on to its replacement.
+  // Reports a canceled scan once and tells the caller to stop.
   function stopIfCanceled() {
     if (!scan.canceled) {
       return false;
     }
-    if (!scan.superseded) {
-      figma.ui.postMessage({
-        type: "scan-canceled",
-        payload: {
-          scanId: scan.id,
-          // Sorted like a completed scan: the panel lists them as they come.
-          findings: sortOccurrences(findings),
-          diagnostics,
-          skippedNestedInstances,
-          scannedCount
-        }
-      });
-    }
+    figma.ui.postMessage({
+      type: "scan-canceled",
+      payload: {
+        scanId: scan.id,
+        // Sorted like a completed scan: the panel lists them as they come.
+        findings: sortOccurrences(findings),
+        diagnostics,
+        skippedNestedInstances,
+        scannedCount
+      }
+    });
     return true;
   }
 
