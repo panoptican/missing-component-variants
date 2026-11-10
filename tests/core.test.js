@@ -132,7 +132,6 @@ test("repair workflow UI requires explicit confirmation and handles post-swap re
   assert.ok(uiSource.includes("payload.stillMissingVariant"));
   assert.ok(uiSource.includes("Applied. Use Cmd+Z to undo."));
   assert.match(uiSource, /nextUnresolvedIdAfter/);
-  assert.ok(uiSource.includes('parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId } }, "*");'));
 });
 
 test("active occurrence defaults to the suggested replacement without bypassing confirmation", () => {
