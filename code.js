@@ -2,16 +2,6 @@ const PLUGIN_SIZE = { width: 560, height: 440 };
 const MIN_PLUGIN_SIZE = { width: 520, height: 420 };
 const MAX_PLUGIN_SIZE = { width: 1200, height: 900 };
 const SCAN_BATCH_SIZE = 20;
-const SCANNABLE_TYPES = new Set([
-  "BOOLEAN_OPERATION",
-  "COMPONENT",
-  "COMPONENT_SET",
-  "FRAME",
-  "GROUP",
-  "INSTANCE",
-  "PAGE",
-  "SECTION"
-]);
 const MEANINGFUL_PARENT_TYPES = new Set(["FRAME", "SECTION", "COMPONENT", "COMPONENT_SET", "PAGE"]);
 // Diagnostic reasons are shown to designers in the excluded-instances table,
 // so they are written in plain language, not as internal codes.
@@ -222,42 +212,6 @@ function getScanRoots(scope, pageIds) {
   return figma.root.children.filter((page) => selected.has(page.id));
 }
 
-function collectScanNodes(roots) {
-  const nodes = [];
-  const skipped = { instanceChildren: 0 };
-  let order = 0;
-
-  for (const root of roots) {
-    walkScanNode(root, true);
-  }
-
-  return {
-    nodes,
-    skippedNestedInstances: skipped.instanceChildren
-  };
-
-  function walkScanNode(node, isRoot) {
-    if (node.type === "INSTANCE") {
-      nodes.push({ node, order });
-      order += 1;
-      skipped.instanceChildren += countChildren(node);
-      return;
-    }
-
-    if (!("children" in node)) {
-      return;
-    }
-
-    if (!isRoot && !SCANNABLE_TYPES.has(node.type)) {
-      return;
-    }
-
-    for (const child of node.children) {
-      walkScanNode(child, false);
-    }
-  }
-}
-
 // Which instances a scan has dealt with so far, across roots that may overlap.
 // Inspected and skipped are kept apart: an instance skipped as nested inside
 // one root must still be inspected if the user also selected it directly.
@@ -349,53 +303,6 @@ function buildComponentSetIndex() {
     }
   }
   return index;
-}
-
-function createTraversalState(roots) {
-  return {
-    stack: roots.slice().reverse().map((node) => ({
-      node,
-      isRoot: true
-    }))
-  };
-}
-
-function takeTraversalStep(traversal, order) {
-  const entry = traversal.stack.pop();
-  const node = entry.node;
-
-  if (node.type === "INSTANCE") {
-    return {
-      candidate: { node, order },
-      skippedNestedInstances: countImmediateChildren(node)
-    };
-  }
-
-  if (!("children" in node)) {
-    return {
-      candidate: null,
-      skippedNestedInstances: 0
-    };
-  }
-
-  if (!entry.isRoot && !SCANNABLE_TYPES.has(node.type)) {
-    return {
-      candidate: null,
-      skippedNestedInstances: 0
-    };
-  }
-
-  for (let index = node.children.length - 1; index >= 0; index -= 1) {
-    traversal.stack.push({
-      node: node.children[index],
-      isRoot: false
-    });
-  }
-
-  return {
-    candidate: null,
-    skippedNestedInstances: 0
-  };
 }
 
 function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, skippedNestedInstances, currentRootName, currentNodeName) {
@@ -974,26 +881,6 @@ function getBreadcrumb(node) {
   return parts;
 }
 
-function countChildren(node) {
-  if (!("children" in node)) {
-    return 0;
-  }
-
-  let count = node.children.length;
-  for (const child of node.children) {
-    count += countChildren(child);
-  }
-  return count;
-}
-
-function countImmediateChildren(node) {
-  if (!("children" in node)) {
-    return 0;
-  }
-
-  return node.children.length;
-}
-
 function waitForUi() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -1013,8 +900,6 @@ function formatError(error) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    createTraversalState,
-    collectScanNodes,
     isComponentSetError,
     isOrphanVariantComponent,
     isVirtualInstanceOverrideNode,
@@ -1022,7 +907,6 @@ if (typeof module !== "undefined") {
     mapOrphanVariantParts,
     orphanNameSplits,
     scoreClosestVariant,
-    sortOccurrences,
-    takeTraversalStep
+    sortOccurrences
   };
 }
