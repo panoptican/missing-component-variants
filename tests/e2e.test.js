@@ -311,3 +311,33 @@ e2e("a scan superseded by a newer one stops without reporting, and the panel ign
   assert.deepEqual(finished, ["scan-complete 902"]);
   assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "the panel stayed on scan options");
 });
+
+// #24
+e2e("Start scan is disabled with no pages ticked, and the footer says what to do", async () => {
+  const page = await openPanel("basic");
+  await chooseScope(page, "whole-file");
+  await page.click("#deselect-all-pages");
+  await page.waitFor(() => document.querySelectorAll("[data-page-id]:checked").length === 0);
+
+  assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), true);
+  assert.equal(await page.text("#launch-summary"), "Choose at least one page to scan.");
+
+  await page.click("#select-all-pages");
+  await page.waitFor(() => !document.getElementById("start-scan").disabled);
+  assert.equal(await page.text("#launch-summary"), "3 pages selected");
+});
+
+// #24
+e2e("a scan that fails returns to scan options and shows the error there", async () => {
+  const page = await openPanel("basic");
+  await page.host(() => {
+    window.figma.__harness.failNextFind = "Simulated Figma failure";
+  });
+  await page.click("#start-scan");
+  await page.waitFor(() => Boolean(document.querySelector(".launch-notice")), { label: "an error notice on scan options" });
+
+  assert.equal(await page.text(".launch-notice"), "Scan failed: Simulated Figma failure");
+  assert.ok(await page.ui(() => document.querySelector(".launch-notice").offsetParent !== null), "the notice is visible");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "scan options is showing");
+  await screenshot(page, "scan-error-on-scan-options");
+});
