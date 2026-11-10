@@ -272,7 +272,6 @@ test("startup shows only a dedicated loading screen before launch state arrives"
   assert.match(uiSource, /renderLoading\(\);\n\s+parent\.postMessage/);
   assert.match(uiSource, /\.app\.loading-mode \.topbar \{\n\s+display: none;/);
   assert.match(uiSource, /class="loading-screen"/);
-  assert.match(uiSource, /aria-busy="true"/);
   assert.match(uiSource, /Loading file/);
   assert.match(uiSource, /Preparing pages before scan options appear\./);
 });
