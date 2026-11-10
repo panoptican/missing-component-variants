@@ -1137,7 +1137,10 @@
       maxWidth: 1200,
       maxHeight: 900,
       width: window.innerWidth || 720,
-      height: window.innerHeight || 480
+      height: window.innerHeight || 480,
+      // Set once the user resizes the panel with the grip. From then on the
+      // size is theirs, and the plugin stops resizing the panel itself.
+      userSized: false
     };
 
     const state = {
@@ -1349,6 +1352,7 @@
         resizeGrip.setPointerCapture(event.pointerId);
 
         const onPointerMove = (moveEvent) => {
+          windowSize.userSized = true;
           requestWindowResize(startWidth + moveEvent.clientX - startX, startHeight + moveEvent.clientY - startY);
         };
 
@@ -1378,6 +1382,7 @@
           return;
         }
         event.preventDefault();
+        windowSize.userSized = true;
         requestWindowResize(windowSize.width + move[0], windowSize.height + move[1]);
       });
     }
@@ -1392,6 +1397,16 @@
           height: windowSize.height
         }
       }, "*");
+    }
+
+    // The plugin picks a size for each screen: small for scan options, taller
+    // for the page list, large for the workspace. It does so only until the
+    // user resizes the panel; it never overrides a size the user chose.
+    function requestAutomaticResize(width, height) {
+      if (windowSize.userSized) {
+        return;
+      }
+      requestWindowResize(width, height);
     }
 
     function clampWindowSize(value, min, max) {
@@ -1625,10 +1640,10 @@
 
     function requestLaunchResize() {
       if (state.scope === "whole-file") {
-        requestWindowResize(windowSize.launchWidth, windowSize.defaultHeight);
+        requestAutomaticResize(windowSize.launchWidth, windowSize.defaultHeight);
         return;
       }
-      requestWindowResize(windowSize.launchWidth, windowSize.launchHeight);
+      requestAutomaticResize(windowSize.launchWidth, windowSize.launchHeight);
     }
 
     function launchScanSummary() {
@@ -2352,7 +2367,7 @@
       // take a moment to answer, and "Start scan" must not stay pressable.
       render();
       announce("Scanning.");
-      requestWindowResize(windowSize.defaultWidth, windowSize.defaultHeight);
+      requestAutomaticResize(windowSize.defaultWidth, windowSize.defaultHeight);
       parent.postMessage({
         pluginMessage: {
           type: "start-scan",
