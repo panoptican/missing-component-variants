@@ -139,3 +139,13 @@ e2e("an occurrence marked done stays done after a rescan and is flagged still de
   assert.equal(await page.text(".result-row.done .row-title"), doneName);
   assert.equal(await page.text(".result-row.done .badge.warning"), "Still detected");
 });
+
+// #28
+e2e("a selection that includes text and shape layers scans the rest and skips them", async () => {
+  const page = await openPanel("basic", { select: ["Card", "Label", "Divider"] });
+  await scan(page);
+
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+  assert.equal(await statusText(page), "2 missing variants");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("rescan"))), "the scan completed, so Rescan is offered");
+});

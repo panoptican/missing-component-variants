@@ -277,13 +277,19 @@ function getScanCandidates(root, firstOrder) {
 }
 
 function findInstances(root) {
-  if (!("findAllWithCriteria" in root)) {
+  if ("findAllWithCriteria" in root) {
+    return root.findAllWithCriteria({
+      types: ["INSTANCE"]
+    });
+  }
+
+  if (typeof root.findAll === "function") {
     return root.findAll((node) => node.type === "INSTANCE");
   }
 
-  return root.findAllWithCriteria({
-    types: ["INSTANCE"]
-  });
+  // Leaf layers (text, rectangles, vectors) have no children and no find
+  // methods. They cannot contain instances, so a selected one is skipped.
+  return [];
 }
 
 function hasInstanceAncestorBeforeRoot(node, root) {
