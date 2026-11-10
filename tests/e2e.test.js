@@ -859,3 +859,23 @@ e2e("a background check that fails says so instead of staying silent", async () 
   assert.equal(await isRowDone(page, "CTA"), false);
   assert.equal(await statusText(page), "Could not check CTA: Simulated lookup failure");
 });
+
+// #41
+e2e("after a failed swap the button is still armed, and one press retries", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await page.host(() => {
+    window.figma.__harness.failNextSwap = "Simulated swap failure";
+  });
+  await swapActive(page);
+  await page.waitFor(() => document.getElementById("status").textContent.startsWith("Repair failed"));
+
+  assert.equal(await statusText(page), "Repair failed: Simulated swap failure");
+  assert.equal(await page.text("#repair"), "Apply swap to Style=Primary", "the label still says what one press will do");
+  assert.equal(await activeRailName(page), "CTA", "the failed occurrence is still active");
+
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the retry to swap" });
+  assert.equal(await statusText(page), "Applied. Use Cmd+Z to undo.");
+});
