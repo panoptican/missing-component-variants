@@ -78,6 +78,18 @@
       return [wip, b.page("Components", [s.badge, s.tableCell, s.cta])];
     },
 
+    // A missing variant occurrence nested inside a healthy instance. A scan
+    // skips it there, unless the user selects it directly.
+    nested() {
+      const s = sets();
+      const wip = b.page("WIP", [
+        b.frame("Panel", [
+          b.instance("Outer", { main: s.cta.children[0], inside: [{ name: "Inner", main: b.orphanVariant("Badge/sm/Pill") }] })
+        ])
+      ]);
+      return [wip, b.page("Components", [s.badge, s.tableCell, s.cta])];
+    },
+
     // A component set whose own name contains a slash, next to a set named
     // like its first segment.
     slash() {

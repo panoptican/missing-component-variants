@@ -162,6 +162,25 @@ e2e("a frame and an instance inside it, both selected, list the instance once", 
   assert.equal(await statusText(page), "2 missing variants");
 });
 
+// #45, found in review: skipping an instance as nested must not stop it
+// being scanned when the user also selected it directly.
+e2e("a nested instance the user selected directly is scanned, whichever order the selection is in", async () => {
+  let page = await openPanel("nested", { select: ["Panel"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), [], "inside Outer it is nested, and not scanned");
+  assert.equal(await page.text(".diagnostics-note"), "1 nested instance not scanned");
+
+  page = await openPanel("nested", { select: ["Panel", "Inner"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Inner"], "selected after the frame that holds it");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".diagnostics-note"))), false, "and no longer counted as skipped");
+
+  page = await openPanel("nested", { select: ["Inner", "Panel"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Inner"], "selected before the frame that holds it");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".diagnostics-note"))), false);
+});
+
 // #30
 e2e("the excluded footer leaves out healthy instances and counts nested instances on their own", async () => {
   const page = await openPanel("basic");
@@ -467,6 +486,29 @@ e2e("Scan options leaves a selection the user made themselves alone", async () =
   });
   await page.click("#back");
   await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  await sleep(100);
+
+  assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Table"]);
+});
+
+// #25, found in review: the selection can change while the plugin is still
+// looking up the layers to put back.
+e2e("Scan options does not overwrite a selection made while it was restoring the old one", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+
+  // While the main thread is looking up Card again, the user selects Table.
+  await page.host(() => {
+    const harness = window.figma.__harness;
+    harness.beforeNextLookup = () => {
+      window.figma.currentPage.selection = [harness.layer("Table")];
+    };
+  });
+  await page.click("#back");
+  await page.waitFor(() => window.figma.__harness.received("restore-scan-selection").length === 1, { inHost: true });
+  await page.waitFor(() => window.figma.__harness.beforeNextLookup === null, { inHost: true, label: "the lookup to run" });
   await sleep(100);
 
   assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Table"]);
