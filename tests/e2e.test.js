@@ -1055,3 +1055,58 @@ e2e("Go to and re-clicking the active row keep the chosen replacement and the ar
   assert.equal(await chosenVariantLabel(page), "Size=md, Type=Pill");
   assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false);
 });
+
+function panelSize(page) {
+  return page.host(() => window.figma.__harness.uiSize);
+}
+
+async function resizeWithKeys(page, keys) {
+  await focusControl(page, "#resize-grip");
+  for (const key of keys) {
+    await page.key(key);
+  }
+  await sleep(50);
+  return panelSize(page);
+}
+
+// #46
+e2e("until the user resizes the panel, the plugin sizes it for each screen", async () => {
+  const page = await openPanel("basic");
+  assert.deepEqual(await panelSize(page), { width: 560, height: 440 });
+
+  await chooseScope(page, "whole-file");
+  await page.waitFor(() => window.figma.__harness.uiSize.height === 760, { inHost: true });
+  assert.deepEqual(await panelSize(page), { width: 560, height: 760 }, "room for the page list");
+
+  await chooseScope(page, "current-page");
+  await page.waitFor(() => window.figma.__harness.uiSize.height === 440, { inHost: true });
+
+  await scan(page);
+  assert.deepEqual(await panelSize(page), { width: 1040, height: 760 }, "the workspace opens at its default size");
+});
+
+// #46
+e2e("Rescan keeps a panel size the user chose", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const chosen = await resizeWithKeys(page, ["ArrowRight", "ArrowRight", "ArrowDown"]);
+  assert.deepEqual(chosen, { width: 1088, height: 784 });
+
+  await rescan(page);
+  assert.deepEqual(await panelSize(page), chosen);
+});
+
+// #46
+e2e("scope changes and Start scan keep a panel size the user chose on scan options", async () => {
+  const page = await openPanel("basic");
+  const chosen = await resizeWithKeys(page, ["ArrowRight", "ArrowDown", "ArrowDown"]);
+  assert.deepEqual(chosen, { width: 584, height: 488 });
+
+  await chooseScope(page, "whole-file");
+  await sleep(50);
+  assert.deepEqual(await panelSize(page), chosen, "choosing Whole file does not resize it");
+
+  await chooseScope(page, "current-page");
+  await scan(page);
+  assert.deepEqual(await panelSize(page), chosen, "starting a scan does not resize it");
+});
