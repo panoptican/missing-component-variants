@@ -471,3 +471,39 @@ e2e("Scan options leaves a selection the user made themselves alone", async () =
 
   assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Table"]);
 });
+
+// #36
+e2e("after a scan the first occurrence in the list is active, not the first one found", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+
+  // The scan meets the Table frame first, but Badge sorts to the top.
+  assert.equal(await activeRailName(page), "Badge");
+  assert.ok(await page.ui(() => document.querySelector(".result-row").classList.contains("selected")), "the top row is the selected one");
+});
+
+// #36
+e2e("a rescan keeps the occurrence the user was on", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+
+  await rescan(page);
+  assert.equal(await activeRailName(page), "CTA");
+});
+
+// #36
+e2e("a new scan starts on the first occurrence that is not marked done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Badge");
+  await page.click("#rail-toggle-done");
+  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  await page.click("#start-scan");
+  await waitForWorkspace(page);
+
+  assert.equal(await activeRailName(page), "Loose badge");
+});
