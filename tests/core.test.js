@@ -7,9 +7,10 @@ const {
   buildMissingVariantChips,
   createTraversalState,
   isComponentSetError,
+  isOrphanVariantComponent,
   isVirtualInstanceOverrideNode,
   mapOrphanVariantParts,
-  parseOrphanVariantName,
+  orphanNameSplits,
   scoreClosestVariant,
   sortOccurrences,
   takeTraversalStep
@@ -18,16 +19,22 @@ const {
 const uiSource = fs.readFileSync(path.join(__dirname, "../ui.html"), "utf8");
 const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "../manifest.json"), "utf8"));
 
-test("parses orphan component names into component set and raw variant values", () => {
-  assert.deepEqual(parseOrphanVariantName("Button/.primary/.large/enabled"), {
-    componentSetName: "Button",
-    rawVariantValues: [".primary", ".large", "enabled"]
-  });
-  assert.equal(parseOrphanVariantName("Button"), null);
+test("an orphan name splits into set name and values every way, longest set name first", () => {
+  assert.deepEqual(orphanNameSplits("Buttons/Button/Primary/Large"), [
+    { componentSetName: "Buttons/Button/Primary", rawVariantValues: ["Large"] },
+    { componentSetName: "Buttons/Button", rawVariantValues: ["Primary", "Large"] },
+    { componentSetName: "Buttons", rawVariantValues: ["Button", "Primary", "Large"] }
+  ]);
+  assert.deepEqual(orphanNameSplits("Button"), []);
+});
+
+test("a component published from a library is not an orphaned variant", () => {
+  assert.equal(isOrphanVariantComponent({ type: "COMPONENT", parent: null, remote: false, name: "Badge/sm/Pill" }), true);
+  assert.equal(isOrphanVariantComponent({ type: "COMPONENT", parent: null, remote: true, name: "Contact page header/Form" }), false);
 });
 
 test("maps orphan variant parts using variant property definition order", () => {
-  const parsed = parseOrphanVariantName("Button/.primary/.large/enabled");
+  const parsed = orphanNameSplits("Button/.primary/.large/enabled").pop();
   const mapped = mapOrphanVariantParts(parsed, {
     type: { type: "VARIANT" },
     size: { type: "VARIANT" },
