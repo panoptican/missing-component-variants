@@ -921,6 +921,83 @@
     <button class="resize-grip" id="resize-grip" type="button" title="Drag to resize" aria-label="Drag to resize"></button>
   </div>
 
+  <script id="panel-logic">
+    // Pure panel logic: no DOM and no messaging. It sits in its own block so
+    // tests/panel-logic.test.js can load exactly this code with node:vm; what
+    // is tested is what the panel runs. Keep anything that decides queue
+    // order, done state, or counts in here.
+    const PanelLogic = (function () {
+      // Queue order is list order. The main thread sorts findings by component
+      // set, page order, then document order before the panel receives them.
+
+      // Walks from the active occurrence in `direction`, wrapping around, to
+      // the next one not marked done. Returns the active id again when it is
+      // the only unresolved one, and null when every occurrence is done.
+      function stepToUnresolved(findings, doneById, activeId, direction) {
+        if (findings.length === 0) {
+          return null;
+        }
+        const activeIndex = Math.max(0, findings.findIndex((item) => item.id === activeId));
+        const step = direction === "previous" ? -1 : 1;
+        for (let offset = 1; offset <= findings.length; offset += 1) {
+          const index = (activeIndex + offset * step + findings.length) % findings.length;
+          if (!doneById[findings[index].id]) {
+            return findings[index].id;
+          }
+        }
+        return null;
+      }
+
+      // The next unresolved occurrence after `id`, never `id` itself. Used to
+      // pick where to go once `id` has been repaired.
+      function nextUnresolvedAfter(findings, doneById, id) {
+        if (findings.length === 0) {
+          return null;
+        }
+        const activeIndex = Math.max(0, findings.findIndex((item) => item.id === id));
+        for (let offset = 1; offset <= findings.length; offset += 1) {
+          const item = findings[(activeIndex + offset) % findings.length];
+          if (item.id !== id && !doneById[item.id]) {
+            return item.id;
+          }
+        }
+        return null;
+      }
+
+      // An occurrence the user marked done that a scan finds again is flagged
+      // "still detected": done is the user's note, not proof of a repair.
+      function withStillDetected(finding, doneById) {
+        return Object.assign({}, finding, {
+          stillDetected: Boolean(doneById[finding.id])
+        });
+      }
+
+      function groupFindings(findings, doneById) {
+        const groups = new Map();
+        for (const item of findings) {
+          const name = item.componentSet.name;
+          if (!groups.has(name)) {
+            groups.set(name, []);
+          }
+          groups.get(name).push(item);
+        }
+
+        return Array.from(groups.entries()).map(([name, items]) => ({
+          name,
+          items,
+          doneCount: items.filter((item) => doneById[item.id]).length
+        }));
+      }
+
+      return {
+        groupFindings,
+        nextUnresolvedAfter,
+        stepToUnresolved,
+        withStillDetected
+      };
+    })();
+  </script>
+
   <script>
     const main = document.getElementById("main");
     const app = document.querySelector(".app");
@@ -1920,26 +1997,11 @@
     }
 
     function applyDoneState(finding) {
-      return Object.assign({}, finding, {
-        stillDetected: Boolean(state.doneById[finding.id])
-      });
+      return PanelLogic.withStillDetected(finding, state.doneById);
     }
 
     function groupFindings() {
-      const groups = new Map();
-      for (const item of state.findings) {
-        const name = item.componentSet.name;
-        if (!groups.has(name)) {
-          groups.set(name, []);
-        }
-        groups.get(name).push(item);
-      }
-
-      return Array.from(groups.entries()).map(([name, items]) => ({
-        name,
-        items,
-        doneCount: items.filter((item) => state.doneById[item.id]).length
-      }));
+      return PanelLogic.groupFindings(state.findings, state.doneById);
     }
 
     function activate(id, navigate) {
@@ -1994,34 +2056,18 @@
     }
 
     function move(direction) {
-      if (state.findings.length === 0) {
+      const nextId = PanelLogic.stepToUnresolved(state.findings, state.doneById, state.activeId, direction);
+      if (nextId) {
+        activate(nextId, true);
         return;
       }
-      const activeIndex = Math.max(0, state.findings.findIndex((item) => item.id === state.activeId));
-      const step = direction === "previous" ? -1 : 1;
-      for (let offset = 1; offset <= state.findings.length; offset += 1) {
-        const index = (activeIndex + offset * step + state.findings.length) % state.findings.length;
-        if (!state.doneById[state.findings[index].id]) {
-          activate(state.findings[index].id, true);
-          return;
-        }
+      if (state.findings.length > 0) {
+        renderWorkspace();
       }
-      renderWorkspace();
     }
 
     function nextUnresolvedIdAfter(id) {
-      if (state.findings.length === 0) {
-        return null;
-      }
-      const activeIndex = Math.max(0, state.findings.findIndex((item) => item.id === id));
-      for (let offset = 1; offset <= state.findings.length; offset += 1) {
-        const index = (activeIndex + offset) % state.findings.length;
-        const item = state.findings[index];
-        if (item.id !== id && !state.doneById[item.id]) {
-          return item.id;
-        }
-      }
-      return null;
+      return PanelLogic.nextUnresolvedAfter(state.findings, state.doneById, id);
     }
 
     function repairActive() {

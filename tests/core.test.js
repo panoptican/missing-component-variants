@@ -6,11 +6,9 @@ const path = require("node:path");
 const {
   buildMissingVariantChips,
   createTraversalState,
-  createQueueState,
   isComponentSetError,
   isVirtualInstanceOverrideNode,
   mapOrphanVariantParts,
-  moveQueue,
   parseOrphanVariantName,
   scoreClosestVariant,
   sortOccurrences,
@@ -88,28 +86,6 @@ test("sorts occurrences by component set, page order, then document order", () =
   ]);
 
   assert.deepEqual(sorted.map((item) => item.id), ["3", "4", "1", "2"]);
-});
-
-test("queue state preserves checked nodes by id after rescan", () => {
-  const queue = createQueueState({ activeId: "b", doneById: { a: true, b: false } }, [
-    occurrence("a", "Button", 0, 1),
-    occurrence("b", "Button", 0, 2)
-  ]);
-
-  assert.equal(queue.activeId, "b");
-  assert.equal(queue.occurrences[0].done, true);
-  assert.equal(queue.occurrences[0].stillDetected, true);
-});
-
-test("next and previous move to unchecked items while preserving intentional skips", () => {
-  const occurrences = [
-    { id: "a", done: true },
-    { id: "b", done: false },
-    { id: "c", done: false }
-  ];
-
-  assert.equal(moveQueue(occurrences, "a", "next"), "b");
-  assert.equal(moveQueue(occurrences, "b", "previous"), "c");
 });
 
 test("closest variant suggestion counts property matches and resolves ties by default then order", () => {
