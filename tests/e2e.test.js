@@ -266,3 +266,48 @@ e2e("a background check that answers after returning to scan options leaves scan
   assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "scan options is still showing");
   assert.equal(await page.ui(() => Boolean(document.querySelector(".workspace"))), false, "no workspace was drawn over it");
 });
+
+// #37
+e2e("pressing Start scan twice runs one scan, and the loading screen appears at once", async () => {
+  const page = await openPanel("basic");
+  await page.host(() => window.figma.__harness.holdInspectionsAfter(0));
+
+  const loadingAtOnce = await page.ui(() => {
+    document.getElementById("start-scan").click();
+    const loading = Boolean(document.querySelector(".loading-screen"));
+    const secondPress = document.getElementById("start-scan");
+    if (secondPress) {
+      secondPress.click();
+    }
+    return loading;
+  });
+  assert.equal(loadingAtOnce, true, "the first press replaces scan options with the loading screen");
+
+  await releaseScan(page);
+  await waitForWorkspace(page);
+  assert.equal(await page.host(() => window.figma.__harness.received("start-scan").length), 1);
+  assert.equal((await rowNames(page)).length, 6);
+});
+
+// #37
+e2e("a scan superseded by a newer one stops without reporting, and the panel ignores scans it did not ask for", async () => {
+  const page = await openPanel("basic");
+  const startFromOutside = (scanId) => page.host((id) => {
+    window.figma.ui.onmessage({ type: "start-scan", payload: { scanId: id, scope: "current-page", pageIds: [] } });
+  }, scanId);
+
+  await page.host(() => window.figma.__harness.holdInspectionsAfter(1));
+  await startFromOutside(901);
+  await page.waitFor(() => window.figma.__harness.posted("scan-progress").some((message) => message.payload.findings.length > 0), { inHost: true });
+  await startFromOutside(902);
+  await releaseScan(page);
+  await page.waitFor(() => window.figma.__harness.posted("scan-complete").length > 0, { inHost: true });
+  await sleep(100);
+
+  const finished = await page.host(() => {
+    const harness = window.figma.__harness;
+    return harness.posted("scan-complete").concat(harness.posted("scan-canceled")).map((message) => `${message.type} ${message.payload.scanId}`);
+  });
+  assert.deepEqual(finished, ["scan-complete 902"]);
+  assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "the panel stayed on scan options");
+});
