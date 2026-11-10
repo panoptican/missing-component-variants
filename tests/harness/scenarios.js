@@ -1,0 +1,97 @@
+// Fake documents for the harness. Each scenario returns the pages of a file.
+// They are small on purpose: every node exists to reproduce one behavior.
+(function () {
+  const b = window.FakeFigma.builders;
+
+  function sets() {
+    return {
+      badge: b.componentSet("Badge", [
+        { Size: "md", Type: "Badge" },
+        { Size: "md", Type: "Pill" },
+        { Size: "sm", Type: "Badge" }
+      ]),
+      tableCell: b.componentSet("Table cell", [
+        { Type: "Text", State: "Default" },
+        { Type: "Text", State: "Hover" },
+        { Type: "Number", State: "Default" }
+      ]),
+      cta: b.componentSet("CTA", [
+        { Style: "Primary" },
+        { Style: "Secondary" }
+      ])
+    };
+  }
+
+  const scenarios = {
+    // Six missing variant occurrences on "WIP" (Table cell 3, Badge 2, CTA 1)
+    // and one more on "Archive". The Table frame comes first on the page, so
+    // the first occurrence a scan meets is not the first in the sorted list.
+    basic() {
+      const s = sets();
+      const badgeOrphan = b.orphanVariant("Badge/sm/Pill");
+      const cellOrphan = b.orphanVariant("Table cell/Number/Hover");
+      const ctaOrphan = b.orphanVariant("CTA/Ghost");
+
+      const wip = b.page("WIP", [
+        b.frame("Table", [
+          b.instance("Cell 1", { main: cellOrphan }),
+          b.instance("Cell 2", { main: cellOrphan }),
+          b.instance("Cell 3", { main: cellOrphan })
+        ]),
+        b.frame("Card", [
+          b.instance("Badge", { main: badgeOrphan, nested: 1, layers: 2 }),
+          b.instance("Healthy badge", { main: s.badge.children[1], nested: 2 }),
+          b.text("Label"),
+          b.rectangle("Divider"),
+          b.instance("CTA", { main: ctaOrphan }),
+          b.instance("Lost icon", { missingMain: true }),
+          b.instance("Contact form", { main: b.remoteComponent("Contact page header/Form") })
+        ]),
+        b.instance("Loose badge", { main: badgeOrphan })
+      ]);
+      const archive = b.page("Archive", [
+        b.frame("Old card", [
+          b.instance("Archived badge", { main: badgeOrphan })
+        ])
+      ]);
+      const components = b.page("Components", [s.badge, s.tableCell, s.cta]);
+      return [wip, archive, components];
+    },
+
+    // One group of 45 occurrences, which the results list splits into
+    // subgroups, plus a single Badge.
+    large() {
+      const s = sets();
+      const cellOrphan = b.orphanVariant("Table cell/Number/Hover");
+      const cells = [];
+      for (let index = 1; index <= 45; index += 1) {
+        cells.push(b.instance(`Cell ${index}`, { main: cellOrphan }));
+      }
+      const wip = b.page("WIP", [
+        b.frame("Column", cells),
+        b.frame("Card", [
+          b.instance("Badge", { main: b.orphanVariant("Badge/sm/Pill") })
+        ])
+      ]);
+      return [wip, b.page("Components", [s.badge, s.tableCell, s.cta])];
+    },
+
+    // A component set whose own name contains a slash, next to a set named
+    // like its first segment.
+    slash() {
+      const buttons = b.componentSet("Buttons", [{ Kind: "Icon" }, { Kind: "Text" }]);
+      const button = b.componentSet("Buttons/Button", [
+        { Kind: "Primary", Size: "Large" },
+        { Kind: "Primary", Size: "Small" }
+      ]);
+      const wip = b.page("WIP", [
+        b.frame("Toolbar", [
+          b.instance("Save", { main: b.orphanVariant("Buttons/Button/Secondary/Large") })
+        ])
+      ]);
+      return [wip, b.page("Components", [buttons, button])];
+    }
+  };
+
+  window.FakeFigma.scenarios = scenarios;
+})();

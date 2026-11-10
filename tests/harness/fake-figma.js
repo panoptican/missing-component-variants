@@ -1,0 +1,373 @@
+// A fake of the slice of the Figma plugin API that code.js uses. It lets the
+// real code.js and the real ui.html run together in a browser, wired through
+// postMessage the way Figma wires them, so tests can drive the panel end to end.
+//
+// It models only what the plugin reads or writes. Where real Figma behavior
+// was not confirmed (undo grouping, multiplayer), the fake records the call in
+// `figma.__harness.log` instead of pretending to emulate it.
+(function () {
+  const CONTAINER_TYPES = new Set([
+    "DOCUMENT",
+    "PAGE",
+    "FRAME",
+    "GROUP",
+    "SECTION",
+    "COMPONENT",
+    "COMPONENT_SET",
+    "INSTANCE",
+    "BOOLEAN_OPERATION"
+  ]);
+
+  const LIGHT_THEME = `:root {
+    --figma-color-bg: #ffffff;
+    --figma-color-bg-secondary: #f5f5f5;
+    --figma-color-bg-tertiary: #e6e6e6;
+    --figma-color-bg-hover: #f0f0f0;
+    --figma-color-bg-brand: #0d99ff;
+    --figma-color-bg-warning: #ffcd29;
+    --figma-color-bg-danger: #f24822;
+    --figma-color-text: rgba(0, 0, 0, 0.9);
+    --figma-color-text-secondary: rgba(0, 0, 0, 0.55);
+    --figma-color-text-tertiary: rgba(0, 0, 0, 0.3);
+    --figma-color-text-onbrand: #ffffff;
+    --figma-color-text-warning: #b86200;
+    --figma-color-text-danger: #dc3412;
+    --figma-color-border: #e6e6e6;
+    --figma-color-border-warning: #ffcd29;
+    --figma-color-border-danger: #f24822;
+  }`;
+
+  let nextNodeNumber = 1;
+  const nodesById = new Map();
+  const listeners = { selectionchange: [], currentpagechange: [] };
+  const harness = {
+    log: [],
+    // When set, every main-component read waits for this promise. Tests use it
+    // to hold a scan open while they press Cancel or a shortcut.
+    inspectionGate: null,
+    holdInspections() {
+      if (harness.inspectionGate) {
+        return;
+      }
+      let release;
+      const promise = new Promise((resolve) => {
+        release = resolve;
+      });
+      harness.inspectionGate = { promise, release };
+    },
+    releaseInspections() {
+      const gate = harness.inspectionGate;
+      harness.inspectionGate = null;
+      if (gate) {
+        gate.release();
+      }
+    },
+    // The next swapComponent call throws this message, once.
+    failNextSwap: null,
+    // The next check of a node (classification) throws this message, once.
+    failNextMainComponentRead: null,
+    uiSize: null,
+    find(name) {
+      for (const node of nodesById.values()) {
+        if (node.name === name && !node.removed) {
+          return node;
+        }
+      }
+      return null;
+    },
+    findAll(name) {
+      return Array.from(nodesById.values()).filter((node) => node.name === name && !node.removed);
+    },
+    swaps() {
+      return harness.log.filter((entry) => entry.type === "swap");
+    }
+  };
+
+  function makeNode(type, name, children, id) {
+    const node = {
+      id: id || `${Math.ceil(nextNodeNumber / 1000)}:${nextNodeNumber++}`,
+      type,
+      name,
+      parent: null,
+      removed: false
+    };
+
+    if (CONTAINER_TYPES.has(type)) {
+      node.children = [];
+      // Real leaf layers (text, rectangles, vectors) have neither `children`
+      // nor the find methods, which is what makes a naive scan throw on them.
+      node.findAll = (predicate) => descendants(node).filter((child) => !predicate || predicate(child));
+      node.findOne = (predicate) => descendants(node).find(predicate) || null;
+      node.findAllWithCriteria = (criteria) => {
+        const types = new Set(criteria.types || []);
+        return descendants(node).filter((child) => types.has(child.type));
+      };
+      for (const child of children || []) {
+        append(node, child);
+      }
+    }
+
+    node.remove = () => {
+      node.removed = true;
+      if (node.parent) {
+        node.parent.children = node.parent.children.filter((child) => child !== node);
+      }
+      node.parent = null;
+    };
+
+    nodesById.set(node.id, node);
+    return node;
+  }
+
+  function append(parent, child) {
+    child.parent = parent;
+    parent.children.push(child);
+    return child;
+  }
+
+  function descendants(node) {
+    const found = [];
+    for (const child of node.children || []) {
+      found.push(child);
+      for (const nested of descendants(child)) {
+        found.push(nested);
+      }
+    }
+    return found;
+  }
+
+  const builders = {
+    page(name, children) {
+      const page = makeNode("PAGE", name, children);
+      let selection = [];
+      Object.defineProperty(page, "selection", {
+        get() {
+          return selection.slice();
+        },
+        set(nodes) {
+          selection = Array.from(nodes);
+          harness.log.push({ type: "selection", pageName: page.name, nodeIds: selection.map((node) => node.id) });
+          emit("selectionchange");
+        }
+      });
+      return page;
+    },
+    frame(name, children) {
+      return makeNode("FRAME", name, children);
+    },
+    section(name, children) {
+      return makeNode("SECTION", name, children);
+    },
+    text(name) {
+      return makeNode("TEXT", name);
+    },
+    rectangle(name) {
+      return makeNode("RECTANGLE", name);
+    },
+    vector(name) {
+      return makeNode("VECTOR", name);
+    },
+    // A component set whose variants are described by property maps:
+    // componentSet("Badge", [{ Size: "md", Type: "Pill" }, ...]).
+    componentSet(name, variants, options) {
+      const definitions = {};
+      const children = variants.map((properties) => {
+        const variantName = Object.keys(properties).map((key) => `${key}=${properties[key]}`).join(", ");
+        const component = makeNode("COMPONENT", variantName);
+        component.variantProperties = Object.assign({}, properties);
+        component.remote = false;
+        for (const key of Object.keys(properties)) {
+          if (!definitions[key]) {
+            definitions[key] = { type: "VARIANT", variantOptions: [] };
+          }
+          if (!definitions[key].variantOptions.includes(properties[key])) {
+            definitions[key].variantOptions.push(properties[key]);
+          }
+        }
+        return component;
+      });
+      const set = makeNode("COMPONENT_SET", name, children);
+      const extraDefinitions = options && options.extraDefinitions ? options.extraDefinitions : {};
+      set.componentPropertyDefinitions = Object.assign({}, definitions, extraDefinitions);
+      Object.defineProperty(set, "defaultVariant", {
+        get() {
+          return set.children[0] || null;
+        }
+      });
+      return set;
+    },
+    // A variant that was deleted from its set: Figma keeps it as a parentless
+    // component named "Set name/value/value".
+    orphanVariant(name) {
+      const component = makeNode("COMPONENT", name);
+      component.remote = false;
+      return component;
+    },
+    // A component published from a library: parentless in this file, remote.
+    remoteComponent(name) {
+      const component = makeNode("COMPONENT", name);
+      component.remote = true;
+      return component;
+    },
+    // options.main: the main component node. options.missingMain: reading the
+    // instance throws the way Figma does for a missing main component.
+    // options.nested: number of nested instances to place inside it.
+    instance(name, options) {
+      const settings = options || {};
+      const instance = makeNode("INSTANCE", name);
+      let main = settings.main || null;
+      Object.defineProperty(instance, "variantProperties", {
+        get() {
+          if (settings.missingMain) {
+            throw new Error("Component set for node has existing errors");
+          }
+          if (main && main.parent && main.parent.type === "COMPONENT_SET") {
+            return Object.assign({}, main.variantProperties);
+          }
+          return null;
+        }
+      });
+      Object.defineProperty(instance, "componentProperties", {
+        get() {
+          if (settings.missingMain) {
+            throw new Error("Component set for node has existing errors");
+          }
+          return {};
+        }
+      });
+      instance.getMainComponentAsync = async () => {
+        if (harness.inspectionGate) {
+          await harness.inspectionGate.promise;
+        }
+        if (harness.failNextMainComponentRead) {
+          const message = harness.failNextMainComponentRead;
+          harness.failNextMainComponentRead = null;
+          throw new Error(message);
+        }
+        return main;
+      };
+      instance.swapComponent = (component) => {
+        if (harness.failNextSwap) {
+          const message = harness.failNextSwap;
+          harness.failNextSwap = null;
+          throw new Error(message);
+        }
+        harness.log.push({ type: "swap", nodeId: instance.id, nodeName: instance.name, componentId: component.id, componentName: component.name });
+        main = component;
+      };
+      instance.__setMain = (component) => {
+        main = component;
+      };
+      for (let index = 0; index < (settings.nested || 0); index += 1) {
+        // Layers inside an instance get compound "I…;…" ids in Figma.
+        const nested = makeNode("INSTANCE", `${name} nested ${index + 1}`, null, `I${instance.id};9:${index + 1}`);
+        nested.getMainComponentAsync = async () => null;
+        Object.defineProperty(nested, "variantProperties", { get: () => null });
+        append(instance, nested);
+      }
+      for (let index = 0; index < (settings.layers || 0); index += 1) {
+        append(instance, makeNode("TEXT", `${name} layer ${index + 1}`, null, `I${instance.id};8:${index + 1}`));
+      }
+      return instance;
+    }
+  };
+
+  function emit(eventName) {
+    for (const listener of listeners[eventName] || []) {
+      // Figma delivers these after the current task, never synchronously.
+      setTimeout(listener, 0);
+    }
+  }
+
+  function createFigma(pages) {
+    const root = makeNode("DOCUMENT", "Document", pages);
+    let currentPage = pages[0];
+    let uiFrame = null;
+
+    const figma = {
+      root,
+      skipInvisibleInstanceChildren: false,
+      get currentPage() {
+        return currentPage;
+      },
+      set currentPage(page) {
+        currentPage = page;
+        harness.log.push({ type: "page", pageName: page.name });
+        emit("currentpagechange");
+      },
+      async setCurrentPageAsync(page) {
+        figma.currentPage = page;
+      },
+      async loadAllPagesAsync() {},
+      async getNodeByIdAsync(id) {
+        const node = nodesById.get(id);
+        return node && !node.removed ? node : null;
+      },
+      viewport: {
+        scrollAndZoomIntoView(nodes) {
+          harness.log.push({ type: "zoom", nodeIds: nodes.map((node) => node.id) });
+        }
+      },
+      on(eventName, listener) {
+        if (!listeners[eventName]) {
+          listeners[eventName] = [];
+        }
+        listeners[eventName].push(listener);
+      },
+      off(eventName, listener) {
+        listeners[eventName] = (listeners[eventName] || []).filter((candidate) => candidate !== listener);
+      },
+      commitUndo() {
+        harness.log.push({ type: "commit-undo" });
+      },
+      showUI(html, options) {
+        uiFrame = document.createElement("iframe");
+        uiFrame.id = "plugin-ui";
+        uiFrame.src = "/ui.html";
+        uiFrame.style.border = "1px solid #ccc";
+        setUiSize(options.width, options.height);
+        // With `themeColors: true` Figma injects its color variables into the
+        // panel. These are stand-ins for the light theme, for screenshots only.
+        uiFrame.addEventListener("load", () => {
+          const style = uiFrame.contentDocument.createElement("style");
+          style.textContent = LIGHT_THEME;
+          uiFrame.contentDocument.head.appendChild(style);
+        });
+        document.body.appendChild(uiFrame);
+      },
+      ui: {
+        onmessage: null,
+        postMessage(message) {
+          if (uiFrame && uiFrame.contentWindow) {
+            // Structured clone, as Figma does: the panel never shares objects
+            // with the main thread.
+            uiFrame.contentWindow.postMessage({ pluginMessage: JSON.parse(JSON.stringify(message)) }, "*");
+          }
+        },
+        resize(width, height) {
+          harness.log.push({ type: "resize", width, height });
+          setUiSize(width, height);
+        }
+      },
+      __harness: harness
+    };
+
+    function setUiSize(width, height) {
+      harness.uiSize = { width, height };
+      uiFrame.width = width;
+      uiFrame.height = height;
+    }
+
+    window.addEventListener("message", (event) => {
+      const message = event.data && event.data.pluginMessage;
+      if (message && uiFrame && event.source === uiFrame.contentWindow && figma.ui.onmessage) {
+        harness.log.push({ type: "ui-message", message });
+        figma.ui.onmessage(message);
+      }
+    });
+
+    return figma;
+  }
+
+  window.FakeFigma = { builders, createFigma, harness };
+})();

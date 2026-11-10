@@ -38,6 +38,28 @@ node --check tests/core.test.js
 git diff --check
 ```
 
+`npm test` runs three kinds of test:
+
+- `tests/core.test.js`: the scan and classification logic in `code.js`, plus checks on the shipped source.
+- `tests/panel-logic.test.js`: the panel's queue and done-state logic, loaded from the `panel-logic` script block in `ui.html`.
+- `tests/e2e.test.js`: the real `code.js` and `ui.html` running together in headless Chrome against a fake Figma document. These need Google Chrome or Chromium; set `CHROME_PATH` if it is not in a standard location. Without Chrome they are skipped.
+
+The fake document lives in `tests/harness/`. It stands in for the Figma API, so it cannot confirm how Figma itself behaves (undo history, the canvas, libraries). Check those by hand in Figma Desktop.
+
+To click through the panel in a browser without Figma, serve the repo root and open the harness:
+
+```bash
+python3 -m http.server 8123
+```
+
+Then open `http://localhost:8123/tests/harness/index.html?scenario=basic`. Other scenarios are `large` and `slash`; add `&select=Card|Label` to start with layers selected.
+
+To save a screenshot of each end-to-end test's final state into the ignored `qa/` folder:
+
+```bash
+SCREENSHOTS=qa/e2e node --test tests/e2e.test.js
+```
+
 ## Support
 
 For reproducible bugs and feature requests, use GitHub issues:
