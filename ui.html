@@ -1172,6 +1172,17 @@
       "cancel-swap": "repair"
     };
 
+    // A held key counts as one press. Enter repeats while it is held, and each
+    // repeat presses the focused button again. Focus survives a redraw, so
+    // holding Enter on "Confirm swap" would arm it, apply it, and carry on down
+    // the queue. Checked first, before any other key handling.
+    document.addEventListener("keydown", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (event.repeat && event.key === "Enter" && target && target.closest("button, summary, [role='separator']")) {
+        event.preventDefault();
+      }
+    }, true);
+
     setupWindowControls();
     renderLoading();
     parent.postMessage({ pluginMessage: { type: "ui-ready" } }, "*");
