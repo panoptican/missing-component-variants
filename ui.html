@@ -1154,6 +1154,8 @@
       collapsedGroups: {},
       collapsedSubgroups: {},
       pendingSwap: null,
+      // The request id of a swap sent to the main thread and not yet answered.
+      swapRequestId: null,
       diagnosticsExpanded: false,
       rawOrphanOpen: false,
       resultsWidth: 42
@@ -2000,6 +2002,11 @@
       }
       const variant = (item.siblingVariants || []).find((candidate) => candidate.id === state.selectedVariantId);
       const variantName = variant ? variant.name : "selected variant";
+      if (state.swapRequestId) {
+        // Not `disabled`: a disabled button drops keyboard focus, and the
+        // answer arrives in a moment. repairActive() ignores presses meanwhile.
+        return `<button class="primary" id="repair" aria-disabled="true">Applying…</button>`;
+      }
       return `
         <div class="confirm-row">
           <button class="primary" id="repair">Apply swap to ${escapeHtml(variantName)}</button>
@@ -2387,7 +2394,8 @@
 
     function repairActive() {
       const item = activeItem();
-      if (!item || !state.selectedVariantId) {
+      // One swap at a time: a second press while one is in flight does nothing.
+      if (!item || !state.selectedVariantId || state.swapRequestId) {
         return;
       }
       const pending = state.pendingSwap
@@ -2399,6 +2407,9 @@
         return;
       }
       const requestId = String(Date.now());
+      // The swap stays armed until the answer arrives. If it fails, the
+      // button still says "Apply swap to ..." and one press retries.
+      state.swapRequestId = requestId;
       parent.postMessage({
         pluginMessage: {
           type: "repair-occurrence",
@@ -2407,15 +2418,18 @@
           componentId: state.selectedVariantId
         }
       }, "*");
-      state.pendingSwap = null;
+      render();
     }
 
     function handleRepairResult(payload) {
+      state.swapRequestId = null;
       if (!payload.ok) {
         status.textContent = `Repair failed: ${payload.error}`;
+        render();
         return;
       }
 
+      state.pendingSwap = null;
       if (!payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
         const nextId = nextUnresolvedIdAfter(payload.nodeId);
