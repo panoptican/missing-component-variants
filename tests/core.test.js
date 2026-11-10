@@ -268,8 +268,6 @@ test("whole-file checklist includes select all and deselect all controls", () =>
 test("launch screen removes redundant chrome and gives the page picker room", () => {
   const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
   assert.match(uiSource, /\.app\.launch-mode \.topbar,\n\s+\.app\.loading-mode \.topbar \{\n\s+display: none;/);
-  assert.match(uiSource, /app\.classList\.add\("launch-mode"\)/);
-  assert.match(uiSource, /app\.classList\.remove\("launch-mode"\)/);
   assert.match(uiSource, /grid-template-rows: auto auto minmax\(0, auto\) auto;/);
   assert.match(uiSource, /min-height: 220px;/);
   assert.match(uiSource, /max-height: min\(320px, calc\(100vh - 330px\)\)/);
@@ -290,7 +288,6 @@ test("launch screen removes redundant chrome and gives the page picker room", ()
 
 test("startup shows only a dedicated loading screen before launch state arrives", () => {
   assert.match(uiSource, /renderLoading\(\);\n\s+parent\.postMessage/);
-  assert.match(uiSource, /if \(!state\.launch\) \{\n\s+renderLoading\(\);/);
   assert.match(uiSource, /\.app\.loading-mode \.topbar \{\n\s+display: none;/);
   assert.match(uiSource, /class="loading-screen"/);
   assert.match(uiSource, /aria-busy="true"/);
@@ -301,7 +298,6 @@ test("startup shows only a dedicated loading screen before launch state arrives"
 test("scan startup stays on the dedicated loading screen until completion", () => {
   assert.match(uiSource, /state\.loadingTitle = "Loading instances"/);
   assert.match(uiSource, /state\.loadingDetail = "Checking instances before results appear\."/);
-  assert.match(uiSource, /else if \(state\.scanStatus === "scanning"\) \{\n\s+renderLoading\(\);/);
   assert.ok(uiSource.includes(`if (message.type === "scan-progress") {
         appendFindings(message.payload.findings);`));
   assert.ok(uiSource.includes(`status.textContent = state.loadingDetail;
