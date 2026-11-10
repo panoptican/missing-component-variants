@@ -39,7 +39,15 @@
 
     const preselected = (params.get("select") || "").split("|").filter(Boolean);
     if (preselected.length > 0) {
-      window.figma.currentPage.selection = preselected.map((name) => window.figma.__harness.find(name));
+      // Resolve names on the current page only: a component set on another
+      // page can share its name with an instance here.
+      window.figma.currentPage.selection = preselected.map((name) => {
+        const node = window.figma.currentPage.findOne((candidate) => candidate.name === name);
+        if (!node) {
+          throw new Error(`No layer named "${name}" on the current page`);
+        }
+        return node;
+      });
     }
     window.figma.__harness.log.length = 0;
 

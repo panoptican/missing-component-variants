@@ -2,17 +2,10 @@ const PLUGIN_SIZE = { width: 560, height: 440 };
 const MIN_PLUGIN_SIZE = { width: 520, height: 420 };
 const MAX_PLUGIN_SIZE = { width: 1200, height: 900 };
 const SCAN_BATCH_SIZE = 20;
-const SCANNABLE_TYPES = new Set([
-  "BOOLEAN_OPERATION",
-  "COMPONENT",
-  "COMPONENT_SET",
-  "FRAME",
-  "GROUP",
-  "INSTANCE",
-  "PAGE",
-  "SECTION"
-]);
 const MEANINGFUL_PARENT_TYPES = new Set(["FRAME", "SECTION", "COMPONENT", "COMPONENT_SET", "PAGE"]);
+// Diagnostic reasons are shown to designers in the excluded-instances table,
+// so they are written in plain language, not as internal codes.
+const MISSING_MAIN_COMPONENT_REASON = "Main component is missing. Only missing variants can be repaired here.";
 
 let activeScan = null;
 
@@ -112,9 +105,12 @@ async function runScan(scan) {
   const findings = [];
   const diagnostics = [];
   let scannedCount = 0;
-  let skippedInstanceChildren = 0;
+  let skippedNestedInstances = 0;
   let order = 0;
   let pendingFindings = [];
+  // Selected layers can overlap (a frame and an instance inside it). Each
+  // instance is inspected once, under the first root that reaches it.
+  const seenInstances = createSeenInstances();
   setSkipInvisibleInstanceChildren(true);
   const scanContext = {
     componentSetsByName: buildComponentSetIndex(),
@@ -128,7 +124,7 @@ async function runScan(scan) {
       scanId: scan.id,
       scannedCount,
       rootCount: roots.length,
-      skippedInstanceChildren,
+      skippedNestedInstances,
       scope: scan.scope
     }
   });
@@ -142,18 +138,18 @@ async function runScan(scan) {
           scanId: scan.id,
           findings,
           diagnostics,
-          skippedInstanceChildren
+          skippedNestedInstances
         }
       });
       return;
     }
 
-    postScanProgress(scan.id, [], scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]));
+    postScanProgress(scan.id, [], scannedCount, rootIndex + 1, roots.length, skippedNestedInstances, getNodeLabel(roots[rootIndex]));
     await waitForUi();
 
-    const candidates = getScanCandidates(roots[rootIndex], order);
+    const candidates = getScanCandidates(roots[rootIndex], order, seenInstances);
     order += candidates.length;
-    skippedInstanceChildren += candidates.skippedNestedInstances;
+    skippedNestedInstances += candidates.skippedNestedInstances;
 
     for (let index = 0; index < candidates.length; index += 1) {
       if (scan.canceled) {
@@ -163,7 +159,7 @@ async function runScan(scan) {
             scanId: scan.id,
             findings,
             diagnostics,
-            skippedInstanceChildren
+            skippedNestedInstances
           }
         });
         return;
@@ -182,7 +178,7 @@ async function runScan(scan) {
       }
 
       if (scannedCount % SCAN_BATCH_SIZE === 0 || pendingFindings.length > 0) {
-        postScanProgress(scan.id, pendingFindings, scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]), getNodeLabel(candidates[index].node));
+        postScanProgress(scan.id, pendingFindings, scannedCount, rootIndex + 1, roots.length, skippedNestedInstances, getNodeLabel(roots[rootIndex]), getNodeLabel(candidates[index].node));
         pendingFindings = [];
         await waitForUi();
       }
@@ -196,7 +192,7 @@ async function runScan(scan) {
       scanId: scan.id,
       findings: sortedFindings,
       diagnostics,
-      skippedInstanceChildren,
+      skippedNestedInstances,
       scannedCount,
       rootCount: roots.length
     }
@@ -216,59 +212,41 @@ function getScanRoots(scope, pageIds) {
   return figma.root.children.filter((page) => selected.has(page.id));
 }
 
-function collectScanNodes(roots) {
-  const nodes = [];
-  const skipped = { instanceChildren: 0 };
-  let order = 0;
-
-  for (const root of roots) {
-    walkScanNode(root, true);
-  }
-
-  return {
-    nodes,
-    skippedInstanceChildren: skipped.instanceChildren
-  };
-
-  function walkScanNode(node, isRoot) {
-    if (node.type === "INSTANCE") {
-      nodes.push({ node, order });
-      order += 1;
-      skipped.instanceChildren += countChildren(node);
-      return;
-    }
-
-    if (!("children" in node)) {
-      return;
-    }
-
-    if (!isRoot && !SCANNABLE_TYPES.has(node.type)) {
-      return;
-    }
-
-    for (const child of node.children) {
-      walkScanNode(child, false);
-    }
-  }
+// Which instances a scan has dealt with so far, across roots that may overlap.
+// Inspected and skipped are kept apart: an instance skipped as nested inside
+// one root must still be inspected if the user also selected it directly.
+function createSeenInstances() {
+  return { inspected: new Set(), nested: new Set() };
 }
 
-function getScanCandidates(root, firstOrder) {
+function getScanCandidates(root, firstOrder, seen) {
   const matches = [];
   const rawMatches = root.type === "INSTANCE"
-    ? [root]
+    ? [root].concat(findInstances(root))
     : findInstances(root);
   let skippedNestedInstances = 0;
 
   for (let index = 0; index < rawMatches.length; index += 1) {
     const node = rawMatches[index];
+
     if (node !== root && hasInstanceAncestorBeforeRoot(node, root)) {
-      skippedNestedInstances += 1;
-    } else {
+      // Instances inside another instance are not scanned. Count each one
+      // once, as an instance; its own layers are not instances.
+      if (!seen.inspected.has(node.id) && !seen.nested.has(node.id)) {
+        seen.nested.add(node.id);
+        skippedNestedInstances += 1;
+      }
+    } else if (!seen.inspected.has(node.id)) {
+      seen.inspected.add(node.id);
+      // Counted as skipped under an earlier root, but selected directly, so
+      // it is scanned after all and no longer counts as skipped.
+      if (seen.nested.delete(node.id)) {
+        skippedNestedInstances -= 1;
+      }
       matches.push({
         node,
         order: firstOrder + matches.length
       });
-      skippedNestedInstances += countImmediateChildren(node);
     }
   }
 
@@ -277,13 +255,19 @@ function getScanCandidates(root, firstOrder) {
 }
 
 function findInstances(root) {
-  if (!("findAllWithCriteria" in root)) {
+  if ("findAllWithCriteria" in root) {
+    return root.findAllWithCriteria({
+      types: ["INSTANCE"]
+    });
+  }
+
+  if (typeof root.findAll === "function") {
     return root.findAll((node) => node.type === "INSTANCE");
   }
 
-  return root.findAllWithCriteria({
-    types: ["INSTANCE"]
-  });
+  // Leaf layers (text, rectangles, vectors) have no children and no find
+  // methods. They cannot contain instances, so a selected one is skipped.
+  return [];
 }
 
 function hasInstanceAncestorBeforeRoot(node, root) {
@@ -321,54 +305,7 @@ function buildComponentSetIndex() {
   return index;
 }
 
-function createTraversalState(roots) {
-  return {
-    stack: roots.slice().reverse().map((node) => ({
-      node,
-      isRoot: true
-    }))
-  };
-}
-
-function takeTraversalStep(traversal, order) {
-  const entry = traversal.stack.pop();
-  const node = entry.node;
-
-  if (node.type === "INSTANCE") {
-    return {
-      candidate: { node, order },
-      skippedInstanceChildren: countImmediateChildren(node)
-    };
-  }
-
-  if (!("children" in node)) {
-    return {
-      candidate: null,
-      skippedInstanceChildren: 0
-    };
-  }
-
-  if (!entry.isRoot && !SCANNABLE_TYPES.has(node.type)) {
-    return {
-      candidate: null,
-      skippedInstanceChildren: 0
-    };
-  }
-
-  for (let index = node.children.length - 1; index >= 0; index -= 1) {
-    traversal.stack.push({
-      node: node.children[index],
-      isRoot: false
-    });
-  }
-
-  return {
-    candidate: null,
-    skippedInstanceChildren: 0
-  };
-}
-
-function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, skippedInstanceChildren, currentRootName, currentNodeName) {
+function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, skippedNestedInstances, currentRootName, currentNodeName) {
   figma.ui.postMessage({
     type: "scan-progress",
     payload: {
@@ -377,7 +314,7 @@ function postScanProgress(scanId, findings, scannedCount, rootIndex, rootCount, 
       scannedCount,
       rootIndex,
       rootCount,
-      skippedInstanceChildren,
+      skippedNestedInstances,
       currentRootName,
       currentNodeName
     }
@@ -444,8 +381,8 @@ async function classifyInstance(instance, scanContext) {
       classification: isComponentSetError(variantProperties.error) ? "missing-main-component" : "unknown",
       repairable: false,
       reason: isComponentSetError(variantProperties.error)
-        ? "Excluded because this looks like a missing main component, not a missing variant."
-        : "Variant properties could not be read safely.",
+        ? MISSING_MAIN_COMPONENT_REASON
+        : "Variant properties could not be read.",
       error: variantProperties.error
     };
   }
@@ -454,7 +391,7 @@ async function classifyInstance(instance, scanContext) {
     return {
       classification: "healthy-or-nonvariant-instance",
       repairable: false,
-      reason: "Variant properties are readable, so this does not match the missing-variant orphan shape."
+      reason: "Healthy instance."
     };
   }
 
@@ -464,8 +401,8 @@ async function classifyInstance(instance, scanContext) {
       classification: isComponentSetError(mainResult.error) ? "missing-main-component" : "unknown",
       repairable: false,
       reason: isComponentSetError(mainResult.error)
-        ? "Excluded because this looks like a missing main component, not a missing variant."
-        : "Main component could not be read safely.",
+        ? MISSING_MAIN_COMPONENT_REASON
+        : "Main component could not be read.",
       error: mainResult.error
     };
   }
@@ -475,7 +412,7 @@ async function classifyInstance(instance, scanContext) {
     return {
       classification: "missing-main-component",
       repairable: false,
-      reason: "Excluded because the instance has no readable main component."
+      reason: MISSING_MAIN_COMPONENT_REASON
     };
   }
 
@@ -487,7 +424,7 @@ async function classifyInstance(instance, scanContext) {
         return {
           classification: "missing-main-component",
           repairable: false,
-          reason: "Excluded because component property reads match Figma's missing-main-component error shape.",
+          reason: MISSING_MAIN_COMPONENT_REASON,
           error
         };
       }
@@ -496,36 +433,53 @@ async function classifyInstance(instance, scanContext) {
     return {
       classification: "healthy-or-nonvariant-instance",
       repairable: false,
-      reason: "Main component is still attached to a component source."
+      reason: "Healthy instance."
     };
   }
 
-  const parsed = parseOrphanVariantName(component.name);
-  if (!parsed) {
+  const splits = orphanNameSplits(component.name);
+  if (splits.length === 0) {
     return {
       classification: "unknown",
       repairable: false,
-      reason: "Orphan component name did not match the verified variant naming shape.",
+      reason: "Component name does not look like a deleted variant.",
       rawOrphanName: component.name
     };
   }
 
-  const componentSet = findComponentSetByName(parsed.componentSetName, scanContext);
-  if (!componentSet) {
+  // Every split whose set name exists in this file, longest set name first.
+  const candidates = [];
+  for (const split of splits) {
+    const match = findComponentSetByName(split.componentSetName, scanContext);
+    if (match) {
+      candidates.push({
+        split,
+        componentSet: match,
+        valueCount: split.rawVariantValues.length,
+        propertyCount: getVariantDefinitionEntries(getVariantDefinitions(match)).length
+      });
+    }
+  }
+
+  if (candidates.length === 0) {
     return {
       classification: "unknown",
       repairable: false,
-      reason: "No component set with the parsed orphan name was found in this file.",
+      reason: "No component set with a matching name is in this file.",
       rawOrphanName: component.name
     };
   }
+
+  const chosen = candidates[pickOrphanSplit(candidates)];
+  const parsed = chosen.split;
+  const componentSet = chosen.componentSet;
 
   const siblingVariants = getSiblingVariants(componentSet, scanContext);
   if (siblingVariants.length === 0) {
     return {
       classification: "unknown",
       repairable: false,
-      reason: "The matching component set has no enumerable sibling variants.",
+      reason: "The matching component set has no variants left to swap to.",
       rawOrphanName: component.name
     };
   }
@@ -536,7 +490,7 @@ async function classifyInstance(instance, scanContext) {
   return {
     classification: "missing-variant",
     repairable: true,
-    reason: "High-confidence missing variant: orphan component plus matching component set and valid siblings.",
+    reason: "Missing variant.",
     rawOrphanName: component.name,
     componentSet: summarizeComponentSet(componentSet, scanContext),
     missingVariantProperties: mapped.variantProperties,
@@ -560,19 +514,44 @@ function isComponentSetError(error) {
 }
 
 function isOrphanVariantComponent(component) {
-  return component && component.type === "COMPONENT" && !component.parent && component.name.includes("/");
+  // A deleted variant survives as a parentless component named
+  // "Set name/value/value". A component published from a library is also
+  // parentless in this file and may have slashes in its name, but it is
+  // healthy, so remote components never count.
+  return Boolean(component && component.type === "COMPONENT" && !component.parent && !component.remote && component.name.includes("/"));
 }
 
-function parseOrphanVariantName(name) {
+// Every way to cut an orphan name into a component set name and variant
+// values, longest set name first. A set's own name can contain slashes
+// ("Buttons/Button"), so the first slash is not always the boundary; trying
+// the longest name first lets "Buttons/Button" win over a set named "Buttons".
+function orphanNameSplits(name) {
   const parts = String(name || "").split("/");
-  if (parts.length < 2 || !parts[0]) {
-    return null;
+  const splits = [];
+
+  for (let cut = parts.length - 1; cut >= 1; cut -= 1) {
+    const componentSetName = parts.slice(0, cut).join("/");
+    if (componentSetName) {
+      splits.push({
+        componentSetName,
+        rawVariantValues: parts.slice(cut).filter(Boolean)
+      });
+    }
   }
 
-  return {
-    componentSetName: parts[0],
-    rawVariantValues: parts.slice(1).filter(Boolean)
-  };
+  return splits;
+}
+
+// Which candidate split to believe, by index. More than one set name can fit
+// an orphan name: "Button/Icon/XL" is set "Button/Icon" with one value, or set
+// "Button" with two. Prefer the split with as many values as the set has
+// variant properties; when none fits, or several do, the longest set name
+// wins. This narrows the ambiguity and cannot remove it: a set whose
+// properties changed after the variant was deleted no longer fits its own
+// count, and another set may fit by coincidence.
+function pickOrphanSplit(candidates) {
+  const fitting = candidates.findIndex((candidate) => candidate.valueCount === candidate.propertyCount);
+  return fitting >= 0 ? fitting : 0;
 }
 
 function mapOrphanVariantParts(parsed, definitions) {
@@ -922,26 +901,6 @@ function getBreadcrumb(node) {
   return parts;
 }
 
-function countChildren(node) {
-  if (!("children" in node)) {
-    return 0;
-  }
-
-  let count = node.children.length;
-  for (const child of node.children) {
-    count += countChildren(child);
-  }
-  return count;
-}
-
-function countImmediateChildren(node) {
-  if (!("children" in node)) {
-    return 0;
-  }
-
-  return node.children.length;
-}
-
 function waitForUi() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -961,16 +920,14 @@ function formatError(error) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    createTraversalState,
-    collectScanNodes,
     isComponentSetError,
     isOrphanVariantComponent,
     isVirtualInstanceOverrideNode,
     buildMissingVariantChips,
     mapOrphanVariantParts,
-    parseOrphanVariantName,
+    orphanNameSplits,
+    pickOrphanSplit,
     scoreClosestVariant,
-    sortOccurrences,
-    takeTraversalStep
+    sortOccurrences
   };
 }

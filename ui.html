@@ -989,8 +989,29 @@
         }));
       }
 
+      // What the excluded footer reports: instances the scan looked at and
+      // could not list. Healthy instances are not excluded, and missing
+      // variants are in the queue, so neither is counted.
+      function summarizeExclusions(diagnostics) {
+        const reasonCounts = new Map();
+        let count = 0;
+        for (const diagnostic of diagnostics || []) {
+          if (diagnostic.classification === "missing-variant" || diagnostic.classification === "healthy-or-nonvariant-instance") {
+            continue;
+          }
+          const reason = diagnostic.reason || "Could not be classified.";
+          reasonCounts.set(reason, (reasonCounts.get(reason) || 0) + 1);
+          count += 1;
+        }
+        return {
+          count,
+          reasons: Array.from(reasonCounts.entries()).sort((a, b) => b[1] - a[1])
+        };
+      }
+
       return {
         groupFindings,
+        summarizeExclusions,
         nextUnresolvedAfter,
         stepToUnresolved,
         withStillDetected
@@ -1028,7 +1049,7 @@
       doneById: {},
       activeId: null,
       selectedVariantId: null,
-      skippedInstanceChildren: 0,
+      skippedNestedInstances: 0,
       loadingTitle: "Loading file",
       loadingDetail: "Preparing pages before scan options appear.",
       pendingChecks: {},
@@ -1063,7 +1084,7 @@
         state.findings = [];
         state.diagnostics = [];
         state.activeId = null;
-        state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
+        state.skippedNestedInstances = message.payload.skippedNestedInstances;
         state.pendingSwap = null;
         state.selectedVariantId = null;
         state.collapsedSubgroups = {};
@@ -1076,7 +1097,7 @@
 
       if (message.type === "scan-progress") {
         appendFindings(message.payload.findings);
-        state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
+        state.skippedNestedInstances = message.payload.skippedNestedInstances;
         const nodeLabel = message.payload.currentNodeName ? ` / ${message.payload.currentNodeName}` : "";
         state.loadingTitle = "Loading instances";
         state.loadingDetail = `Scanning ${message.payload.rootIndex}/${message.payload.rootCount}: ${message.payload.currentRootName}${nodeLabel} / ${message.payload.scannedCount} candidate${message.payload.scannedCount === 1 ? "" : "s"} checked`;
@@ -1088,7 +1109,7 @@
         state.scanStatus = "complete";
         state.findings = reconcileFindings(message.payload.findings);
         state.diagnostics = message.payload.diagnostics;
-        state.skippedInstanceChildren = message.payload.skippedInstanceChildren;
+        state.skippedNestedInstances = message.payload.skippedNestedInstances;
         if (!state.activeId && state.findings[0]) {
           state.activeId = state.findings[0].id;
         }
@@ -1716,41 +1737,39 @@
     }
 
     function renderDiagnostics() {
-      const excluded = state.diagnostics.filter((item) => item.classification !== "missing-variant");
-      const skippedCount = state.skippedInstanceChildren || 0;
-      const totalExcluded = excluded.length + skippedCount;
-      if (totalExcluded === 0) {
+      const excluded = PanelLogic.summarizeExclusions(state.diagnostics);
+      const nestedCount = state.skippedNestedInstances || 0;
+      if (excluded.count === 0 && nestedCount === 0) {
         return "";
       }
-      const headline = `${totalExcluded} excluded or unknown instance${totalExcluded === 1 ? "" : "s"}`;
-      if (!state.diagnosticsExpanded) {
-        return `
-          <div class="diagnostics-footer">
+      const headline = `${excluded.count} excluded or unknown instance${excluded.count === 1 ? "" : "s"}`;
+      const header = excluded.count === 0
+        ? ""
+        : state.diagnosticsExpanded
+          ? `
+            <div class="diagnostics-header">
+              <span>${headline}</span>
+              <button id="hide-diagnostics" class="link" type="button">Hide</button>
+            </div>
+            <div class="diagnostics-table">
+              ${excluded.reasons.map(([reason, count]) => `<div class="diagnostics-row"><span>${escapeHtml(reason)}</span><span>${count}</span></div>`).join("")}
+            </div>
+          `
+          : `
             <div class="diagnostics-header">
               <span>${headline}</span>
               <button id="show-diagnostics" class="link" type="button">Show</button>
             </div>
-          </div>
-        `;
-      }
-      const reasonCounts = new Map();
-      if (skippedCount) {
-        reasonCounts.set("skipped nested contents", skippedCount);
-      }
-      for (const diag of excluded) {
-        const key = `${diag.classification || "unknown"}${diag.reason ? ` · ${diag.reason}` : ""}`;
-        reasonCounts.set(key, (reasonCounts.get(key) || 0) + 1);
-      }
-      const rows = Array.from(reasonCounts.entries()).sort((a, b) => b[1] - a[1]);
+          `;
+      // Nested instances are not excluded candidates; the scan never looks
+      // inside an instance. They get their own count.
+      const nestedNote = nestedCount === 0
+        ? ""
+        : `<div class="diagnostics-note">${nestedCount} nested instance${nestedCount === 1 ? "" : "s"} not scanned</div>`;
       return `
         <div class="diagnostics-footer">
-          <div class="diagnostics-header">
-            <span>${headline}</span>
-            <button id="hide-diagnostics" class="link" type="button">Hide</button>
-          </div>
-          <div class="diagnostics-table">
-            ${rows.map(([key, count]) => `<div class="diagnostics-row"><span>${escapeHtml(key)}</span><span>${count}</span></div>`).join("")}
-          </div>
+          ${header}
+          ${nestedNote}
         </div>
       `;
     }

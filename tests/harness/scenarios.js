@@ -76,6 +76,18 @@
       return [wip, b.page("Components", [s.badge, s.tableCell, s.cta])];
     },
 
+    // A missing variant occurrence nested inside a healthy instance. A scan
+    // skips it there, unless the user selects it directly.
+    nested() {
+      const s = sets();
+      const wip = b.page("WIP", [
+        b.frame("Panel", [
+          b.instance("Outer", { main: s.cta.children[0], inside: [{ name: "Inner", main: b.orphanVariant("Badge/sm/Pill") }] })
+        ])
+      ]);
+      return [wip, b.page("Components", [s.badge, s.tableCell, s.cta])];
+    },
+
     // A component set whose own name contains a slash, next to a set named
     // like its first segment.
     slash() {
@@ -90,6 +102,26 @@
         ])
       ]);
       return [wip, b.page("Components", [buttons, button])];
+    },
+
+    // An orphan name that two sets could explain. "Button/Icon/XL" is set
+    // "Button/Icon" with one value, or set "Button" with two; only "Button"
+    // has as many variant properties as the split has values.
+    slashAmbiguous() {
+      const button = b.componentSet("Button", [
+        { Type: "Text", Size: "MD" },
+        { Type: "Icon", Size: "MD" }
+      ]);
+      const buttonIcon = b.componentSet("Button/Icon", [
+        { Size: "MD", State: "Default" },
+        { Size: "XL", State: "Hover" }
+      ]);
+      const wip = b.page("WIP", [
+        b.frame("Toolbar", [
+          b.instance("Close", { main: b.orphanVariant("Button/Icon/XL") })
+        ])
+      ]);
+      return [wip, b.page("Components", [button, buttonIcon])];
     }
   };
 

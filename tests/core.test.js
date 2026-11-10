@@ -5,29 +5,44 @@ const path = require("node:path");
 
 const {
   buildMissingVariantChips,
-  createTraversalState,
   isComponentSetError,
+  isOrphanVariantComponent,
   isVirtualInstanceOverrideNode,
   mapOrphanVariantParts,
-  parseOrphanVariantName,
+  orphanNameSplits,
+  pickOrphanSplit,
   scoreClosestVariant,
-  sortOccurrences,
-  takeTraversalStep
+  sortOccurrences
 } = require("../code.js");
 
 const uiSource = fs.readFileSync(path.join(__dirname, "../ui.html"), "utf8");
 const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "../manifest.json"), "utf8"));
 
-test("parses orphan component names into component set and raw variant values", () => {
-  assert.deepEqual(parseOrphanVariantName("Button/.primary/.large/enabled"), {
-    componentSetName: "Button",
-    rawVariantValues: [".primary", ".large", "enabled"]
-  });
-  assert.equal(parseOrphanVariantName("Button"), null);
+test("an orphan name splits into set name and values every way, longest set name first", () => {
+  assert.deepEqual(orphanNameSplits("Buttons/Button/Primary/Large"), [
+    { componentSetName: "Buttons/Button/Primary", rawVariantValues: ["Large"] },
+    { componentSetName: "Buttons/Button", rawVariantValues: ["Primary", "Large"] },
+    { componentSetName: "Buttons", rawVariantValues: ["Button", "Primary", "Large"] }
+  ]);
+  assert.deepEqual(orphanNameSplits("Button"), []);
+});
+
+test("the name split whose values fit the set's properties wins, else the longest set name", () => {
+  // Candidates arrive longest set name first.
+  assert.equal(pickOrphanSplit([{ valueCount: 1, propertyCount: 2 }, { valueCount: 2, propertyCount: 2 }]), 1);
+  assert.equal(pickOrphanSplit([{ valueCount: 2, propertyCount: 2 }, { valueCount: 3, propertyCount: 1 }]), 0);
+  // Several fit, or none does: the longest set name.
+  assert.equal(pickOrphanSplit([{ valueCount: 1, propertyCount: 1 }, { valueCount: 2, propertyCount: 2 }]), 0);
+  assert.equal(pickOrphanSplit([{ valueCount: 1, propertyCount: 3 }, { valueCount: 2, propertyCount: 3 }]), 0);
+});
+
+test("a component published from a library is not an orphaned variant", () => {
+  assert.equal(isOrphanVariantComponent({ type: "COMPONENT", parent: null, remote: false, name: "Badge/sm/Pill" }), true);
+  assert.equal(isOrphanVariantComponent({ type: "COMPONENT", parent: null, remote: true, name: "Contact page header/Form" }), false);
 });
 
 test("maps orphan variant parts using variant property definition order", () => {
-  const parsed = parseOrphanVariantName("Button/.primary/.large/enabled");
+  const parsed = orphanNameSplits("Button/.primary/.large/enabled").pop();
   const mapped = mapOrphanVariantParts(parsed, {
     type: { type: "VARIANT" },
     size: { type: "VARIANT" },
@@ -142,9 +157,6 @@ test("queue workflow UI moves immediately and auto-checks the previous occurrenc
 test("diagnostic surface keeps excluded cases visible outside the main queue", () => {
   assert.match(uiSource, /excluded or unknown instance/);
   assert.match(uiSource, /id="show-diagnostics" class="link" type="button">Show<\/button>/);
-  assert.match(uiSource, /classification !== "missing-variant"/);
-  assert.match(uiSource, /const totalExcluded = excluded\.length \+ skippedCount/);
-  assert.match(uiSource, /reasonCounts\.set\("skipped nested contents", skippedCount\)/);
   assert.ok(uiSource.includes(`bind("show-diagnostics", () => {
         state.diagnosticsExpanded = true;
         renderWorkspace({ preserveResultsScroll: true });
@@ -298,23 +310,6 @@ test("scan startup stays on the dedicated loading screen until completion", () =
   assert.match(uiSource, /state\.loadingDetail = `Scanning \$\{message\.payload\.rootIndex\}/);
 });
 
-test("scanner traversal can stream before collecting the whole tree", () => {
-  const root = node("PAGE", "root", [
-    node("FRAME", "frame", [
-      node("INSTANCE", "first"),
-      node("FRAME", "nested", [
-        node("INSTANCE", "second")
-      ])
-    ])
-  ]);
-  const traversal = createTraversalState([root]);
-
-  assert.equal(takeTraversalStep(traversal, 0).candidate, null);
-  assert.equal(takeTraversalStep(traversal, 0).candidate, null);
-  assert.equal(takeTraversalStep(traversal, 0).candidate.node.name, "first");
-  assert.ok(traversal.stack.length > 0);
-});
-
 test("scanner can reject virtual nested instance override ids without parent-chain walking", () => {
   assert.equal(isVirtualInstanceOverrideNode({ id: "I18349:21149;3285:385356" }), true);
   assert.equal(isVirtualInstanceOverrideNode({ id: "18349:21149" }), false);
@@ -367,18 +362,4 @@ function variant(id, properties, documentOrder) {
     variantProperties: properties,
     documentOrder
   };
-}
-
-function node(type, name, children) {
-  const fakeNode = {
-    type,
-    name,
-    children: children || []
-  };
-
-  for (const child of fakeNode.children) {
-    child.parent = fakeNode;
-  }
-
-  return fakeNode;
 }

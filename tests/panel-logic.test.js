@@ -73,3 +73,15 @@ test("findings group by component set in list order with a done count per group"
     ["CTA", 1, 0]
   ]);
 });
+
+test("the exclusion summary leaves out healthy instances and missing variants, and counts each reason", () => {
+  const summary = PanelLogic.summarizeExclusions([
+    { classification: "healthy-or-nonvariant-instance", reason: "Healthy." },
+    { classification: "missing-variant", reason: "Listed in the queue." },
+    { classification: "unknown", reason: "No set." },
+    { classification: "unknown", reason: "No set." },
+    { classification: "missing-main-component", reason: "No main." }
+  ]);
+
+  assert.deepEqual(plain(summary), { count: 3, reasons: [["No set.", 2], ["No main.", 1]] });
+});
