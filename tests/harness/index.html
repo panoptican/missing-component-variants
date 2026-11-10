@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Missing Component Variants: test harness</title>
+  <style>
+    body {
+      margin: 16px;
+      font: 13px/1.4 Inter, Helvetica, Arial, sans-serif;
+    }
+
+    p {
+      margin: 0 0 12px;
+      color: #555;
+    }
+  </style>
+</head>
+<body>
+  <!--
+    Runs the real code.js against a fake Figma document and shows the real
+    ui.html in an iframe, as Figma would. Serve the repo root over HTTP and
+    open /tests/harness/index.html?scenario=basic (see tests/README.md).
+    Optional: &select=Card|Label selects those layers before the panel opens.
+  -->
+  <p id="harness-note">Test harness: the panel below runs against a fake Figma document, not a real file.</p>
+  <script src="fake-figma.js"></script>
+  <script src="scenarios.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const scenarioName = params.get("scenario") || "basic";
+    const buildScenario = window.FakeFigma.scenarios[scenarioName];
+    if (!buildScenario) {
+      document.getElementById("harness-note").textContent = `Unknown scenario "${scenarioName}".`;
+      throw new Error(`Unknown scenario "${scenarioName}"`);
+    }
+
+    window.figma = window.FakeFigma.createFigma(buildScenario());
+    window.__html__ = "";
+
+    const preselected = (params.get("select") || "").split("|").filter(Boolean);
+    if (preselected.length > 0) {
+      window.figma.currentPage.selection = preselected.map((name) => window.figma.__harness.find(name));
+    }
+    window.figma.__harness.log.length = 0;
+
+    // Load the plugin's main thread last, once `figma` exists.
+    const script = document.createElement("script");
+    script.src = "/code.js";
+    document.body.appendChild(script);
+  </script>
+</body>
+</html>
