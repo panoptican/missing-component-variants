@@ -27,6 +27,11 @@ let lastGoToNodeId = null;
 if (typeof figma !== "undefined") {
   figma.showUI(__html__, { width: PLUGIN_SIZE.width, height: PLUGIN_SIZE.height, themeColors: true });
 
+  // Scan options shows how many layers are selected and disables "Selection"
+  // when none are. Keep that current while the panel is open.
+  figma.on("selectionchange", postSelectionState);
+  figma.on("currentpagechange", postSelectionState);
+
   figma.ui.onmessage = async (message) => {
     if (message.type === "ui-ready") {
       await postLaunchState();
@@ -99,6 +104,15 @@ async function postLaunchState() {
         id: page.id,
         name: page.name
       }))
+    }
+  });
+}
+
+function postSelectionState() {
+  figma.ui.postMessage({
+    type: "selection-state",
+    payload: {
+      selectionCount: figma.currentPage.selection.length
     }
   });
 }

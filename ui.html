@@ -1210,6 +1210,18 @@
         requestLaunchResize();
       }
 
+      if (message.type === "selection-state" && state.launch) {
+        state.launch.selectionCount = message.payload.selectionCount;
+        // With nothing selected "Selection" cannot be scanned. Fall back the
+        // way the panel does when it opens with nothing selected.
+        if (state.scope === "selection" && state.launch.selectionCount === 0) {
+          state.scope = "current-page";
+        }
+        if (currentScreen() === "launch") {
+          updateScopeCards();
+        }
+      }
+
       // The panel listens only to the scan it last asked for. Anything else
       // comes from a scan that has been replaced, and would mix into this one.
       if (message.type.indexOf("scan-") === 0 && message.payload.scanId !== state.scanId) {
@@ -1563,7 +1575,7 @@
             <p class="muted">This scans for instances whose component exists but selected variant is missing.</p>
           </div>
           <div class="scope-grid">
-            ${scopeCard("selection", "Selection", `${state.launch.selectionCount} selected`, state.launch.selectionCount === 0)}
+            ${scopeCard("selection", "Selection", selectionCountLabel(), state.launch.selectionCount === 0)}
             ${scopeCard("current-page", "Current page", "Scan the active page", false)}
             ${scopeCard("whole-file", "Whole file", "Choose pages before scanning", false)}
           </div>
@@ -1634,6 +1646,24 @@
       status.textContent = launchScanSummary();
     }
 
+    // Refreshes the scope cards in place when the canvas selection changes.
+    // The user may be partway through the page list; a redraw would scroll it.
+    function updateScopeCards() {
+      for (const card of main.querySelectorAll("[data-scope]")) {
+        card.classList.toggle("selected", card.dataset.scope === state.scope);
+      }
+      const selection = main.querySelector('[data-scope="selection"]');
+      if (selection) {
+        selection.disabled = state.launch.selectionCount === 0;
+        selection.querySelector(".muted").textContent = selectionCountLabel();
+      }
+      updateLaunchSummary();
+    }
+
+    function selectionCountLabel() {
+      return `${state.launch.selectionCount} selected`;
+    }
+
     function pageCountLabel() {
       return `${state.selectedPageIds.size}/${state.launch.pages.length} pages selected`;
     }
@@ -1665,6 +1695,9 @@
     function canStartScan() {
       if (state.scope === "whole-file") {
         return state.selectedPageIds.size > 0;
+      }
+      if (state.scope === "selection") {
+        return state.launch.selectionCount > 0;
       }
       return true;
     }
