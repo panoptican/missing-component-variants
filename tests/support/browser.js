@@ -61,8 +61,9 @@ function startStaticServer(pluginRoot) {
   });
 }
 
+// `options.chromePath` names the browser to launch instead of looking for one.
 async function launchBrowser(options) {
-  const chromePath = findChrome();
+  const chromePath = (options && options.chromePath) || findChrome();
   if (!chromePath) {
     return null;
   }
@@ -81,21 +82,49 @@ async function launchBrowser(options) {
     "about:blank"
   ], { stdio: ["ignore", "ignore", "pipe"] });
 
-  const debuggerUrl = await new Promise((resolve, reject) => {
-    let stderr = "";
-    const timer = setTimeout(() => reject(new Error(`Chrome did not start: ${stderr}`)), 15000);
-    chrome.stderr.on("data", (chunk) => {
-      stderr += chunk;
-      const match = stderr.match(/DevTools listening on (ws:\/\/\S+)/);
-      if (match) {
-        clearTimeout(timer);
-        resolve(match[1]);
-      }
-    });
-    chrome.on("exit", () => reject(new Error(`Chrome exited early: ${stderr}`)));
-  });
+  // Stops everything launchBrowser started. Used when the tests finish and
+  // when startup fails: a server left listening keeps the test process alive.
+  const shutDown = async () => {
+    if (chrome.pid && chrome.exitCode === null && chrome.signalCode === null) {
+      chrome.kill();
+      await new Promise((resolve) => chrome.once("exit", resolve));
+    }
+    // Wait for the server to be gone, not just asked to go.
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    try {
+      // Chrome's helper processes can still be writing for a moment.
+      fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch (error) {
+      // A leftover temporary profile is not a test failure.
+    }
+  };
 
-  const connection = await connect(debuggerUrl);
+  let connection = null;
+  try {
+    const debuggerUrl = await new Promise((resolve, reject) => {
+      let stderr = "";
+      const timer = setTimeout(() => reject(new Error(`Chrome did not start: ${stderr}`)), 15000);
+      const fail = (error) => {
+        clearTimeout(timer);
+        reject(error);
+      };
+      chrome.stderr.on("data", (chunk) => {
+        stderr += chunk;
+        const match = stderr.match(/DevTools listening on (ws:\/\/\S+)/);
+        if (match) {
+          clearTimeout(timer);
+          resolve(match[1]);
+        }
+      });
+      chrome.once("exit", () => fail(new Error(`Chrome exited early: ${stderr}`)));
+      chrome.once("error", fail);
+    });
+    connection = await connect(debuggerUrl);
+  } catch (error) {
+    await shutDown();
+    throw error;
+  }
 
   return {
     origin,
@@ -115,15 +144,7 @@ async function launchBrowser(options) {
     },
     async close() {
       connection.close();
-      chrome.kill();
-      server.close();
-      await new Promise((resolve) => chrome.on("exit", resolve));
-      try {
-        // Chrome's helper processes can still be writing for a moment.
-        fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-      } catch (error) {
-        // A leftover temporary profile is not a test failure.
-      }
+      await shutDown();
     }
   };
 }
