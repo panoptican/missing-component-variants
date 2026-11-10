@@ -1304,3 +1304,43 @@ e2e("after a mouse click, Space still marks the active occurrence done instead o
   assert.equal(await activeRailName(page), "Cell 1", "Space did not press Next again");
   assert.equal(await isActiveDone(), true);
 });
+
+// Found in review: #25 by another route. Leaving a Selection rescan through
+// Cancel or a failure must put the selection back too.
+e2e("canceling a Selection rescan before it finds anything puts the original selection back", async () => {
+  // "Contact form" is healthy, so a rescan held on it has found nothing yet.
+  const page = await openPanel("basic", { select: ["Contact form", "Card"] });
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+
+  await page.host(() => window.figma.__harness.holdInspectionsAfter(0));
+  await page.click("#rescan");
+  await page.waitFor(() => {
+    const copy = document.querySelector(".loading-copy");
+    return Boolean(copy) && /candidates? checked/.test(copy.textContent);
+  }, { label: "the rescan to start" });
+  await page.click("#cancel");
+  await releaseScan(page);
+  await page.waitFor(() => Boolean(document.querySelector(".launch-notice")), { label: "scan options after the cancel" });
+
+  await page.waitFor(() => window.figma.__harness.selectionNames().join() === "Contact form,Card", { inHost: true, label: "the original selection to return" });
+  await page.waitFor(() => document.querySelector('[data-scope="selection"] .muted').textContent.trim() === "2 selected");
+  assert.deepEqual(await selectionCard(page), { disabled: false, text: "2 selected", chosen: true });
+});
+
+e2e("a Selection rescan that fails with nothing selected falls back to Current page on scan options", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await selectOnCanvas(page, []);
+  await sleep(50);
+  await page.host(() => {
+    window.figma.__harness.failNextFind = "Simulated Figma failure";
+  });
+  await page.click("#rescan");
+  await page.waitFor(() => Boolean(document.querySelector(".launch-notice")), { label: "scan options after the failure" });
+
+  assert.equal(await page.text(".launch-notice"), "Scan failed: Simulated Figma failure");
+  assert.deepEqual(await selectionCard(page), { disabled: true, text: "0 selected", chosen: false });
+  assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), false, "Current page can be scanned");
+});

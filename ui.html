@@ -1279,9 +1279,7 @@
         if (state.findings.length === 0) {
           // An empty workspace would say "no missing variants found", which a
           // canceled scan cannot claim. Go back to scan options instead.
-          clearResults();
-          state.scanStatus = "idle";
-          state.launchNotice = { tone: "info", text: "Scan canceled before any missing variants were found." };
+          returnToScanOptions({ tone: "info", text: "Scan canceled before any missing variants were found." });
         } else {
           announce(`Scan canceled. ${PanelLogic.formatCount(state.findings.length)} found so far.`);
           state.scanStatus = "complete";
@@ -1297,9 +1295,7 @@
         // A failed scan's partial list is unsorted and incomplete. Return to
         // scan options and show the error there: the status line is hidden on
         // that screen, so a message written to it would never be seen.
-        clearResults();
-        state.scanStatus = "idle";
-        state.launchNotice = { tone: "danger", text: `Scan failed: ${message.payload.error}` };
+        returnToScanOptions({ tone: "danger", text: `Scan failed: ${message.payload.error}` });
         render();
       }
 
@@ -1588,18 +1584,26 @@
       `;
 
       bind("back", () => {
-        clearResults();
-        state.scanStatus = "idle";
-        dropEmptySelectionScope();
-        if (state.scope === "selection") {
-          // Go to replaced the file's selection with one instance. Ask for
-          // the scanned layers back, so "Selection" still means them.
-          parent.postMessage({ pluginMessage: { type: "restore-scan-selection" } }, "*");
-        }
+        returnToScanOptions(null);
         render();
       });
       bind("rescan", () => startScan({ rescan: true }));
       bind("topbar-collapse-all", () => collapseAllGroups());
+    }
+
+    // Leaves the results for scan options. There are three ways there: the
+    // "Scan options" button, a failed scan, and a scan canceled before it found
+    // anything. All three must leave "Selection" meaning what it meant.
+    function returnToScanOptions(notice) {
+      clearResults();
+      state.scanStatus = "idle";
+      state.launchNotice = notice;
+      dropEmptySelectionScope();
+      if (state.scope === "selection") {
+        // Go to replaced the file's selection with one instance. Ask for the
+        // scanned layers back, so "Selection" still means them.
+        parent.postMessage({ pluginMessage: { type: "restore-scan-selection" } }, "*");
+      }
     }
 
     function clearResults() {
@@ -1686,8 +1690,10 @@
       if (start) {
         start.disabled = !canStartScan();
       }
+      // The notice goes only once it has been dismissed (the user changed
+      // what to scan). A selection change on the canvas must not remove it.
       const notice = main.querySelector(".launch-notice");
-      if (notice) {
+      if (notice && !state.launchNotice) {
         notice.remove();
       }
       status.textContent = launchScanSummary();
