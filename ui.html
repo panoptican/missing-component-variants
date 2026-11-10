@@ -1057,6 +1057,9 @@
       scanId: 0,
       // What the last scan left to say on scan options: a failure, for example.
       launchNotice: null,
+      cancelRequested: false,
+      // True when the list comes from a canceled scan and is incomplete.
+      scanPartial: false,
       findings: [],
       diagnostics: [],
       doneById: {},
@@ -1114,6 +1117,7 @@
       }
 
       if (message.type === "scan-complete") {
+        state.cancelRequested = false;
         state.scanStatus = "complete";
         state.findings = reconcileFindings(message.payload.findings);
         state.diagnostics = message.payload.diagnostics;
@@ -1127,10 +1131,22 @@
       }
 
       if (message.type === "scan-canceled") {
-        state.scanStatus = "complete";
+        state.cancelRequested = false;
         state.findings = reconcileFindings(message.payload.findings);
         state.diagnostics = message.payload.diagnostics;
-        status.textContent = `Canceled with ${state.findings.length} finding${state.findings.length === 1 ? "" : "s"}`;
+        state.skippedNestedInstances = message.payload.skippedNestedInstances;
+        if (state.findings.length === 0) {
+          // An empty workspace would say "no missing variants found", which a
+          // canceled scan cannot claim. Go back to scan options instead.
+          clearResults();
+          state.scanStatus = "idle";
+          state.launchNotice = { tone: "info", text: "Scan canceled before any missing variants were found." };
+        } else {
+          state.scanStatus = "complete";
+          state.scanPartial = true;
+          selectSuggestedVariantForActive();
+          status.textContent = findingsStatusText();
+        }
         render();
       }
 
@@ -1261,23 +1277,45 @@
       app.classList.add("loading-mode");
       app.classList.remove("launch-mode");
       status.textContent = state.loadingDetail;
-      main.innerHTML = `
-        <section class="loading-screen" aria-live="polite" aria-busy="true">
-          <div class="loading-panel">
-            <div class="loading-spinner" aria-hidden="true"></div>
-            <h1 class="loading-title">${escapeHtml(state.loadingTitle)}</h1>
-            <p class="loading-copy">${escapeHtml(state.loadingDetail)}</p>
-          </div>
-        </section>
-      `;
+      if (!main.querySelector(".loading-screen")) {
+        main.innerHTML = `
+          <section class="loading-screen" aria-live="polite" aria-busy="true">
+            <div class="loading-panel">
+              <div class="loading-spinner" aria-hidden="true"></div>
+              <h1 class="loading-title"></h1>
+              <p class="loading-copy"></p>
+              <button id="cancel" type="button">Cancel</button>
+            </div>
+          </section>
+        `;
+        bind("cancel", () => cancelScan());
+      }
+
+      // Progress arrives many times a second. Change the text in place:
+      // rebuilding the screen would replace the Cancel button in the middle
+      // of a click and the press would be lost.
+      main.querySelector(".loading-title").textContent = state.loadingTitle;
+      main.querySelector(".loading-copy").textContent = state.loadingDetail;
+      const cancel = document.getElementById("cancel");
+      // The first loading screen, before scan options, has nothing to cancel.
+      cancel.hidden = state.scanStatus !== "scanning";
+      cancel.disabled = state.cancelRequested;
+      cancel.textContent = state.cancelRequested ? "Canceling…" : "Cancel";
+    }
+
+    function cancelScan() {
+      if (state.scanStatus !== "scanning" || state.cancelRequested) {
+        return;
+      }
+      state.cancelRequested = true;
+      parent.postMessage({ pluginMessage: { type: "cancel-scan", scanId: state.scanId } }, "*");
+      renderLoading();
     }
 
     function renderTopbar() {
-      const isScanning = state.scanStatus === "scanning";
       const hasResults = state.findings.length > 0 || state.scanStatus === "complete";
       topbarActions.innerHTML = `
         ${hasResults ? `<button id="back">Scan options</button>` : ""}
-        ${isScanning ? `<button class="danger" id="cancel">Cancel</button>` : ""}
         ${state.scanStatus === "complete" ? `<button class="primary" id="rescan">Rescan</button>` : ""}
         ${hasResults ? `<button id="topbar-collapse-all">Collapse all</button>` : ""}
       `;
@@ -1287,7 +1325,6 @@
         state.scanStatus = "idle";
         render();
       });
-      bind("cancel", () => parent.postMessage({ pluginMessage: { type: "cancel-scan" } }, "*"));
       bind("rescan", () => startScan());
       bind("topbar-collapse-all", () => collapseAllGroups());
     }
@@ -1301,6 +1338,7 @@
       state.collapsedGroups = {};
       state.collapsedSubgroups = {};
       state.diagnosticsExpanded = false;
+      state.scanPartial = false;
     }
 
     function renderLaunch() {
@@ -1491,7 +1529,10 @@
         return status.textContent || "";
       }
       const count = state.findings.length;
-      return `${count} missing variant${count === 1 ? "" : "s"}`;
+      const text = `${count} missing variant${count === 1 ? "" : "s"}`;
+      // A canceled scan's list is incomplete. Keep saying so, or the count
+      // reads as the whole answer.
+      return state.scanPartial ? `Scan canceled. ${text} found so far.` : text;
     }
 
     function pathCrumb(item) {
@@ -2084,6 +2125,8 @@
 
     function resetForScan() {
       state.scanStatus = "scanning";
+      state.cancelRequested = false;
+      state.scanPartial = false;
       state.findings = [];
       state.diagnostics = [];
       state.activeId = null;

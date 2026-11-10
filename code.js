@@ -34,7 +34,9 @@ if (typeof figma !== "undefined") {
     }
 
     if (message.type === "cancel-scan") {
-      if (activeScan) {
+      // Cancel the scan the panel means. A press that arrives after a newer
+      // scan has started must not stop the newer one.
+      if (activeScan && (message.scanId === undefined || message.scanId === activeScan.id)) {
         activeScan.canceled = true;
       }
       return;
@@ -155,9 +157,11 @@ async function runScan(scan) {
         type: "scan-canceled",
         payload: {
           scanId: scan.id,
-          findings,
+          // Sorted like a completed scan: the panel lists them as they come.
+          findings: sortOccurrences(findings),
           diagnostics,
-          skippedNestedInstances
+          skippedNestedInstances,
+          scannedCount
         }
       });
     }
