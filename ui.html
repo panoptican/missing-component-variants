@@ -1150,7 +1150,9 @@
     };
 
     document.addEventListener("keydown", (event) => {
-      if (isFormControl(event.target) || state.findings.length === 0) {
+      // The shortcuts belong to the workspace. During a scan findings are
+      // already streaming in, but there is nothing on screen to act on.
+      if (isFormControl(event.target) || currentScreen() !== "workspace" || state.findings.length === 0) {
         return;
       }
 
@@ -1216,20 +1218,30 @@
       return Math.max(min, Math.min(max, Math.round(numeric)));
     }
 
-    function render() {
+    // Which screen the panel is on. Every redraw goes through render(), which
+    // asks this, so a shortcut or a late answer from the main thread can never
+    // draw the workspace over the loading screen or scan options.
+    function currentScreen() {
+      if (!state.launch || state.scanStatus === "scanning") {
+        return "loading";
+      }
+      if (!state.findings.length && state.scanStatus === "idle") {
+        return "launch";
+      }
+      return "workspace";
+    }
+
+    function render(options) {
+      const screen = currentScreen();
+      app.classList.toggle("launch-mode", screen === "launch");
+      app.classList.toggle("loading-mode", screen === "loading");
       renderTopbar();
-      if (!state.launch) {
+      if (screen === "loading") {
         renderLoading();
-      } else if (state.scanStatus === "scanning") {
-        renderLoading();
-      } else if (!state.findings.length && state.scanStatus === "idle") {
-        app.classList.add("launch-mode");
-        app.classList.remove("loading-mode");
+      } else if (screen === "launch") {
         renderLaunch();
       } else {
-        app.classList.remove("launch-mode");
-        app.classList.remove("loading-mode");
-        renderWorkspace();
+        renderWorkspace(options);
       }
     }
 
@@ -2030,7 +2042,7 @@
       if (navigate && id) {
         parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: id } }, "*");
       }
-      renderWorkspace();
+      render();
     }
 
     function activeItem() {
@@ -2047,7 +2059,7 @@
         return;
       }
       state.doneById[id] = !state.doneById[id];
-      renderWorkspace();
+      render();
     }
 
     function nextItem() {
@@ -2070,7 +2082,7 @@
       delete state.pendingChecks[payload.requestId];
       if (action === "auto-check" && !payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
-        renderWorkspace();
+        render();
       }
     }
 
@@ -2081,7 +2093,7 @@
         return;
       }
       if (state.findings.length > 0) {
-        renderWorkspace();
+        render();
       }
     }
 
@@ -2136,7 +2148,7 @@
       } else {
         status.textContent = "Swap applied, but this occurrence is still detected.";
       }
-      renderWorkspace();
+      render();
     }
 
     function bind(id, handler) {
