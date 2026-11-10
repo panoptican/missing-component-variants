@@ -341,3 +341,20 @@ e2e("a scan that fails returns to scan options and shows the error there", async
   assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "scan options is showing");
   await screenshot(page, "scan-error-on-scan-options");
 });
+
+// #42
+e2e("ticking a single page updates the counts at once and keeps focus on the checkbox", async () => {
+  const page = await openPanel("basic");
+  await chooseScope(page, "whole-file");
+  assert.equal(await page.text(".page-list-count"), "3/3 pages selected");
+
+  await page.click(".page-option:nth-of-type(1) input");
+  assert.equal(await page.text(".page-list-count"), "2/3 pages selected");
+  assert.equal(await page.text("#launch-summary"), "2 pages selected");
+  assert.ok(await page.ui(() => document.activeElement === document.querySelector(".page-option:nth-of-type(1) input")), "focus stays on the checkbox");
+
+  await page.click(".page-option:nth-of-type(2) input");
+  await page.click(".page-option:nth-of-type(3) input");
+  assert.equal(await page.text(".page-list-count"), "0/3 pages selected");
+  assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), true);
+});

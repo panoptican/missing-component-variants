@@ -1342,6 +1342,8 @@
           } else {
             state.selectedPageIds.delete(input.dataset.pageId);
           }
+          state.launchNotice = null;
+          updateLaunchSummary();
         });
       }
 
@@ -1355,6 +1357,33 @@
       });
       bind("start-scan", () => startScan());
       status.textContent = launchScanSummary();
+    }
+
+    // Refreshes the counts and "Start scan" in place after one page is ticked.
+    // Redrawing scan options would take focus off the checkbox the user just
+    // used and scroll the page list back to the top.
+    function updateLaunchSummary() {
+      const count = main.querySelector(".page-list-count");
+      if (count) {
+        count.textContent = pageCountLabel();
+      }
+      const summary = document.getElementById("launch-summary");
+      if (summary) {
+        summary.textContent = launchScanSummary();
+      }
+      const start = document.getElementById("start-scan");
+      if (start) {
+        start.disabled = !canStartScan();
+      }
+      const notice = main.querySelector(".launch-notice");
+      if (notice) {
+        notice.remove();
+      }
+      status.textContent = launchScanSummary();
+    }
+
+    function pageCountLabel() {
+      return `${state.selectedPageIds.size}/${state.launch.pages.length} pages selected`;
     }
 
     function requestLaunchResize() {
@@ -1406,11 +1435,9 @@
     }
 
     function renderPageChecklist() {
-      const selectedCount = state.selectedPageIds.size;
-      const totalCount = state.launch.pages.length;
       return `
         <div class="page-list-actions">
-          <span class="page-list-count">${selectedCount}/${totalCount} pages selected</span>
+          <span class="page-list-count">${pageCountLabel()}</span>
           <span>
             <button id="select-all-pages" type="button">Select all</button>
             <button id="deselect-all-pages" type="button">Deselect all</button>
