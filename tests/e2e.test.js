@@ -405,3 +405,69 @@ e2e("the first loading screen, before scan options, has nothing to cancel", asyn
   await page.waitFor(() => Boolean(document.getElementById("start-scan")));
   assert.equal(await cancelButtonShown(page), false);
 });
+
+function scansCompleted(page) {
+  return page.host(() => window.figma.__harness.posted("scan-complete").length);
+}
+
+// Presses Rescan and waits for the new scan's results.
+async function rescan(page) {
+  const before = await scansCompleted(page);
+  await page.click("#rescan");
+  await page.waitFor((count) => window.figma.__harness.posted("scan-complete").length > count, { inHost: true, args: [before], label: "the rescan to complete" });
+  await waitForWorkspace(page);
+}
+
+async function waitForGoTo(page, name) {
+  await page.waitFor((layerName) => window.figma.__harness.selectionNames().join() === layerName, { inHost: true, args: [name], label: `Go to to select "${name}"` });
+}
+
+// #25
+e2e("Rescan after a Selection scan repeats the original selection, not the instance Go to selected", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+
+  // Next runs Go to, which replaces the file's selection with one instance.
+  await clickRow(page, "Badge");
+  await page.click("#rail-next");
+  await waitForGoTo(page, "CTA");
+
+  await rescan(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+  assert.equal(await statusText(page), "2 missing variants");
+});
+
+// #25
+e2e("Scan options after a Selection scan puts the original selection back for the next scan", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  await waitForGoTo(page, "Card");
+
+  await page.click("#start-scan");
+  await waitForWorkspace(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+});
+
+// #25
+e2e("Scan options leaves a selection the user made themselves alone", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+
+  // The user selects another frame on the canvas.
+  await page.host(() => {
+    window.figma.currentPage.selection = [window.figma.__harness.layer("Table")];
+  });
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  await sleep(100);
+
+  assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Table"]);
+});

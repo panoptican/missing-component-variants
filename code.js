@@ -18,6 +18,11 @@ const MEANINGFUL_PARENT_TYPES = new Set(["FRAME", "SECTION", "COMPONENT", "COMPO
 const MISSING_MAIN_COMPONENT_REASON = "Main component is missing. Only missing variants can be repaired here.";
 
 let activeScan = null;
+// The layers the most recent "Selection" scan covered, and the instance Go to
+// last selected. Go to replaces the file's selection with that one instance,
+// so a rescan cannot read the selection again; it reuses these roots.
+let lastSelectionRootIds = null;
+let lastGoToNodeId = null;
 
 if (typeof figma !== "undefined") {
   figma.showUI(__html__, { width: PLUGIN_SIZE.width, height: PLUGIN_SIZE.height, themeColors: true });
@@ -39,6 +44,11 @@ if (typeof figma !== "undefined") {
       if (activeScan && (message.scanId === undefined || message.scanId === activeScan.id)) {
         activeScan.canceled = true;
       }
+      return;
+    }
+
+    if (message.type === "restore-scan-selection") {
+      await restoreScanSelection();
       return;
     }
 
@@ -107,7 +117,9 @@ function startScan(payload) {
     canceled: false,
     superseded: false,
     scope: payload.scope,
-    pageIds: payload.pageIds || []
+    pageIds: payload.pageIds || [],
+    // A rescan repeats the scan before it, including which layers it covered.
+    reuseSelection: Boolean(payload.reuseSelection)
   };
   activeScan = scan;
   runScan(scan).catch((error) => {
@@ -129,7 +141,7 @@ function startScan(payload) {
 }
 
 async function runScan(scan) {
-  const roots = getScanRoots(scan.scope, scan.pageIds);
+  const roots = await getScanRoots(scan);
   const findings = [];
   const diagnostics = [];
   let scannedCount = 0;
@@ -235,17 +247,63 @@ async function runScan(scan) {
   });
 }
 
-function getScanRoots(scope, pageIds) {
-  if (scope === "selection") {
-    return Array.from(figma.currentPage.selection);
+async function getScanRoots(scan) {
+  if (scan.scope === "selection") {
+    if (scan.reuseSelection && lastSelectionRootIds) {
+      const roots = await getNodesByIds(lastSelectionRootIds);
+      if (roots.length === 0) {
+        throw new Error("The layers from the original selection no longer exist. Choose what to scan again.");
+      }
+      return roots;
+    }
+
+    const roots = Array.from(figma.currentPage.selection);
+    lastSelectionRootIds = roots.map((node) => node.id);
+    lastGoToNodeId = null;
+    return roots;
   }
 
-  if (scope === "current-page") {
+  if (scan.scope === "current-page") {
     return [figma.currentPage];
   }
 
-  const selected = new Set(pageIds || []);
+  const selected = new Set(scan.pageIds || []);
   return figma.root.children.filter((page) => selected.has(page.id));
+}
+
+async function getNodesByIds(ids) {
+  const nodes = [];
+  for (const id of ids) {
+    const node = await figma.getNodeByIdAsync(id);
+    if (node) {
+      nodes.push(node);
+    }
+  }
+  return nodes;
+}
+
+// Called when the panel returns to scan options after a "Selection" scan.
+// Go to left one instance selected; put the scanned layers back so "Selection"
+// means what it meant before. Only the plugin's own change is undone: if the
+// selection is anything other than the instance Go to chose, the user picked
+// it and it stays.
+async function restoreScanSelection() {
+  try {
+    if (!lastSelectionRootIds || !lastGoToNodeId) {
+      return;
+    }
+    const selection = figma.currentPage.selection;
+    if (selection.length !== 1 || selection[0].id !== lastGoToNodeId) {
+      return;
+    }
+    const roots = (await getNodesByIds(lastSelectionRootIds)).filter((node) => findPageForNode(node) === figma.currentPage);
+    if (roots.length > 0) {
+      figma.currentPage.selection = roots;
+    }
+    lastGoToNodeId = null;
+  } catch (error) {
+    // Restoring the selection is a convenience; a failure changes nothing.
+  }
 }
 
 function collectScanNodes(roots) {
@@ -859,6 +917,7 @@ async function goToNode(nodeId) {
     figma.currentPage.selection = [node];
     figma.viewport.scrollAndZoomIntoView([focusNode]);
     figma.currentPage.selection = [node];
+    lastGoToNodeId = node.id;
     figma.ui.postMessage({
       type: "go-to-result",
       payload: {
