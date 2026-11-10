@@ -424,7 +424,9 @@ async function inspectCandidate(node, order, scanContext) {
     rawOrphanName: classification.rawOrphanName,
     siblingVariants: classification.siblingVariants,
     suggestedVariantId: suggestion ? suggestion.variant.id : null,
-    suggestionExplanation: suggestion ? suggestion.explanation : null
+    suggestionExplanation: suggestion ? suggestion.explanation : null,
+    variantMatches: suggestion ? suggestion.matchesByVariantId : {},
+    variantMatchTotal: suggestion ? suggestion.total : 0
   });
 
   return { occurrence, diagnostic };
@@ -807,9 +809,17 @@ function scoreClosestVariant(missingProperties, siblingVariants, defaultVariantI
 
   const winner = scored[0];
   const total = missingEntries.length;
+  const matchesByVariantId = {};
+  for (const entry of scored) {
+    matchesByVariantId[entry.variant.id] = entry.matches;
+  }
   return {
     variant: winner.variant,
     score: winner.matches,
+    // Every sibling's score and what it is out of, for the panel's Match
+    // column. Scored here, once, so the column and the suggestion agree.
+    total,
+    matchesByVariantId,
     explanation: total > 0
       ? `${winner.matches} of ${total} missing variant properties match. Ties prefer the default variant, then document order.`
       : "No reconstructed properties were available. Suggestion falls back to default variant, then document order."
