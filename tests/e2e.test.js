@@ -1123,6 +1123,173 @@ e2e("scan progress and queue changes are announced to screen readers", async () 
   assert.equal(await announced(page), "Loose badge marked done.");
 });
 
+function chosenVariantLabel(page) {
+  return page.ui(() => {
+    const checked = document.querySelector('[role="radio"][aria-checked="true"]');
+    return checked ? checked.getAttribute("title") : null;
+  });
+}
+
+// #44
+e2e("Go to and re-clicking the active row keep the chosen replacement and the armed swap", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  assert.equal(await chosenVariantLabel(page), "Size=md, Type=Pill", "the suggestion is chosen to begin with");
+
+  await page.click('[role="radio"][title="Size=sm, Type=Badge"]');
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+
+  await page.click("#rail-go-to");
+  await waitForGoTo(page, "Badge");
+  assert.equal(await chosenVariantLabel(page), "Size=sm, Type=Badge", "Go to keeps the choice");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "and the swap stays armed");
+
+  await page.click(".result-row.selected");
+  await sleep(50);
+  assert.equal(await chosenVariantLabel(page), "Size=sm, Type=Badge", "re-clicking the active row keeps the choice");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))));
+
+  // A different occurrence starts from its own suggestion, not armed.
+  await clickRow(page, "Loose badge");
+  assert.equal(await chosenVariantLabel(page), "Size=md, Type=Pill");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false);
+});
+
+function panelSize(page) {
+  return page.host(() => window.figma.__harness.uiSize);
+}
+
+async function resizeWithKeys(page, keys) {
+  await focusControl(page, "#resize-grip");
+  for (const key of keys) {
+    await page.key(key);
+  }
+  await sleep(50);
+  return panelSize(page);
+}
+
+// #46
+e2e("until the user resizes the panel, the plugin sizes it for each screen", async () => {
+  const page = await openPanel("basic");
+  assert.deepEqual(await panelSize(page), { width: 560, height: 440 });
+
+  await chooseScope(page, "whole-file");
+  await page.waitFor(() => window.figma.__harness.uiSize.height === 760, { inHost: true });
+  assert.deepEqual(await panelSize(page), { width: 560, height: 760 }, "room for the page list");
+
+  await chooseScope(page, "current-page");
+  await page.waitFor(() => window.figma.__harness.uiSize.height === 440, { inHost: true });
+
+  await scan(page);
+  assert.deepEqual(await panelSize(page), { width: 1040, height: 760 }, "the workspace opens at its default size");
+});
+
+// #46
+e2e("Rescan keeps a panel size the user chose", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const chosen = await resizeWithKeys(page, ["ArrowRight", "ArrowRight", "ArrowDown"]);
+  assert.deepEqual(chosen, { width: 1088, height: 784 });
+
+  await rescan(page);
+  assert.deepEqual(await panelSize(page), chosen);
+});
+
+// #46
+e2e("scope changes and Start scan keep a panel size the user chose on scan options", async () => {
+  const page = await openPanel("basic");
+  const chosen = await resizeWithKeys(page, ["ArrowRight", "ArrowDown", "ArrowDown"]);
+  assert.deepEqual(chosen, { width: 584, height: 488 });
+
+  await chooseScope(page, "whole-file");
+  await sleep(50);
+  assert.deepEqual(await panelSize(page), chosen, "choosing Whole file does not resize it");
+
+  await chooseScope(page, "current-page");
+  await scan(page);
+  assert.deepEqual(await panelSize(page), chosen, "starting a scan does not resize it");
+});
+
+function selectionCard(page) {
+  return page.ui(() => {
+    const card = document.querySelector('[data-scope="selection"]');
+    return {
+      disabled: card.disabled,
+      text: card.querySelector(".muted").textContent.trim(),
+      chosen: card.classList.contains("selected")
+    };
+  });
+}
+
+function selectOnCanvas(page, names) {
+  return page.host((layerNames) => {
+    const harness = window.figma.__harness;
+    window.figma.currentPage.selection = layerNames.map((name) => harness.layer(name));
+  }, names);
+}
+
+// #43
+e2e("the Selection card follows the canvas selection while scan options is open", async () => {
+  const page = await openPanel("basic");
+  assert.deepEqual(await selectionCard(page), { disabled: true, text: "0 selected", chosen: false });
+
+  await selectOnCanvas(page, ["Card", "Table"]);
+  await page.waitFor(() => !document.querySelector('[data-scope="selection"]').disabled, { label: "the Selection card to be enabled" });
+  assert.deepEqual(await selectionCard(page), { disabled: false, text: "2 selected", chosen: false }, "enabled, but the user's scope choice is left alone");
+
+  await chooseScope(page, "selection");
+  await selectOnCanvas(page, ["Card"]);
+  await page.waitFor(() => document.getElementById("launch-summary").textContent === "1 selected node");
+  await page.click("#start-scan");
+  await waitForWorkspace(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+});
+
+// #43
+e2e("clearing the canvas selection while Selection is chosen falls back to Current page", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  assert.deepEqual(await selectionCard(page), { disabled: false, text: "1 selected", chosen: true });
+
+  await selectOnCanvas(page, []);
+  await page.waitFor(() => document.querySelector('[data-scope="selection"]').disabled, { label: "the Selection card to be disabled" });
+  assert.deepEqual(await selectionCard(page), { disabled: true, text: "0 selected", chosen: false });
+  assert.ok(await page.ui(() => document.querySelector('[data-scope="current-page"]').classList.contains("selected")));
+  assert.equal(await page.text("#launch-summary"), "Ready to scan the current page");
+});
+
+// From review: Rescan repeats the page that was scanned, as it repeats a
+// selection.
+e2e("Rescan after a Current page scan repeats that page, not the page switched to", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  assert.equal((await rowNames(page)).length, 6);
+
+  // The user moves to another page on the canvas.
+  await page.host(() => {
+    window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "Archive");
+  });
+  await rescan(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"]);
+});
+
+// #25 with #43
+e2e("Rescan still repeats a Selection scan after the canvas selection is cleared", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await selectOnCanvas(page, []);
+  await sleep(50);
+
+  await rescan(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"], "the scan's scope did not change under the results");
+
+  // Back on scan options there is nothing selected, so Selection is off.
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  assert.deepEqual(await selectionCard(page), { disabled: true, text: "0 selected", chosen: false });
+  assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), false, "Current page can be scanned");
+});
+
 // From review: once the swap is applied, failing to re-check it is not a
 // failed swap.
 e2e("a swap that is applied but cannot be re-checked is not reported as failed", async () => {
@@ -1351,4 +1518,44 @@ e2e("after a mouse click, Space still marks the active occurrence done instead o
   await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark Cell 1 done" });
   assert.equal(await activeRailName(page), "Cell 1", "Space did not press Next again");
   assert.equal(await isActiveDone(), true);
+});
+
+// Found in review: #25 by another route. Leaving a Selection rescan through
+// Cancel or a failure must put the selection back too.
+e2e("canceling a Selection rescan before it finds anything puts the original selection back", async () => {
+  // "Contact form" is healthy, so a rescan held on it has found nothing yet.
+  const page = await openPanel("basic", { select: ["Contact form", "Card"] });
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+
+  await page.host(() => window.figma.__harness.holdInspectionsAfter(0));
+  await page.click("#rescan");
+  await page.waitFor(() => {
+    const copy = document.querySelector(".loading-copy");
+    return Boolean(copy) && /candidates? checked/.test(copy.textContent);
+  }, { label: "the rescan to start" });
+  await page.click("#cancel");
+  await releaseScan(page);
+  await page.waitFor(() => Boolean(document.querySelector(".launch-notice")), { label: "scan options after the cancel" });
+
+  await page.waitFor(() => window.figma.__harness.selectionNames().join() === "Contact form,Card", { inHost: true, label: "the original selection to return" });
+  await page.waitFor(() => document.querySelector('[data-scope="selection"] .muted').textContent.trim() === "2 selected");
+  assert.deepEqual(await selectionCard(page), { disabled: false, text: "2 selected", chosen: true });
+});
+
+e2e("a Selection rescan that fails with nothing selected falls back to Current page on scan options", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await selectOnCanvas(page, []);
+  await sleep(50);
+  await page.host(() => {
+    window.figma.__harness.failNextFind = "Simulated Figma failure";
+  });
+  await page.click("#rescan");
+  await page.waitFor(() => Boolean(document.querySelector(".launch-notice")), { label: "scan options after the failure" });
+
+  assert.equal(await page.text(".launch-notice"), "Scan failed: Simulated Figma failure");
+  assert.deepEqual(await selectionCard(page), { disabled: true, text: "0 selected", chosen: false });
+  assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), false, "Current page can be scanned");
 });

@@ -1128,7 +1128,10 @@
       maxWidth: 1200,
       maxHeight: 900,
       width: window.innerWidth || 720,
-      height: window.innerHeight || 480
+      height: window.innerHeight || 480,
+      // Set once the user resizes the panel with the grip. From then on the
+      // size is theirs, and the plugin stops resizing the panel itself.
+      userSized: false
     };
 
     const state = {
@@ -1214,6 +1217,17 @@
         requestLaunchResize();
       }
 
+      if (message.type === "selection-state" && state.launch) {
+        state.launch.selectionCount = message.payload.selectionCount;
+        // Only scan options reacts. While results are showing, the scope is
+        // the one that was scanned, and Rescan must repeat it whatever is
+        // selected now (Go to itself changes the selection).
+        if (currentScreen() === "launch") {
+          dropEmptySelectionScope();
+          updateScopeCards();
+        }
+      }
+
       // The panel listens only to the scan it last asked for. Anything else
       // comes from a scan that has been replaced, and would mix into this one.
       if (message.type.indexOf("scan-") === 0 && message.payload.scanId !== state.scanId) {
@@ -1256,9 +1270,7 @@
         if (state.findings.length === 0) {
           // An empty workspace would say "no missing variants found", which a
           // canceled scan cannot claim. Go back to scan options instead.
-          clearResults();
-          state.scanStatus = "idle";
-          state.launchNotice = { tone: "info", text: "Scan canceled before any missing variants were found." };
+          returnToScanOptions({ tone: "info", text: "Scan canceled before any missing variants were found." });
         } else {
           announce(`Scan canceled. ${PanelLogic.formatCount(state.findings.length)} found so far.`);
           state.scanStatus = "complete";
@@ -1274,9 +1286,7 @@
         // A failed scan's partial list is unsorted and incomplete. Return to
         // scan options and show the error there: the status line is hidden on
         // that screen, so a message written to it would never be seen.
-        clearResults();
-        state.scanStatus = "idle";
-        state.launchNotice = { tone: "danger", text: `Scan failed: ${message.payload.error}` };
+        returnToScanOptions({ tone: "danger", text: `Scan failed: ${message.payload.error}` });
         render();
       }
 
@@ -1395,6 +1405,7 @@
         resizeGrip.setPointerCapture(event.pointerId);
 
         const onPointerMove = (moveEvent) => {
+          windowSize.userSized = true;
           requestWindowResize(startWidth + moveEvent.clientX - startX, startHeight + moveEvent.clientY - startY);
         };
 
@@ -1424,6 +1435,7 @@
           return;
         }
         event.preventDefault();
+        windowSize.userSized = true;
         requestWindowResize(windowSize.width + move[0], windowSize.height + move[1]);
       });
     }
@@ -1438,6 +1450,16 @@
           height: windowSize.height
         }
       }, "*");
+    }
+
+    // The plugin picks a size for each screen: small for scan options, taller
+    // for the page list, large for the workspace. It does so only until the
+    // user resizes the panel; it never overrides a size the user chose.
+    function requestAutomaticResize(width, height) {
+      if (windowSize.userSized) {
+        return;
+      }
+      requestWindowResize(width, height);
     }
 
     function clampWindowSize(value, min, max) {
@@ -1561,17 +1583,26 @@
       `;
 
       bind("back", () => {
-        clearResults();
-        state.scanStatus = "idle";
-        if (state.scope === "selection") {
-          // Go to replaced the file's selection with one instance. Ask for
-          // the scanned layers back, so "Selection" still means them.
-          parent.postMessage({ pluginMessage: { type: "restore-scan-selection" } }, "*");
-        }
+        returnToScanOptions(null);
         render();
       });
       bind("rescan", () => startScan({ rescan: true }));
       bind("topbar-collapse-all", () => collapseAllGroups());
+    }
+
+    // Leaves the results for scan options. There are three ways there: the
+    // "Scan options" button, a failed scan, and a scan canceled before it found
+    // anything. All three must leave "Selection" meaning what it meant.
+    function returnToScanOptions(notice) {
+      clearResults();
+      state.scanStatus = "idle";
+      state.launchNotice = notice;
+      dropEmptySelectionScope();
+      if (state.scope === "selection") {
+        // Go to replaced the file's selection with one instance. Ask for the
+        // scanned layers back, so "Selection" still means them.
+        parent.postMessage({ pluginMessage: { type: "restore-scan-selection" } }, "*");
+      }
     }
 
     function clearResults() {
@@ -1594,7 +1625,7 @@
             <p class="muted">This scans for instances whose component exists but selected variant is missing.</p>
           </div>
           <div class="scope-grid">
-            ${scopeCard("selection", "Selection", `${state.launch.selectionCount} selected`, state.launch.selectionCount === 0)}
+            ${scopeCard("selection", "Selection", selectionCountLabel(), state.launch.selectionCount === 0)}
             ${scopeCard("current-page", "Current page", "Scan the active page", false)}
             ${scopeCard("whole-file", "Whole file", "Choose pages before scanning", false)}
           </div>
@@ -1658,11 +1689,39 @@
       if (start) {
         start.disabled = !canStartScan();
       }
+      // The notice goes only once it has been dismissed (the user changed
+      // what to scan). A selection change on the canvas must not remove it.
       const notice = main.querySelector(".launch-notice");
-      if (notice) {
+      if (notice && !state.launchNotice) {
         notice.remove();
       }
       status.textContent = launchScanSummary();
+    }
+
+    // Refreshes the scope cards in place when the canvas selection changes.
+    // The user may be partway through the page list; a redraw would scroll it.
+    function updateScopeCards() {
+      for (const card of main.querySelectorAll("[data-scope]")) {
+        card.classList.toggle("selected", card.dataset.scope === state.scope);
+      }
+      const selection = main.querySelector('[data-scope="selection"]');
+      if (selection) {
+        selection.disabled = state.launch.selectionCount === 0;
+        selection.querySelector(".muted").textContent = selectionCountLabel();
+      }
+      updateLaunchSummary();
+    }
+
+    // With nothing selected "Selection" cannot be scanned. Fall back to
+    // "Current page", the way the panel does when it opens with nothing selected.
+    function dropEmptySelectionScope() {
+      if (state.scope === "selection" && state.launch.selectionCount === 0) {
+        state.scope = "current-page";
+      }
+    }
+
+    function selectionCountLabel() {
+      return `${state.launch.selectionCount} selected`;
     }
 
     function pageCountLabel() {
@@ -1671,10 +1730,10 @@
 
     function requestLaunchResize() {
       if (state.scope === "whole-file") {
-        requestWindowResize(windowSize.launchWidth, windowSize.defaultHeight);
+        requestAutomaticResize(windowSize.launchWidth, windowSize.defaultHeight);
         return;
       }
-      requestWindowResize(windowSize.launchWidth, windowSize.launchHeight);
+      requestAutomaticResize(windowSize.launchWidth, windowSize.launchHeight);
     }
 
     function launchScanSummary() {
@@ -1696,6 +1755,9 @@
     function canStartScan() {
       if (state.scope === "whole-file") {
         return state.selectedPageIds.size > 0;
+      }
+      if (state.scope === "selection") {
+        return state.launch.selectionCount > 0;
       }
       return true;
     }
@@ -2390,7 +2452,10 @@
       if (state.scanStatus === "scanning") {
         return;
       }
-      if (!canStartScan()) {
+      // A rescan repeats the scan before it, so it does not depend on what is
+      // selected or ticked now; only a new scan from scan options does.
+      const isRescan = Boolean(options && options.rescan);
+      if (!isRescan && !canStartScan()) {
         return;
       }
       const pageIds = state.scope === "whole-file" ? Array.from(state.selectedPageIds) : [];
@@ -2401,7 +2466,7 @@
       // take a moment to answer, and "Start scan" must not stay pressable.
       render();
       announce("Scanning.");
-      requestWindowResize(windowSize.defaultWidth, windowSize.defaultHeight);
+      requestAutomaticResize(windowSize.defaultWidth, windowSize.defaultHeight);
       parent.postMessage({
         pluginMessage: {
           type: "start-scan",
@@ -2409,9 +2474,9 @@
             scanId: state.scanId,
             scope: state.scope,
             pageIds,
-            // "Rescan" repeats the scan before it. For "Selection" that means
-            // the layers first scanned, not whatever is selected now.
-            reuseSelection: Boolean(options && options.rescan) && state.scope === "selection"
+            // "Rescan" repeats the scan before it: the layers or the page
+            // first scanned, not whatever is selected or showing now.
+            rescan: isRescan
           }
         }
       }, "*");
@@ -2460,9 +2525,14 @@
     }
 
     function activate(id, navigate) {
-      state.activeId = id;
-      selectSuggestedVariantForActive();
-      state.pendingSwap = null;
+      // Going back to the occurrence that is already active (its row, or the
+      // rail's "Go to") is navigation, not a new decision: the replacement the
+      // user chose, and an armed swap, stay as they are.
+      if (id !== state.activeId) {
+        state.activeId = id;
+        selectSuggestedVariantForActive();
+        state.pendingSwap = null;
+      }
       if (navigate && id) {
         requestGoTo(id);
       }
