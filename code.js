@@ -115,6 +115,9 @@ async function runScan(scan) {
   let skippedInstanceChildren = 0;
   let order = 0;
   let pendingFindings = [];
+  // Selected layers can overlap (a frame and an instance inside it). Each
+  // instance is inspected once, under the first root that reaches it.
+  const seenCandidateIds = new Set();
   setSkipInvisibleInstanceChildren(true);
   const scanContext = {
     componentSetsByName: buildComponentSetIndex(),
@@ -151,7 +154,7 @@ async function runScan(scan) {
     postScanProgress(scan.id, [], scannedCount, rootIndex + 1, roots.length, skippedInstanceChildren, getNodeLabel(roots[rootIndex]));
     await waitForUi();
 
-    const candidates = getScanCandidates(roots[rootIndex], order);
+    const candidates = getScanCandidates(roots[rootIndex], order, seenCandidateIds);
     order += candidates.length;
     skippedInstanceChildren += candidates.skippedNestedInstances;
 
@@ -252,7 +255,7 @@ function collectScanNodes(roots) {
   }
 }
 
-function getScanCandidates(root, firstOrder) {
+function getScanCandidates(root, firstOrder, seenCandidateIds) {
   const matches = [];
   const rawMatches = root.type === "INSTANCE"
     ? [root]
@@ -263,7 +266,12 @@ function getScanCandidates(root, firstOrder) {
     const node = rawMatches[index];
     if (node !== root && hasInstanceAncestorBeforeRoot(node, root)) {
       skippedNestedInstances += 1;
+    } else if (seenCandidateIds && seenCandidateIds.has(node.id)) {
+      continue;
     } else {
+      if (seenCandidateIds) {
+        seenCandidateIds.add(node.id);
+      }
       matches.push({
         node,
         order: firstOrder + matches.length
