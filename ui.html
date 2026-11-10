@@ -1051,6 +1051,26 @@
         return findings[0] ? findings[0].id : null;
       }
 
+      // What a background check of a listed occurrence means. "Not a missing
+      // variant any more" is not the same as repaired: an occurrence whose
+      // component set was renamed or deleted reads as unknown and is still
+      // broken. Only a healthy layer, or one that is gone, counts as resolved.
+      function checkVerdict(payload) {
+        if (payload.ok === false) {
+          return "error";
+        }
+        if (!payload.present) {
+          return "resolved";
+        }
+        if (payload.stillMissingVariant) {
+          return "still-missing";
+        }
+        if (payload.classification === "healthy-or-nonvariant-instance" || payload.classification === "not-instance") {
+          return "resolved";
+        }
+        return "broken";
+      }
+
       // What the excluded footer reports: instances the scan looked at and
       // could not list. Healthy instances are not excluded, and missing
       // variants are in the queue, so neither is counted.
@@ -1072,6 +1092,7 @@
       }
 
       return {
+        checkVerdict,
         chooseActiveAfterScan,
         comparableProperties,
         formatCount,
@@ -1119,6 +1140,9 @@
       findings: [],
       diagnostics: [],
       doneById: {},
+      // Occurrences the user marked not done by hand. The background check
+      // does not mark these done again.
+      keepNotDoneById: {},
       activeId: null,
       // The occurrence that was active when the current scan started.
       previousActiveId: null,
@@ -2297,7 +2321,15 @@
       if (!id) {
         return;
       }
-      state.doneById[id] = !state.doneById[id];
+      const nowDone = !state.doneById[id];
+      state.doneById[id] = nowDone;
+      // An explicit "not done" is the user's decision; remember it so the
+      // background check does not overrule it.
+      if (nowDone) {
+        delete state.keepNotDoneById[id];
+      } else {
+        state.keepNotDoneById[id] = true;
+      }
       render();
     }
 
@@ -2322,9 +2354,22 @@
     function handleCheckResult(payload) {
       const action = state.pendingChecks[payload.requestId];
       delete state.pendingChecks[payload.requestId];
-      if (action === "auto-check" && !payload.stillMissingVariant) {
-        state.doneById[payload.nodeId] = true;
-        render();
+      const item = state.findings.find((finding) => finding.id === payload.nodeId);
+      // No listed occurrence: the list has moved on since the check was sent.
+      if (action !== "auto-check" || !item) {
+        return;
+      }
+
+      const verdict = PanelLogic.checkVerdict(payload);
+      if (verdict === "resolved") {
+        if (!state.keepNotDoneById[item.id]) {
+          state.doneById[item.id] = true;
+          render();
+        }
+      } else if (verdict === "broken") {
+        status.textContent = `${item.name} is still broken, but no longer reads as a missing variant. Rescan to see what changed.`;
+      } else if (verdict === "error") {
+        status.textContent = `Could not check ${item.name}: ${payload.error}`;
       }
     }
 

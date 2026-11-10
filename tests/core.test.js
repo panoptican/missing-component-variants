@@ -151,7 +151,6 @@ test("queue workflow UI moves immediately and auto-checks the previous occurrenc
   assert.doesNotMatch(uiSource, /Selected \$\{message\.payload\.name\}/);
   assert.match(uiSource, /findingsStatusText\(\)/);
   assert.ok(uiSource.includes('state.pendingChecks[requestId] = "auto-check";\n      move("next");'));
-  assert.ok(uiSource.includes('if (action === "auto-check" && !payload.stillMissingVariant)'));
   assert.match(uiSource, /"INPUT", "TEXTAREA", "SELECT"/);
 });
 
