@@ -211,6 +211,20 @@ e2e("a healthy library instance with a slash in its name is not reported as unkn
   );
 });
 
+// #31, from review: when two sets could explain an orphan name, the one whose
+// property count fits the values is chosen.
+e2e("an orphan name two sets could explain goes to the set its values fit", async () => {
+  const page = await openPanel("slashAmbiguous");
+  await scan(page);
+
+  assert.deepEqual(await rowNames(page), ["Close"]);
+  assert.equal(await page.text(".group-header span:nth-child(2)"), "Button");
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => [row.children[0].textContent.trim(), row.children[1].textContent.trim()])),
+    [["Type", "Icon"], ["Size", "XL"]]
+  );
+});
+
 // #31
 e2e("a missing variant of a component set named with a slash is found under that set", async () => {
   const page = await openPanel("slash");

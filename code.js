@@ -447,17 +447,21 @@ async function classifyInstance(instance, scanContext) {
     };
   }
 
-  let parsed = null;
-  let componentSet = null;
+  // Every split whose set name exists in this file, longest set name first.
+  const candidates = [];
   for (const split of splits) {
-    componentSet = findComponentSetByName(split.componentSetName, scanContext);
-    if (componentSet) {
-      parsed = split;
-      break;
+    const match = findComponentSetByName(split.componentSetName, scanContext);
+    if (match) {
+      candidates.push({
+        split,
+        componentSet: match,
+        valueCount: split.rawVariantValues.length,
+        propertyCount: getVariantDefinitionEntries(getVariantDefinitions(match)).length
+      });
     }
   }
 
-  if (!componentSet) {
+  if (candidates.length === 0) {
     return {
       classification: "unknown",
       repairable: false,
@@ -465,6 +469,10 @@ async function classifyInstance(instance, scanContext) {
       rawOrphanName: component.name
     };
   }
+
+  const chosen = candidates[pickOrphanSplit(candidates)];
+  const parsed = chosen.split;
+  const componentSet = chosen.componentSet;
 
   const siblingVariants = getSiblingVariants(componentSet, scanContext);
   if (siblingVariants.length === 0) {
@@ -532,6 +540,18 @@ function orphanNameSplits(name) {
   }
 
   return splits;
+}
+
+// Which candidate split to believe, by index. More than one set name can fit
+// an orphan name: "Button/Icon/XL" is set "Button/Icon" with one value, or set
+// "Button" with two. Prefer the split with as many values as the set has
+// variant properties; when none fits, or several do, the longest set name
+// wins. This narrows the ambiguity and cannot remove it: a set whose
+// properties changed after the variant was deleted no longer fits its own
+// count, and another set may fit by coincidence.
+function pickOrphanSplit(candidates) {
+  const fitting = candidates.findIndex((candidate) => candidate.valueCount === candidate.propertyCount);
+  return fitting >= 0 ? fitting : 0;
 }
 
 function mapOrphanVariantParts(parsed, definitions) {
@@ -906,6 +926,7 @@ if (typeof module !== "undefined") {
     buildMissingVariantChips,
     mapOrphanVariantParts,
     orphanNameSplits,
+    pickOrphanSplit,
     scoreClosestVariant,
     sortOccurrences
   };
