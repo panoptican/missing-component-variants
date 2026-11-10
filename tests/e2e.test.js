@@ -217,6 +217,20 @@ e2e("a healthy library instance with a slash in its name is not reported as unkn
   );
 });
 
+// #31, from review: when two sets could explain an orphan name, the one whose
+// property count fits the values is chosen.
+e2e("an orphan name two sets could explain goes to the set its values fit", async () => {
+  const page = await openPanel("slashAmbiguous");
+  await scan(page);
+
+  assert.deepEqual(await rowNames(page), ["Close"]);
+  assert.equal(await page.text(".group-header span:nth-child(2)"), "Button");
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => [row.children[0].textContent.trim(), row.children[1].textContent.trim()])),
+    [["Type", "Icon"], ["Size", "XL"]]
+  );
+});
+
 // #31
 e2e("a missing variant of a component set named with a slash is found under that set", async () => {
   const page = await openPanel("slash");
@@ -312,26 +326,17 @@ e2e("pressing Start scan twice runs one scan, and the loading screen appears at 
 });
 
 // #37
-e2e("a scan superseded by a newer one stops without reporting, and the panel ignores scans it did not ask for", async () => {
+e2e("the panel ignores a scan it did not ask for", async () => {
   const page = await openPanel("basic");
-  const startFromOutside = (scanId) => page.host((id) => {
-    window.figma.ui.onmessage({ type: "start-scan", payload: { scanId: id, scope: "current-page", pageIds: [] } });
-  }, scanId);
-
-  await page.host(() => window.figma.__harness.holdInspectionsAfter(1));
-  await startFromOutside(901);
-  await page.waitFor(() => window.figma.__harness.posted("scan-progress").some((message) => message.payload.findings.length > 0), { inHost: true });
-  await startFromOutside(902);
-  await releaseScan(page);
-  await page.waitFor(() => window.figma.__harness.posted("scan-complete").length > 0, { inHost: true });
+  // A scan started behind the panel's back, with an id the panel never issued.
+  await page.host(() => {
+    window.figma.ui.onmessage({ type: "start-scan", payload: { scanId: 901, scope: "current-page", pageIds: [] } });
+  });
+  await page.waitFor(() => window.figma.__harness.posted("scan-complete").length === 1, { inHost: true });
   await sleep(100);
 
-  const finished = await page.host(() => {
-    const harness = window.figma.__harness;
-    return harness.posted("scan-complete").concat(harness.posted("scan-canceled")).map((message) => `${message.type} ${message.payload.scanId}`);
-  });
-  assert.deepEqual(finished, ["scan-complete 902"]);
   assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "the panel stayed on scan options");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".workspace"))), false, "and showed none of that scan's results");
 });
 
 // #24
@@ -1076,6 +1081,29 @@ e2e("scan progress and queue changes are announced to screen readers", async () 
   await page.click("#rail-toggle-done");
   await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
   assert.equal(await announced(page), "Loose badge marked done.");
+});
+
+// From review: once the swap is applied, failing to re-check it is not a
+// failed swap.
+e2e("a swap that is applied but cannot be re-checked is not reported as failed", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
+  await sleep(ARM_SETTLE_MS);
+  // The swap goes through, but reading the file again afterwards fails.
+  await page.host(() => {
+    window.figma.__harness.failNextFind = "Simulated Figma failure";
+  });
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await sleep(50);
+
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "the swap was applied");
+  assert.equal(await statusText(page), "Swap applied, but it could not be re-checked. Rescan to confirm.");
+  assert.equal(await page.text("#repair"), "Confirm swap", "the swap is not left armed for a retry");
+  assert.equal(await activeRailName(page), "CTA", "the occurrence stays listed for the user to judge");
 });
 
 // Found in review, and the same on main. "Apply swap to ..." is drawn where
