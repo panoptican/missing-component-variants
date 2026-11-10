@@ -1219,6 +1219,21 @@ e2e("clearing the canvas selection while Selection is chosen falls back to Curre
   assert.equal(await page.text("#launch-summary"), "Ready to scan the current page");
 });
 
+// From review: Rescan repeats the page that was scanned, as it repeats a
+// selection.
+e2e("Rescan after a Current page scan repeats that page, not the page switched to", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  assert.equal((await rowNames(page)).length, 6);
+
+  // The user moves to another page on the canvas.
+  await page.host(() => {
+    window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "Archive");
+  });
+  await rescan(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"]);
+});
+
 // #25 with #43
 e2e("Rescan still repeats a Selection scan after the canvas selection is cleared", async () => {
   const page = await openPanel("basic", { select: ["Card"] });
