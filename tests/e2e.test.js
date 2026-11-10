@@ -7,7 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const { launchBrowser } = require("./support/browser.js");
+const { launchBrowser, sleep } = require("./support/browser.js");
 
 const SCREENSHOT_DIR = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : null;
 let browser = null;
@@ -97,7 +97,10 @@ async function screenshot(page, name) {
 
 e2e("a current-page scan lists missing variant occurrences grouped by component set", async () => {
   const page = await openPanel("basic");
+  const topbarShown = () => page.ui(() => getComputedStyle(document.querySelector(".topbar")).display !== "none");
+  assert.equal(await topbarShown(), false, "scan options has no top bar");
   await scan(page);
+  assert.equal(await topbarShown(), true, "the workspace has a top bar");
 
   assert.deepEqual(await rowNames(page), ["Badge", "Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"]);
   assert.deepEqual(
@@ -204,4 +207,62 @@ e2e("a missing variant of a component set named with a slash is found under that
     await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => [row.children[0].textContent.trim(), row.children[1].textContent.trim()])),
     [["Kind", "Secondary"], ["Size", "Large"]]
   );
+});
+
+// Starts a scan that pauses once `reads` instances have been inspected, and
+// waits for the loading screen to report a finding.
+async function startHeldScan(page, reads) {
+  await page.host((count) => window.figma.__harness.holdInspectionsAfter(count), reads);
+  await page.click("#start-scan");
+  await page.waitFor(() => {
+    const copy = document.querySelector(".loading-copy");
+    return Boolean(copy) && /candidates? checked/.test(copy.textContent);
+  }, { label: "scan progress on the loading screen" });
+}
+
+function releaseScan(page) {
+  return page.host(() => window.figma.__harness.releaseInspections());
+}
+
+// #29
+e2e("N, P, and Space do nothing while a scan is running", async () => {
+  const page = await openPanel("basic");
+  await startHeldScan(page, 2);
+
+  await page.focusPanel();
+  await page.key("n");
+  await page.key("p");
+  await page.key("Space");
+  await sleep(100);
+
+  assert.ok(await page.ui(() => Boolean(document.querySelector(".loading-screen"))), "the loading screen is still showing");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".workspace"))), false, "the workspace is not drawn over it");
+  assert.equal(await page.host(() => window.figma.__harness.log.filter((entry) => entry.type === "zoom").length), 0, "the canvas did not move");
+
+  await releaseScan(page);
+  await waitForWorkspace(page);
+  assert.equal(await page.ui(() => document.querySelectorAll(".result-row.done").length), 0, "nothing was marked done");
+});
+
+// #29
+e2e("a background check that answers after returning to scan options leaves scan options showing", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+
+  // Fix CTA by hand so its check answers "healthy", then leave before it does.
+  await page.host(() => {
+    const harness = window.figma.__harness;
+    harness.layer("CTA").__setMain(harness.componentSet("CTA").children[0]);
+    harness.holdInspections();
+  });
+  await page.click("#rail-next");
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  await releaseScan(page);
+  await page.waitFor(() => window.figma.__harness.posted("check-result").length === 1, { inHost: true });
+  await sleep(50);
+
+  assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "scan options is still showing");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".workspace"))), false, "no workspace was drawn over it");
 });

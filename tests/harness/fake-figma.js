@@ -58,15 +58,45 @@
     releaseInspections() {
       const gate = harness.inspectionGate;
       harness.inspectionGate = null;
+      harness.readsUntilHold = null;
       if (gate) {
         gate.release();
       }
     },
+    // Lets `count` more main-component reads through, then holds the rest.
+    // Healthy variants and missing main components are classified without a
+    // main-component read, so they do not use up the count.
+    readsUntilHold: null,
+    holdInspectionsAfter(count) {
+      harness.readsUntilHold = count;
+    },
+    // The next findAllWithCriteria call throws this message, once. A scan
+    // builds its component set index first, so this fails the whole scan.
+    failNextFind: null,
     // The next swapComponent call throws this message, once.
     failNextSwap: null,
     // The next check of a node (classification) throws this message, once.
     failNextMainComponentRead: null,
     uiSize: null,
+    // A layer on the current page, by name. Component sets on other pages
+    // often share a name with their instances.
+    layer(name) {
+      return window.figma.currentPage.findOne((node) => node.name === name);
+    },
+    componentSet(name) {
+      return window.figma.root.findOne((node) => node.type === "COMPONENT_SET" && node.name === name);
+    },
+    selectionNames() {
+      return window.figma.currentPage.selection.map((node) => node.name);
+    },
+    // Messages the main thread posted to the panel, by type.
+    posted(type) {
+      return harness.log.filter((entry) => entry.type === "main-message" && entry.message.type === type).map((entry) => entry.message);
+    },
+    // Messages the panel sent to the main thread, by type.
+    received(type) {
+      return harness.log.filter((entry) => entry.type === "ui-message" && entry.message.type === type).map((entry) => entry.message);
+    },
     find(name) {
       for (const node of nodesById.values()) {
         if (node.name === name && !node.removed) {
@@ -99,6 +129,11 @@
       node.findAll = (predicate) => descendants(node).filter((child) => !predicate || predicate(child));
       node.findOne = (predicate) => descendants(node).find(predicate) || null;
       node.findAllWithCriteria = (criteria) => {
+        if (harness.failNextFind) {
+          const message = harness.failNextFind;
+          harness.failNextFind = null;
+          throw new Error(message);
+        }
         const types = new Set(criteria.types || []);
         return descendants(node).filter((child) => types.has(child.type));
       };
@@ -236,6 +271,13 @@
         }
       });
       instance.getMainComponentAsync = async () => {
+        if (harness.readsUntilHold !== null) {
+          if (harness.readsUntilHold <= 0) {
+            harness.holdInspections();
+          } else {
+            harness.readsUntilHold -= 1;
+          }
+        }
         if (harness.inspectionGate) {
           await harness.inspectionGate.promise;
         }
@@ -338,6 +380,7 @@
       ui: {
         onmessage: null,
         postMessage(message) {
+          harness.log.push({ type: "main-message", message: JSON.parse(JSON.stringify(message)) });
           if (uiFrame && uiFrame.contentWindow) {
             // Structured clone, as Figma does: the panel never shares objects
             // with the main thread.
