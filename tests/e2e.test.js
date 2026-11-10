@@ -1022,3 +1022,36 @@ e2e("scan progress and queue changes are announced to screen readers", async () 
   await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
   assert.equal(await announced(page), "Loose badge marked done.");
 });
+
+function chosenVariantLabel(page) {
+  return page.ui(() => {
+    const checked = document.querySelector('[role="radio"][aria-checked="true"]');
+    return checked ? checked.getAttribute("title") : null;
+  });
+}
+
+// #44
+e2e("Go to and re-clicking the active row keep the chosen replacement and the armed swap", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  assert.equal(await chosenVariantLabel(page), "Size=md, Type=Pill", "the suggestion is chosen to begin with");
+
+  await page.click('[role="radio"][title="Size=sm, Type=Badge"]');
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+
+  await page.click("#rail-go-to");
+  await waitForGoTo(page, "Badge");
+  assert.equal(await chosenVariantLabel(page), "Size=sm, Type=Badge", "Go to keeps the choice");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "and the swap stays armed");
+
+  await page.click(".result-row.selected");
+  await sleep(50);
+  assert.equal(await chosenVariantLabel(page), "Size=sm, Type=Badge", "re-clicking the active row keeps the choice");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))));
+
+  // A different occurrence starts from its own suggestion, not armed.
+  await clickRow(page, "Loose badge");
+  assert.equal(await chosenVariantLabel(page), "Size=md, Type=Pill");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false);
+});

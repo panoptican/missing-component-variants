@@ -2411,9 +2411,14 @@
     }
 
     function activate(id, navigate) {
-      state.activeId = id;
-      selectSuggestedVariantForActive();
-      state.pendingSwap = null;
+      // Going back to the occurrence that is already active (its row, or the
+      // rail's "Go to") is navigation, not a new decision: the replacement the
+      // user chose, and an armed swap, stay as they are.
+      if (id !== state.activeId) {
+        state.activeId = id;
+        selectSuggestedVariantForActive();
+        state.pendingSwap = null;
+      }
       if (navigate && id) {
         parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: id } }, "*");
       }
