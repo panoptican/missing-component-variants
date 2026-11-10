@@ -2434,31 +2434,41 @@
 
     function handleRepairResult(payload) {
       state.swapRequestId = null;
+      // Is the user still on the occurrence this answer is about? If they have
+      // gone to another occurrence, back to scan options, or started a rescan,
+      // the answer still updates the list, but it must not move them or the canvas.
+      const stillThere = state.activeId === payload.nodeId && currentScreen() === "workspace";
       if (!payload.ok) {
         status.textContent = `Repair failed: ${payload.error}`;
         render();
         return;
       }
 
-      state.pendingSwap = null;
+      if (state.pendingSwap && state.pendingSwap.nodeId === payload.nodeId) {
+        state.pendingSwap = null;
+      }
       if (!payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
-        const nextId = nextUnresolvedIdAfter(payload.nodeId);
+        const nextId = stillThere ? nextUnresolvedIdAfter(payload.nodeId) : null;
         const index = state.findings.findIndex((item) => item.id === payload.nodeId);
         if (index >= 0) {
           state.findings.splice(index, 1);
         }
-        state.activeId = nextId;
-        selectSuggestedVariantForActive();
         status.textContent = "Applied. Use Cmd+Z to undo.";
-        if (nextId) {
-          parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId, quiet: true } }, "*");
+        if (stillThere) {
+          state.activeId = nextId;
+          selectSuggestedVariantForActive();
+          if (nextId) {
+            parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: nextId, quiet: true } }, "*");
+          }
         }
       } else {
         status.textContent = "Swap applied, but this occurrence is still detected.";
       }
-      expandActiveContainers();
-      render({ revealActive: true });
+      if (stillThere) {
+        expandActiveContainers();
+      }
+      render({ revealActive: stillThere });
     }
 
     function bind(id, handler) {
