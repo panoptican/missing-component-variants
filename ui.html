@@ -939,7 +939,10 @@
   <div class="app">
     <header class="topbar">
       <div class="topbar-actions" id="topbar-actions"></div>
-      <div class="status" id="status" aria-live="polite">Loading...</div>
+      <!-- Not a live region. It is rewritten on every scan progress update,
+           which a screen reader would read out each time. What matters here
+           is spoken through #announcer instead. -->
+      <div class="status" id="status">Loading...</div>
     </header>
     <main id="main"></main>
     <button class="resize-grip" id="resize-grip" type="button" title="Drag, or use the arrow keys, to resize" aria-label="Resize panel"></button>
@@ -1020,25 +1023,6 @@
         return Number(value || 0).toLocaleString("en-US");
       }
 
-      // The deleted variant's values that a current variant could match: those
-      // under a property the set still has. A value left over from a deleted
-      // property ("Deleted variant") can match nothing and is left out of scores.
-      function comparableProperties(missingProperties, variants) {
-        const known = new Set();
-        for (const variant of variants || []) {
-          for (const name of Object.keys(variant.variantProperties || {})) {
-            known.add(name);
-          }
-        }
-        const comparable = {};
-        for (const name of Object.keys(missingProperties || {})) {
-          if (known.has(name)) {
-            comparable[name] = missingProperties[name];
-          }
-        }
-        return comparable;
-      }
-
       // The frame or section an occurrence sits in. An instance placed
       // directly on a page has the page as its nearest parent, and the page is
       // already shown, so there is nothing more to name.
@@ -1107,7 +1091,6 @@
       return {
         checkVerdict,
         chooseActiveAfterScan,
-        comparableProperties,
         formatCount,
         groupFindings,
         parentLabel,
@@ -1307,7 +1290,7 @@
             status.textContent = findingsStatusText();
           }
         } else {
-          status.textContent = message.payload.error;
+          reportStatus(message.payload.error);
         }
       }
 
@@ -1394,6 +1377,14 @@
     function announce(text) {
       announcer.textContent = "";
       announcer.textContent = text;
+    }
+
+    // Writes a status message the user needs to hear as well as see: the
+    // result of a swap, a check, or a Go to that failed. Routine status text
+    // (scan progress, the finding count) is written without being spoken.
+    function reportStatus(text) {
+      status.textContent = text;
+      announce(text);
     }
 
     function setupWindowControls() {
@@ -1875,16 +1866,6 @@
       return PanelLogic.formatCount(value);
     }
 
-    function variantScore(variant, missingProperties) {
-      let score = 0;
-      for (const [name, value] of Object.entries(missingProperties || {})) {
-        if (variant.variantProperties && variant.variantProperties[name] === value) {
-          score += 1;
-        }
-      }
-      return score;
-    }
-
     function collectVariantPropertyNames(variants) {
       const seen = new Set();
       const order = [];
@@ -2124,8 +2105,10 @@
         return `<p class="muted">No sibling variants available.</p>`;
       }
       const propertyNames = collectVariantPropertyNames(siblings);
-      const comparable = PanelLogic.comparableProperties(item.missingVariantProperties, siblings);
-      const totalMissing = Object.keys(comparable).length;
+      // The main thread scores every sibling when it picks the suggestion,
+      // and sends the scores along. The panel only shows them.
+      const matches = item.variantMatches || {};
+      const totalMissing = item.variantMatchTotal || 0;
       const colTemplate = `auto ${propertyNames.map(() => "minmax(0, 1fr)").join(" ")} auto`;
       const headerCells = propertyNames.map((name) => `<span class="variant-cell-text">${escapeHtml(name)}</span>`).join("");
       // One Tab stop for the group: the checked row, or the first when none is.
@@ -2133,7 +2116,7 @@
       const rows = siblings.map((variant) => {
         const selected = state.selectedVariantId === variant.id;
         const isSuggested = item.suggestedVariantId === variant.id;
-        const score = variantScore(variant, comparable);
+        const score = matches[variant.id] || 0;
         const cells = propertyNames.map((name) => {
           const value = (variant.variantProperties || {})[name];
           return `<span class="variant-cell-text">${escapeHtml(value != null ? value : "—")}</span>`;
@@ -2558,7 +2541,7 @@
     // Writes a status message that the Go to requests sent so far will not
     // overwrite when they answer. The next Go to the user asks for will.
     function holdStatus(text) {
-      status.textContent = text;
+      reportStatus(text);
       state.statusHeldThroughGoTo = state.goToSeq;
     }
 
@@ -2699,7 +2682,7 @@
       // the answer still updates the list, but it must not move them or the canvas.
       const stillThere = state.activeId === payload.nodeId && currentScreen() === "workspace";
       if (!payload.ok) {
-        status.textContent = `Repair failed: ${payload.error}`;
+        reportStatus(`Repair failed: ${payload.error}`);
         render();
         return;
       }
@@ -2707,7 +2690,11 @@
       if (state.pendingSwap && state.pendingSwap.nodeId === payload.nodeId) {
         state.pendingSwap = null;
       }
-      if (!payload.stillMissingVariant) {
+      if (payload.unverified) {
+        // Applied, but the main thread could not look at it again, so whether
+        // it is repaired is unknown. It stays listed for the user to judge.
+        reportStatus("Swap applied, but it could not be re-checked. Rescan to confirm.");
+      } else if (!payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
         const nextId = stillThere ? nextUnresolvedIdAfter(payload.nodeId) : null;
         const index = state.findings.findIndex((item) => item.id === payload.nodeId);
@@ -2724,7 +2711,7 @@
         // Held through the Go to above, which the plugin sent by itself.
         holdStatus("Applied. Use Cmd+Z to undo.");
       } else {
-        status.textContent = "Swap applied, but this occurrence is still detected.";
+        reportStatus("Swap applied, but this occurrence is still detected.");
       }
       if (stillThere) {
         expandActiveContainers();
