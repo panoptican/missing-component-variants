@@ -767,43 +767,6 @@ function sortOccurrences(occurrences) {
   });
 }
 
-function createQueueState(existingState, incomingOccurrences) {
-  const previousDone = existingState && existingState.doneById ? existingState.doneById : {};
-  const previousActiveId = existingState ? existingState.activeId : null;
-  const occurrences = incomingOccurrences.map((occurrence) => Object.assign({}, occurrence, {
-    done: Boolean(previousDone[occurrence.id]),
-    stillDetected: Boolean(previousDone[occurrence.id])
-  }));
-  const hasPreviousActive = occurrences.some((occurrence) => occurrence.id === previousActiveId);
-
-  return {
-    occurrences,
-    activeId: hasPreviousActive ? previousActiveId : occurrences[0] ? occurrences[0].id : null,
-    doneById: occurrences.reduce((doneById, occurrence) => {
-      doneById[occurrence.id] = occurrence.done;
-      return doneById;
-    }, {})
-  };
-}
-
-function moveQueue(occurrences, activeId, direction) {
-  if (occurrences.length === 0) {
-    return null;
-  }
-
-  const activeIndex = Math.max(0, occurrences.findIndex((item) => item.id === activeId));
-  const step = direction === "previous" ? -1 : 1;
-
-  for (let offset = 1; offset <= occurrences.length; offset += 1) {
-    const index = (activeIndex + offset * step + occurrences.length) % occurrences.length;
-    if (!occurrences[index].done) {
-      return occurrences[index].id;
-    }
-  }
-
-  return activeId || occurrences[0].id;
-}
-
 async function goToNode(nodeId) {
   try {
     const node = await figma.getNodeByIdAsync(nodeId);
@@ -1000,13 +963,11 @@ if (typeof module !== "undefined") {
   module.exports = {
     createTraversalState,
     collectScanNodes,
-    createQueueState,
     isComponentSetError,
     isOrphanVariantComponent,
     isVirtualInstanceOverrideNode,
     buildMissingVariantChips,
     mapOrphanVariantParts,
-    moveQueue,
     parseOrphanVariantName,
     scoreClosestVariant,
     sortOccurrences,
