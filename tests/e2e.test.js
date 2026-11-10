@@ -735,3 +735,23 @@ e2e("the match score leaves out deleted values that no current property can matc
     ["0/1", "0/1"]
   );
 });
+
+// Arms and applies the swap for the active occurrence, and waits for the answer.
+async function swapActive(page) {
+  const before = await page.host(() => window.figma.__harness.posted("repair-result").length);
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
+  await page.click("#repair");
+  await page.waitFor((count) => window.figma.__harness.posted("repair-result").length > count, { inHost: true, args: [before], label: "the swap answer" });
+}
+
+// #27
+e2e("each swap is committed to undo history as its own step", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await swapActive(page);
+  await swapActive(page);
+
+  const steps = await page.host(() => window.figma.__harness.log.filter((entry) => entry.type === "swap" || entry.type === "commit-undo").map((entry) => entry.type));
+  assert.deepEqual(steps, ["swap", "commit-undo", "swap", "commit-undo"]);
+});

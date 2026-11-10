@@ -70,6 +70,8 @@
     holdInspectionsAfter(count) {
       harness.readsUntilHold = count;
     },
+    // The next getNodeByIdAsync for a layer with this name throws, once.
+    failLookupOf: null,
     // The next findAllWithCriteria call throws this message, once. A scan
     // builds its component set index first, so this fails the whole scan.
     failNextFind: null,
@@ -343,6 +345,10 @@
       async loadAllPagesAsync() {},
       async getNodeByIdAsync(id) {
         const node = nodesById.get(id);
+        if (node && harness.failLookupOf === node.name) {
+          harness.failLookupOf = null;
+          throw new Error("Simulated lookup failure");
+        }
         return node && !node.removed ? node : null;
       },
       viewport: {
