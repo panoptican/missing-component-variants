@@ -164,9 +164,8 @@ e2e("the excluded footer leaves out healthy instances and counts nested instance
   const page = await openPanel("basic");
   await scan(page);
 
-  // "Lost icon" has no main component and "Contact form" matches no set.
-  // Healthy instances are not counted.
-  assert.equal(await page.text(".diagnostics-header span"), "2 excluded or unknown instances");
+  // "Lost icon" has no main component. Healthy instances are not counted.
+  assert.equal(await page.text(".diagnostics-header span"), "1 excluded or unknown instance");
   // One nested instance inside Badge, two inside Healthy badge; their text
   // layers are not instances and are not counted.
   assert.equal(await page.text(".diagnostics-note"), "3 nested instances not scanned");
@@ -174,9 +173,35 @@ e2e("the excluded footer leaves out healthy instances and counts nested instance
   await page.click("#show-diagnostics");
   await page.waitFor(() => Boolean(document.querySelector(".diagnostics-table")));
   const rows = await page.ui(() => Array.from(document.querySelectorAll(".diagnostics-row")).map((row) => Array.from(row.children).map((cell) => cell.textContent.trim())));
-  assert.deepEqual(rows, [
-    ["Main component is missing. Only missing variants can be repaired here.", "1"],
-    ["No component set with a matching name is in this file.", "1"]
-  ]);
+  assert.deepEqual(rows, [["Main component is missing. Only missing variants can be repaired here.", "1"]]);
   await screenshot(page, "excluded-footer");
+});
+
+// #31
+e2e("a healthy library instance with a slash in its name is not reported as unknown", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+
+  // Only "Lost icon" is left: "Contact form" comes from a library and is healthy.
+  assert.equal(await page.text(".diagnostics-header span"), "1 excluded or unknown instance");
+  await page.click("#show-diagnostics");
+  await page.waitFor(() => Boolean(document.querySelector(".diagnostics-table")));
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".diagnostics-row span:first-child")).map((cell) => cell.textContent.trim())),
+    ["Main component is missing. Only missing variants can be repaired here."]
+  );
+});
+
+// #31
+e2e("a missing variant of a component set named with a slash is found under that set", async () => {
+  const page = await openPanel("slash");
+  await scan(page);
+
+  assert.deepEqual(await rowNames(page), ["Save"]);
+  assert.equal(await page.text(".group-header span:nth-child(2)"), "Buttons/Button");
+  // The deleted variant's values line up with the set's own properties.
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => [row.children[0].textContent.trim(), row.children[1].textContent.trim()])),
+    [["Kind", "Secondary"], ["Size", "Large"]]
+  );
 });

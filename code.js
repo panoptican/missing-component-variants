@@ -520,8 +520,8 @@ async function classifyInstance(instance, scanContext) {
     };
   }
 
-  const parsed = parseOrphanVariantName(component.name);
-  if (!parsed) {
+  const splits = orphanNameSplits(component.name);
+  if (splits.length === 0) {
     return {
       classification: "unknown",
       repairable: false,
@@ -530,7 +530,16 @@ async function classifyInstance(instance, scanContext) {
     };
   }
 
-  const componentSet = findComponentSetByName(parsed.componentSetName, scanContext);
+  let parsed = null;
+  let componentSet = null;
+  for (const split of splits) {
+    componentSet = findComponentSetByName(split.componentSetName, scanContext);
+    if (componentSet) {
+      parsed = split;
+      break;
+    }
+  }
+
   if (!componentSet) {
     return {
       classification: "unknown",
@@ -580,19 +589,32 @@ function isComponentSetError(error) {
 }
 
 function isOrphanVariantComponent(component) {
-  return component && component.type === "COMPONENT" && !component.parent && component.name.includes("/");
+  // A deleted variant survives as a parentless component named
+  // "Set name/value/value". A component published from a library is also
+  // parentless in this file and may have slashes in its name, but it is
+  // healthy, so remote components never count.
+  return Boolean(component && component.type === "COMPONENT" && !component.parent && !component.remote && component.name.includes("/"));
 }
 
-function parseOrphanVariantName(name) {
+// Every way to cut an orphan name into a component set name and variant
+// values, longest set name first. A set's own name can contain slashes
+// ("Buttons/Button"), so the first slash is not always the boundary; trying
+// the longest name first lets "Buttons/Button" win over a set named "Buttons".
+function orphanNameSplits(name) {
   const parts = String(name || "").split("/");
-  if (parts.length < 2 || !parts[0]) {
-    return null;
+  const splits = [];
+
+  for (let cut = parts.length - 1; cut >= 1; cut -= 1) {
+    const componentSetName = parts.slice(0, cut).join("/");
+    if (componentSetName) {
+      splits.push({
+        componentSetName,
+        rawVariantValues: parts.slice(cut).filter(Boolean)
+      });
+    }
   }
 
-  return {
-    componentSetName: parts[0],
-    rawVariantValues: parts.slice(1).filter(Boolean)
-  };
+  return splits;
 }
 
 function mapOrphanVariantParts(parsed, definitions) {
@@ -988,7 +1010,7 @@ if (typeof module !== "undefined") {
     isVirtualInstanceOverrideNode,
     buildMissingVariantChips,
     mapOrphanVariantParts,
-    parseOrphanVariantName,
+    orphanNameSplits,
     scoreClosestVariant,
     sortOccurrences,
     takeTraversalStep
