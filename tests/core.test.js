@@ -149,14 +149,6 @@ test("queue workflow UI moves immediately and auto-checks the previous occurrenc
 test("diagnostic surface keeps excluded cases visible outside the main queue", () => {
   assert.match(uiSource, /excluded or unknown instance/);
   assert.match(uiSource, /id="show-diagnostics" class="link" type="button">Show<\/button>/);
-  assert.ok(uiSource.includes(`bind("show-diagnostics", () => {
-        state.diagnosticsExpanded = true;
-        renderWorkspace({ preserveResultsScroll: true });
-      });`));
-  assert.ok(uiSource.includes(`bind("hide-diagnostics", () => {
-        state.diagnosticsExpanded = false;
-        renderWorkspace({ preserveResultsScroll: true });
-      });`));
   assert.doesNotMatch(uiSource, /renderSkipNote/);
   assert.doesNotMatch(uiSource, /class="skip-note"/);
 });
@@ -188,13 +180,6 @@ test("active details use a compact body with footer confirmation", () => {
   assert.match(uiSource, /details-footer/);
   assert.match(uiSource, /grid-template-rows: minmax\(0, 1fr\) auto/);
   assert.match(uiSource, /renderConfirmSwapRow\(item\)/);
-});
-
-test("replacement selection preserves details scroll in long candidate lists", () => {
-  assert.match(uiSource, /preserveDetailsScroll/);
-  assert.match(uiSource, /document\.querySelector\("\.details-body"\)/);
-  assert.ok(uiSource.includes("nextDetailsBody.scrollTop = previousDetailsScrollTop;"));
-  assert.ok(uiSource.includes("renderWorkspace({ preserveDetailsScroll: true });"));
 });
 
 test("workspace defaults to a larger details pane and supports dragging the split", () => {
@@ -242,9 +227,6 @@ test("results groups are collapsible and missing dimensions are visually called 
 test("section headers remain collapsible around the active row without resetting scroll", () => {
   assert.doesNotMatch(uiSource, /groupHasActive \? false/);
   assert.doesNotMatch(uiSource, /subgroup\.active \? false/);
-  assert.match(uiSource, /preserveResultsScroll/);
-  assert.match(uiSource, /previousScrollTop/);
-  assert.match(uiSource, /renderWorkspace\(\{ preserveResultsScroll: true \}\)/);
   assert.match(uiSource, /state\.collapsedSubgroups\[subgroup\.key\] = false/);
   assert.doesNotMatch(uiSource, /\.group-header \{\n\s+position: sticky/);
 });

@@ -475,6 +475,10 @@
       text-align: left;
     }
 
+    .result-row {
+      scroll-margin-top: var(--active-rail-height, 0px);
+    }
+
     .result-row.selected {
       background: var(--figma-color-bg-secondary);
       box-shadow: inset 2px 0 0 var(--figma-color-bg-brand);
@@ -1090,8 +1094,19 @@
       collapsedSubgroups: {},
       pendingSwap: null,
       diagnosticsExpanded: false,
-      activeRowVisible: true,
+      rawOrphanOpen: false,
       resultsWidth: 42
+    };
+
+    // A redraw rebuilds the controls, so focus is carried over by something
+    // that survives it: the control's id, or the data attribute that names its
+    // row, variant, group, or scope.
+    const FOCUS_ATTRIBUTES = ["data-row-id", "data-variant-id", "data-group-name", "data-subgroup-key", "data-scope", "data-page-id"];
+    // Controls that replace each other. When one is gone, its stand-in gets focus.
+    const FOCUS_FALLBACKS = {
+      "show-diagnostics": "hide-diagnostics",
+      "hide-diagnostics": "show-diagnostics",
+      "cancel-swap": "repair"
     };
 
     setupWindowControls();
@@ -1141,7 +1156,8 @@
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
         selectSuggestedVariantForActive();
         status.textContent = `${state.findings.length} missing variant${state.findings.length === 1 ? "" : "s"}`;
-        render();
+        expandActiveContainers();
+        render({ revealActive: true });
       }
 
       if (message.type === "scan-canceled") {
@@ -1160,8 +1176,9 @@
           state.scanPartial = true;
           selectSuggestedVariantForActive();
           status.textContent = findingsStatusText();
+          expandActiveContainers();
         }
-        render();
+        render({ revealActive: true });
       }
 
       if (message.type === "scan-error") {
@@ -1275,6 +1292,7 @@
 
     function render(options) {
       const screen = currentScreen();
+      const focused = focusedControl();
       app.classList.toggle("launch-mode", screen === "launch");
       app.classList.toggle("loading-mode", screen === "loading");
       renderTopbar();
@@ -1284,6 +1302,43 @@
         renderLaunch();
       } else {
         renderWorkspace(options);
+      }
+      restoreFocus(focused);
+    }
+
+    function focusedControl() {
+      const element = document.activeElement;
+      if (!element || element === document.body) {
+        return null;
+      }
+      if (element.id) {
+        return { id: element.id };
+      }
+      for (const attribute of FOCUS_ATTRIBUTES) {
+        if (element.hasAttribute(attribute)) {
+          return { attribute, value: element.getAttribute(attribute) };
+        }
+      }
+      if (element.matches(".raw-orphan summary")) {
+        return { selector: ".raw-orphan summary" };
+      }
+      return null;
+    }
+
+    function restoreFocus(focused) {
+      if (!focused) {
+        return;
+      }
+      let element = null;
+      if (focused.id) {
+        element = document.getElementById(focused.id) || document.getElementById(FOCUS_FALLBACKS[focused.id] || "");
+      } else if (focused.attribute) {
+        element = Array.from(document.querySelectorAll(`[${focused.attribute}]`)).find((candidate) => candidate.getAttribute(focused.attribute) === focused.value) || null;
+      } else {
+        element = document.querySelector(focused.selector);
+      }
+      if (element && element !== document.activeElement && !element.disabled) {
+        element.focus({ preventScroll: true });
       }
     }
 
@@ -1511,14 +1566,23 @@
       `;
     }
 
+    // Only render() calls this; it has already drawn the top bar and will
+    // restore focus afterwards.
     function renderWorkspace(options) {
-      const preserveResultsScroll = options && options.preserveResultsScroll;
-      const preserveDetailsScroll = options && options.preserveDetailsScroll;
+      // The redraw rebuilds both panes. Carry over each pane's scroll
+      // position, or every action would throw the user back to the top.
       const previousResults = document.getElementById("results");
       const previousDetailsBody = document.querySelector(".details-body");
-      const previousScrollTop = preserveResultsScroll && previousResults ? previousResults.scrollTop : 0;
-      const previousDetailsScrollTop = preserveDetailsScroll && previousDetailsBody ? previousDetailsBody.scrollTop : 0;
-      renderTopbar();
+      const resultsScrollTop = previousResults ? previousResults.scrollTop : 0;
+      // The details pane keeps its place only while it shows the same occurrence.
+      const sameDetails = previousDetailsBody && previousDetailsBody.dataset.itemId === String(state.activeId);
+      const detailsScrollTop = sameDetails ? previousDetailsBody.scrollTop : 0;
+      // Read the disclosure from the page, not from its toggle event: the
+      // event arrives later and can lose a race with a quick next click.
+      const previousRawOrphan = document.querySelector(".raw-orphan");
+      if (previousRawOrphan) {
+        state.rawOrphanOpen = previousRawOrphan.open;
+      }
       main.innerHTML = `
         <div class="workspace" style="--results-width: ${state.resultsWidth}%">
           <section class="results" id="results">${renderActiveRail()}${renderGroups()}${renderDiagnostics()}</section>
@@ -1527,19 +1591,18 @@
         </div>
       `;
       wireWorkspace();
-      updateActiveRowVisibility();
-      if (preserveResultsScroll) {
-        const nextResults = document.getElementById("results");
-        if (nextResults) {
-          nextResults.scrollTop = previousScrollTop;
-          updateActiveRowVisibility();
-        }
+
+      const results = document.getElementById("results");
+      const rail = results.querySelector(".active-rail");
+      // Tells a row scrolled into view to stop below the sticky rail.
+      results.style.setProperty("--active-rail-height", `${rail ? rail.offsetHeight : 0}px`);
+      results.scrollTop = resultsScrollTop;
+      const detailsBody = document.querySelector(".details-body");
+      if (detailsBody) {
+        detailsBody.scrollTop = detailsScrollTop;
       }
-      if (preserveDetailsScroll) {
-        const nextDetailsBody = document.querySelector(".details-body");
-        if (nextDetailsBody) {
-          nextDetailsBody.scrollTop = previousDetailsScrollTop;
-        }
+      if (options && options.revealActive) {
+        revealActiveRow();
       }
     }
 
@@ -1798,7 +1861,7 @@
       }
 
       return `
-        <div class="details-body">
+        <div class="details-body" data-item-id="${escapeHtml(item.id)}">
           <div class="section">
             <h3>Missing variant</h3>
             <div class="missing-variant-list">${renderMissingVariantRows(item)}</div>
@@ -1811,7 +1874,7 @@
           <div class="section">
             <h3>Context</h3>
             <div>${escapeHtml(item.breadcrumb.map((part) => part.name).join(" / "))}</div>
-            <details class="raw-orphan">
+            <details class="raw-orphan" ${state.rawOrphanOpen ? "open" : ""}>
               <summary>Raw orphan component name</summary>
               <code>${escapeHtml(item.rawOrphanName)}</code>
             </details>
@@ -1954,7 +2017,7 @@
         header.addEventListener("click", () => {
           const groupName = header.dataset.groupName;
           state.collapsedGroups[groupName] = !state.collapsedGroups[groupName];
-          renderWorkspace({ preserveResultsScroll: true });
+          render();
         });
       }
 
@@ -1962,7 +2025,7 @@
         header.addEventListener("click", () => {
           const key = header.dataset.subgroupKey;
           state.collapsedSubgroups[key] = !isSubgroupCollapsed(key);
-          renderWorkspace({ preserveResultsScroll: true });
+          render();
         });
       }
 
@@ -1979,7 +2042,7 @@
             state.selectedVariantId = id;
             state.pendingSwap = null;
           }
-          renderWorkspace({ preserveDetailsScroll: true });
+          render();
         });
       }
 
@@ -1990,15 +2053,15 @@
       bind("repair", () => repairActive());
       bind("cancel-swap", () => {
         state.pendingSwap = null;
-        renderWorkspace({ preserveDetailsScroll: true });
+        render();
       });
       bind("show-diagnostics", () => {
         state.diagnosticsExpanded = true;
-        renderWorkspace({ preserveResultsScroll: true });
+        render();
       });
       bind("hide-diagnostics", () => {
         state.diagnosticsExpanded = false;
-        renderWorkspace({ preserveResultsScroll: true });
+        render();
       });
       setupPanelSplitter();
     }
@@ -2011,7 +2074,7 @@
       for (const subgroup of subgroups) {
         state.collapsedSubgroups[subgroup.dataset.subgroupKey] = true;
       }
-      renderWorkspace();
+      render();
     }
 
     function setupPanelSplitter() {
@@ -2047,49 +2110,25 @@
       });
     }
 
-    function updateActiveRowVisibility() {
+    // Scrolls the active row into view when it is not already fully visible
+    // below the sticky rail. Call expandActiveContainers() before the redraw,
+    // or the row may not be drawn at all.
+    function revealActiveRow() {
       const results = document.getElementById("results");
-      const row = results ? results.querySelector(`[data-row-id="${cssEscape(state.activeId)}"]`) : null;
-      const rail = results ? results.querySelector(".active-rail") : null;
-      const button = document.getElementById("return-to-active");
-      if (!results || !button) {
-        return;
-      }
-      if (rail) {
-        results.style.setProperty("--active-rail-height", `${rail.offsetHeight}px`);
-      }
-      const visible = isElementVisibleInside(row, results);
-      state.activeRowVisible = visible;
-      results.addEventListener("scroll", () => {
-        const nextVisible = isElementVisibleInside(row, results);
-        state.activeRowVisible = nextVisible;
-      }, { passive: true });
-    }
-
-    function isElementVisibleInside(element, container) {
-      if (!element || !container) {
-        return false;
-      }
-      const elementRect = element.getBoundingClientRect();
-      const containerRect = container.getBoundingClientRect();
-      return elementRect.bottom > containerRect.top && elementRect.top < containerRect.bottom;
-    }
-
-    function scrollActiveRowIntoView() {
-      expandActiveContainers();
-      if (document.getElementById("return-to-active")) {
-        renderWorkspace();
-      }
-      const results = document.getElementById("results");
-      const row = results ? results.querySelector(`[data-row-id="${cssEscape(state.activeId)}"]`) : null;
+      const row = results ? results.querySelector(".result-row.selected") : null;
       if (!row) {
         return;
       }
-      row.scrollIntoView({ block: "center" });
-      row.focus({ preventScroll: true });
-      updateActiveRowVisibility();
+      const rail = results.querySelector(".active-rail");
+      const view = results.getBoundingClientRect();
+      const top = rail ? rail.getBoundingClientRect().bottom : view.top;
+      const rect = row.getBoundingClientRect();
+      if (rect.top < top || rect.bottom > view.bottom) {
+        row.scrollIntoView({ block: "nearest" });
+      }
     }
 
+    // Opens the group and subgroup that hold the active row.
     function expandActiveContainers() {
       const item = activeItem();
       if (!item) {
@@ -2200,7 +2239,9 @@
       if (navigate && id) {
         parent.postMessage({ pluginMessage: { type: "go-to-node", nodeId: id } }, "*");
       }
-      render();
+      // The newly active row may sit in a collapsed group or out of view.
+      expandActiveContainers();
+      render({ revealActive: true });
     }
 
     function activeItem() {
@@ -2269,7 +2310,7 @@
         && state.pendingSwap.variantId === state.selectedVariantId;
       if (!pending) {
         state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId };
-        renderWorkspace();
+        render();
         return;
       }
       const requestId = String(Date.now());
@@ -2306,7 +2347,8 @@
       } else {
         status.textContent = "Swap applied, but this occurrence is still detected.";
       }
-      render();
+      expandActiveContainers();
+      render({ revealActive: true });
     }
 
     function bind(id, handler) {
