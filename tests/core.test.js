@@ -10,6 +10,7 @@ const {
   isVirtualInstanceOverrideNode,
   mapOrphanVariantParts,
   orphanNameSplits,
+  pickOrphanSplit,
   scoreClosestVariant,
   sortOccurrences
 } = require("../code.js");
@@ -24,6 +25,15 @@ test("an orphan name splits into set name and values every way, longest set name
     { componentSetName: "Buttons", rawVariantValues: ["Button", "Primary", "Large"] }
   ]);
   assert.deepEqual(orphanNameSplits("Button"), []);
+});
+
+test("the name split whose values fit the set's properties wins, else the longest set name", () => {
+  // Candidates arrive longest set name first.
+  assert.equal(pickOrphanSplit([{ valueCount: 1, propertyCount: 2 }, { valueCount: 2, propertyCount: 2 }]), 1);
+  assert.equal(pickOrphanSplit([{ valueCount: 2, propertyCount: 2 }, { valueCount: 3, propertyCount: 1 }]), 0);
+  // Several fit, or none does: the longest set name.
+  assert.equal(pickOrphanSplit([{ valueCount: 1, propertyCount: 1 }, { valueCount: 2, propertyCount: 2 }]), 0);
+  assert.equal(pickOrphanSplit([{ valueCount: 1, propertyCount: 3 }, { valueCount: 2, propertyCount: 3 }]), 0);
 });
 
 test("a component published from a library is not an orphaned variant", () => {
