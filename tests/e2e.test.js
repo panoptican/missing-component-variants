@@ -1157,3 +1157,20 @@ e2e("clearing the canvas selection while Selection is chosen falls back to Curre
   assert.ok(await page.ui(() => document.querySelector('[data-scope="current-page"]').classList.contains("selected")));
   assert.equal(await page.text("#launch-summary"), "Ready to scan the current page");
 });
+
+// #25 with #43
+e2e("Rescan still repeats a Selection scan after the canvas selection is cleared", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await selectOnCanvas(page, []);
+  await sleep(50);
+
+  await rescan(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"], "the scan's scope did not change under the results");
+
+  // Back on scan options there is nothing selected, so Selection is off.
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  assert.deepEqual(await selectionCard(page), { disabled: true, text: "0 selected", chosen: false });
+  assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), false, "Current page can be scanned");
+});

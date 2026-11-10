@@ -1212,12 +1212,11 @@
 
       if (message.type === "selection-state" && state.launch) {
         state.launch.selectionCount = message.payload.selectionCount;
-        // With nothing selected "Selection" cannot be scanned. Fall back the
-        // way the panel does when it opens with nothing selected.
-        if (state.scope === "selection" && state.launch.selectionCount === 0) {
-          state.scope = "current-page";
-        }
+        // Only scan options reacts. While results are showing, the scope is
+        // the one that was scanned, and Rescan must repeat it whatever is
+        // selected now (Go to itself changes the selection).
         if (currentScreen() === "launch") {
+          dropEmptySelectionScope();
           updateScopeCards();
         }
       }
@@ -1544,6 +1543,7 @@
       bind("back", () => {
         clearResults();
         state.scanStatus = "idle";
+        dropEmptySelectionScope();
         if (state.scope === "selection") {
           // Go to replaced the file's selection with one instance. Ask for
           // the scanned layers back, so "Selection" still means them.
@@ -1658,6 +1658,14 @@
         selection.querySelector(".muted").textContent = selectionCountLabel();
       }
       updateLaunchSummary();
+    }
+
+    // With nothing selected "Selection" cannot be scanned. Fall back to
+    // "Current page", the way the panel does when it opens with nothing selected.
+    function dropEmptySelectionScope() {
+      if (state.scope === "selection" && state.launch.selectionCount === 0) {
+        state.scope = "current-page";
+      }
     }
 
     function selectionCountLabel() {
@@ -2389,7 +2397,10 @@
       if (state.scanStatus === "scanning") {
         return;
       }
-      if (!canStartScan()) {
+      // A rescan repeats the scan before it, so it does not depend on what is
+      // selected or ticked now; only a new scan from scan options does.
+      const isRescan = Boolean(options && options.rescan);
+      if (!isRescan && !canStartScan()) {
         return;
       }
       const pageIds = state.scope === "whole-file" ? Array.from(state.selectedPageIds) : [];
@@ -2410,7 +2421,7 @@
             pageIds,
             // "Rescan" repeats the scan before it. For "Selection" that means
             // the layers first scanned, not whatever is selected now.
-            reuseSelection: Boolean(options && options.rescan) && state.scope === "selection"
+            reuseSelection: isRescan && state.scope === "selection"
           }
         }
       }, "*");
