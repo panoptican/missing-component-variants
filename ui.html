@@ -1007,25 +1007,6 @@
         return Number(value || 0).toLocaleString("en-US");
       }
 
-      // The deleted variant's values that a current variant could match: those
-      // under a property the set still has. A value left over from a deleted
-      // property ("Deleted variant") can match nothing and is left out of scores.
-      function comparableProperties(missingProperties, variants) {
-        const known = new Set();
-        for (const variant of variants || []) {
-          for (const name of Object.keys(variant.variantProperties || {})) {
-            known.add(name);
-          }
-        }
-        const comparable = {};
-        for (const name of Object.keys(missingProperties || {})) {
-          if (known.has(name)) {
-            comparable[name] = missingProperties[name];
-          }
-        }
-        return comparable;
-      }
-
       // The frame or section an occurrence sits in. An instance placed
       // directly on a page has the page as its nearest parent, and the page is
       // already shown, so there is nothing more to name.
@@ -1094,7 +1075,6 @@
       return {
         checkVerdict,
         chooseActiveAfterScan,
-        comparableProperties,
         formatCount,
         groupFindings,
         parentLabel,
@@ -1724,16 +1704,6 @@
       return PanelLogic.formatCount(value);
     }
 
-    function variantScore(variant, missingProperties) {
-      let score = 0;
-      for (const [name, value] of Object.entries(missingProperties || {})) {
-        if (variant.variantProperties && variant.variantProperties[name] === value) {
-          score += 1;
-        }
-      }
-      return score;
-    }
-
     function collectVariantPropertyNames(variants) {
       const seen = new Set();
       const order = [];
@@ -1973,14 +1943,16 @@
         return `<p class="muted">No sibling variants available.</p>`;
       }
       const propertyNames = collectVariantPropertyNames(siblings);
-      const comparable = PanelLogic.comparableProperties(item.missingVariantProperties, siblings);
-      const totalMissing = Object.keys(comparable).length;
+      // The main thread scores every sibling when it picks the suggestion,
+      // and sends the scores along. The panel only shows them.
+      const matches = item.variantMatches || {};
+      const totalMissing = item.variantMatchTotal || 0;
       const colTemplate = `auto ${propertyNames.map(() => "minmax(0, 1fr)").join(" ")} auto`;
       const headerCells = propertyNames.map((name) => `<span class="variant-cell-text">${escapeHtml(name)}</span>`).join("");
       const rows = siblings.map((variant) => {
         const selected = state.selectedVariantId === variant.id;
         const isSuggested = item.suggestedVariantId === variant.id;
-        const score = variantScore(variant, comparable);
+        const score = matches[variant.id] || 0;
         const cells = propertyNames.map((name) => {
           const value = (variant.variantProperties || {})[name];
           return `<span class="variant-cell-text">${escapeHtml(value != null ? value : "—")}</span>`;
