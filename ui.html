@@ -40,7 +40,8 @@
     }
 
     button:focus-visible,
-    summary:focus-visible {
+    summary:focus-visible,
+    [role="separator"]:focus-visible {
       outline: 2px solid var(--figma-color-bg-brand);
       outline-offset: 2px;
     }
@@ -54,6 +55,15 @@
     .danger {
       border-color: var(--figma-color-border-danger);
       color: var(--figma-color-text-danger);
+    }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
 
     .app {
@@ -932,7 +942,10 @@
       <div class="status" id="status" aria-live="polite">Loading...</div>
     </header>
     <main id="main"></main>
-    <button class="resize-grip" id="resize-grip" type="button" title="Drag to resize" aria-label="Drag to resize"></button>
+    <button class="resize-grip" id="resize-grip" type="button" title="Drag, or use the arrow keys, to resize" aria-label="Resize panel"></button>
+    <!-- Screen-reader announcements for changes that have no focus move:
+         a scan starting and ending, and the active occurrence changing. -->
+    <div class="visually-hidden" id="announcer" role="status" aria-live="polite"></div>
   </div>
 
   <script id="panel-logic">
@@ -1112,6 +1125,7 @@
     const status = document.getElementById("status");
     const topbarActions = document.getElementById("topbar-actions");
     const resizeGrip = document.getElementById("resize-grip");
+    const announcer = document.getElementById("announcer");
 
     const windowSize = {
       minWidth: 520,
@@ -1160,6 +1174,9 @@
       rawOrphanOpen: false,
       resultsWidth: 42
     };
+
+    // How wide the results pane may be, as a percentage of the workspace.
+    const RESULTS_WIDTH = { min: 28, max: 64, keyStep: 2 };
 
     // A redraw rebuilds the controls, so focus is carried over by something
     // that survives it: the control's id, or the data attribute that names its
@@ -1221,6 +1238,7 @@
         status.textContent = findingsStatusText();
         expandActiveContainers();
         render({ revealActive: true });
+        announce(`Scan complete. ${findingsStatusText()}.`);
       }
 
       if (message.type === "scan-canceled") {
@@ -1235,6 +1253,7 @@
           state.scanStatus = "idle";
           state.launchNotice = { tone: "info", text: "Scan canceled before any missing variants were found." };
         } else {
+          announce(`Scan canceled. ${PanelLogic.formatCount(state.findings.length)} found so far.`);
           state.scanStatus = "complete";
           state.scanPartial = true;
           selectSuggestedVariantForActive();
@@ -1281,6 +1300,10 @@
       if (isFormControl(event.target) || currentScreen() !== "workspace" || state.findings.length === 0) {
         return;
       }
+      // Cmd+P, Ctrl+N, and the like belong to Figma and the system.
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
 
       if (event.key.toLowerCase() === "n") {
         event.preventDefault();
@@ -1293,10 +1316,28 @@
       }
 
       if (event.code === "Space") {
-        event.preventDefault();
-        toggleDone(state.activeId);
+        const target = event.target instanceof Element ? event.target : null;
+        const row = target ? target.closest("[data-row-id]") : null;
+        if (row) {
+          // On a focused row Space checks that row off, like a list item;
+          // Enter goes to it.
+          event.preventDefault();
+          toggleDone(row.dataset.rowId);
+        } else if (!target || !target.closest("button, summary, a[href], [role='radio'], [role='separator']")) {
+          // Any other focused control keeps Space for itself: it presses a
+          // button and opens a disclosure. Otherwise Space marks done.
+          event.preventDefault();
+          toggleDone(state.activeId);
+        }
       }
     });
+
+    // Says `text` to screen readers. Setting the same text twice in a row
+    // would not be read again, so it is cleared first.
+    function announce(text) {
+      announcer.textContent = "";
+      announcer.textContent = text;
+    }
 
     function setupWindowControls() {
       resizeGrip.addEventListener("pointerdown", (event) => {
@@ -1321,6 +1362,23 @@
         resizeGrip.addEventListener("pointermove", onPointerMove);
         resizeGrip.addEventListener("pointerup", onPointerUp);
         resizeGrip.addEventListener("pointercancel", onPointerUp);
+      });
+
+      // The grip is focusable, so it must work without a pointer.
+      resizeGrip.addEventListener("keydown", (event) => {
+        const step = event.shiftKey ? 96 : 24;
+        const moves = {
+          ArrowLeft: [-step, 0],
+          ArrowRight: [step, 0],
+          ArrowUp: [0, -step],
+          ArrowDown: [0, step]
+        };
+        const move = moves[event.key];
+        if (!move) {
+          return;
+        }
+        event.preventDefault();
+        requestWindowResize(windowSize.width + move[0], windowSize.height + move[1]);
       });
     }
 
@@ -1415,7 +1473,7 @@
       status.textContent = state.loadingDetail;
       if (!main.querySelector(".loading-screen")) {
         main.innerHTML = `
-          <section class="loading-screen" aria-live="polite" aria-busy="true">
+          <section class="loading-screen">
             <div class="loading-panel">
               <div class="loading-spinner" aria-hidden="true"></div>
               <h1 class="loading-title"></h1>
@@ -1653,7 +1711,7 @@
       main.innerHTML = `
         <div class="workspace" style="--results-width: ${state.resultsWidth}%">
           <section class="results" id="results">${renderActiveRail()}${renderGroups()}${renderDiagnostics()}</section>
-          <button class="panel-splitter" id="panel-splitter" type="button" aria-label="Resize panels" title="Drag to resize panels"></button>
+          <div class="panel-splitter" id="panel-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize panels" aria-valuemin="${RESULTS_WIDTH.min}" aria-valuemax="${RESULTS_WIDTH.max}" aria-valuenow="${Math.round(state.resultsWidth)}" title="Drag, or use the arrow keys, to resize panels"></div>
           <section class="details">${renderDetails()}</section>
         </div>
       `;
@@ -1961,6 +2019,8 @@
       const totalMissing = Object.keys(comparable).length;
       const colTemplate = `auto ${propertyNames.map(() => "minmax(0, 1fr)").join(" ")} auto`;
       const headerCells = propertyNames.map((name) => `<span class="variant-cell-text">${escapeHtml(name)}</span>`).join("");
+      // One Tab stop for the group: the checked row, or the first when none is.
+      const tabStopId = siblings.some((variant) => variant.id === state.selectedVariantId) ? state.selectedVariantId : siblings[0].id;
       const rows = siblings.map((variant) => {
         const selected = state.selectedVariantId === variant.id;
         const isSuggested = item.suggestedVariantId === variant.id;
@@ -1970,8 +2030,15 @@
           return `<span class="variant-cell-text">${escapeHtml(value != null ? value : "—")}</span>`;
         }).join("");
         const scoreLabel = totalMissing > 0 ? `${score}/${totalMissing}` : "—";
+        // The row's cells have no headers a screen reader can pair them with,
+        // so the row is named in full.
+        const spoken = [
+          propertyNames.map((name) => `${name} ${(variant.variantProperties || {})[name] != null ? (variant.variantProperties || {})[name] : "none"}`).join(", "),
+          totalMissing > 0 ? `${score} of ${totalMissing} properties match` : "",
+          isSuggested ? "Suggested" : ""
+        ].filter(Boolean).join(". ") + ".";
         return `
-          <button type="button" class="variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}">
+          <button type="button" role="radio" aria-checked="${selected ? "true" : "false"}" aria-label="${escapeHtml(spoken)}" tabindex="${variant.id === tabStopId ? "0" : "-1"}" class="variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}">
             <span class="variant-radio" aria-hidden="true"></span>
             ${cells}
             <span class="variant-score">${scoreLabel}${isSuggested ? ` <span class="star" title="${escapeHtml(item.suggestionExplanation || "Suggested match")}">★</span>` : ""}</span>
@@ -1979,8 +2046,8 @@
         `;
       }).join("");
       return `
-        <div class="variant-table" style="--variant-cols: ${colTemplate}">
-          <div class="variant-table-header">
+        <div class="variant-table" role="radiogroup" aria-label="Replacement variant" style="--variant-cols: ${colTemplate}">
+          <div class="variant-table-header" aria-hidden="true">
             <span></span>
             ${headerCells}
             <span class="variant-score">Match</span>
@@ -2106,14 +2173,19 @@
         });
       }
 
-      for (const button of main.querySelectorAll("[data-variant-id]")) {
-        button.addEventListener("click", () => {
-          const id = button.dataset.variantId;
-          if (state.selectedVariantId !== id) {
-            state.selectedVariantId = id;
-            state.pendingSwap = null;
+      const variantRadios = Array.from(main.querySelectorAll("[data-variant-id]"));
+      for (const button of variantRadios) {
+        button.addEventListener("click", () => selectVariant(button.dataset.variantId));
+        // Arrow keys move the choice, as in any radio group.
+        button.addEventListener("keydown", (event) => {
+          const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+          if (!step) {
+            return;
           }
-          render();
+          event.preventDefault();
+          const index = variantRadios.indexOf(button);
+          const next = variantRadios[(index + step + variantRadios.length) % variantRadios.length];
+          selectVariant(next.dataset.variantId);
         });
       }
 
@@ -2135,6 +2207,20 @@
         render();
       });
       setupPanelSplitter();
+    }
+
+    // Choosing a different replacement disarms a pending swap: the armed
+    // button named the old one.
+    function selectVariant(id) {
+      if (state.selectedVariantId !== id) {
+        state.selectedVariantId = id;
+        state.pendingSwap = null;
+      }
+      render();
+      const chosen = Array.from(main.querySelectorAll("[data-variant-id]")).find((button) => button.dataset.variantId === id);
+      if (chosen) {
+        chosen.focus({ preventScroll: true });
+      }
     }
 
     function collapseAllGroups() {
@@ -2163,8 +2249,7 @@
         const onPointerMove = (moveEvent) => {
           const rect = workspace.getBoundingClientRect();
           const rawPercent = ((moveEvent.clientX - rect.left) / rect.width) * 100;
-          state.resultsWidth = Math.max(28, Math.min(64, rawPercent));
-          workspace.style.setProperty("--results-width", `${state.resultsWidth}%`);
+          setResultsWidth(rawPercent);
         };
 
         const onPointerUp = (upEvent) => {
@@ -2179,6 +2264,27 @@
         splitter.addEventListener("pointerup", onPointerUp);
         splitter.addEventListener("pointercancel", onPointerUp);
       });
+
+      // The splitter is focusable, so it must work without a pointer.
+      splitter.addEventListener("keydown", (event) => {
+        const targets = {
+          ArrowLeft: state.resultsWidth - RESULTS_WIDTH.keyStep,
+          ArrowRight: state.resultsWidth + RESULTS_WIDTH.keyStep,
+          Home: RESULTS_WIDTH.min,
+          End: RESULTS_WIDTH.max
+        };
+        if (!(event.key in targets)) {
+          return;
+        }
+        event.preventDefault();
+        setResultsWidth(targets[event.key]);
+      });
+
+      function setResultsWidth(percent) {
+        state.resultsWidth = Math.max(RESULTS_WIDTH.min, Math.min(RESULTS_WIDTH.max, percent));
+        workspace.style.setProperty("--results-width", `${state.resultsWidth}%`);
+        splitter.setAttribute("aria-valuenow", String(Math.round(state.resultsWidth)));
+      }
     }
 
     // Scrolls the active row into view when it is not already fully visible
@@ -2245,6 +2351,7 @@
       // Show the loading screen at once. On a large file the main thread can
       // take a moment to answer, and "Start scan" must not stay pressable.
       render();
+      announce("Scanning.");
       requestWindowResize(windowSize.defaultWidth, windowSize.defaultHeight);
       parent.postMessage({
         pluginMessage: {
@@ -2313,6 +2420,17 @@
       // The newly active row may sit in a collapsed group or out of view.
       expandActiveContainers();
       render({ revealActive: true });
+      announceActive();
+    }
+
+    // The rail changes without focus moving, so say what it now shows.
+    function announceActive() {
+      const item = activeItem();
+      if (!item) {
+        return;
+      }
+      const position = state.findings.findIndex((finding) => finding.id === item.id) + 1;
+      announce(`${item.name}, ${formatCount(position)} of ${formatCount(state.findings.length)}${state.doneById[item.id] ? ", done" : ""}.`);
     }
 
     function activeItem() {
@@ -2338,6 +2456,10 @@
         state.keepNotDoneById[id] = true;
       }
       render();
+      const item = state.findings.find((finding) => finding.id === id);
+      if (item) {
+        announce(`${item.name} marked ${nowDone ? "done" : "not done"}.`);
+      }
     }
 
     function nextItem() {
@@ -2372,6 +2494,7 @@
         if (!state.keepNotDoneById[item.id]) {
           state.doneById[item.id] = true;
           render();
+          announce(`${item.name} marked done.`);
         }
       } else if (verdict === "broken") {
         status.textContent = `${item.name} is still broken, but no longer reads as a missing variant. Rescan to see what changed.`;
