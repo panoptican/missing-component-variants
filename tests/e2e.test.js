@@ -491,6 +491,29 @@ e2e("Scan options leaves a selection the user made themselves alone", async () =
   assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Table"]);
 });
 
+// #25, found in review: the selection can change while the plugin is still
+// looking up the layers to put back.
+e2e("Scan options does not overwrite a selection made while it was restoring the old one", async () => {
+  const page = await openPanel("basic", { select: ["Card"] });
+  await scan(page);
+  await clickRow(page, "CTA");
+  await waitForGoTo(page, "CTA");
+
+  // While the main thread is looking up Card again, the user selects Table.
+  await page.host(() => {
+    const harness = window.figma.__harness;
+    harness.beforeNextLookup = () => {
+      window.figma.currentPage.selection = [harness.layer("Table")];
+    };
+  });
+  await page.click("#back");
+  await page.waitFor(() => window.figma.__harness.received("restore-scan-selection").length === 1, { inHost: true });
+  await page.waitFor(() => window.figma.__harness.beforeNextLookup === null, { inHost: true, label: "the lookup to run" });
+  await sleep(100);
+
+  assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Table"]);
+});
+
 // #36
 e2e("after a scan the first occurrence in the list is active, not the first one found", async () => {
   const page = await openPanel("basic");

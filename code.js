@@ -296,7 +296,14 @@ async function restoreScanSelection() {
     if (selection.length !== 1 || selection[0].id !== lastGoToNodeId) {
       return;
     }
-    const roots = (await getNodesByIds(lastSelectionRootIds)).filter((node) => findPageForNode(node) === figma.currentPage);
+    const found = await getNodesByIds(lastSelectionRootIds);
+    // The lookup takes time. Check again: the user may have selected
+    // something else, or changed page, while it ran.
+    const current = figma.currentPage.selection;
+    if (current.length !== 1 || current[0].id !== lastGoToNodeId) {
+      return;
+    }
+    const roots = found.filter((node) => findPageForNode(node) === figma.currentPage);
     if (roots.length > 0) {
       figma.currentPage.selection = roots;
     }
