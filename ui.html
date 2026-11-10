@@ -2455,7 +2455,11 @@
       if (state.pendingSwap && state.pendingSwap.nodeId === payload.nodeId) {
         state.pendingSwap = null;
       }
-      if (!payload.stillMissingVariant) {
+      if (payload.unverified) {
+        // Applied, but the main thread could not look at it again, so whether
+        // it is repaired is unknown. It stays listed for the user to judge.
+        status.textContent = "Swap applied, but it could not be re-checked. Rescan to confirm.";
+      } else if (!payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
         const nextId = stillThere ? nextUnresolvedIdAfter(payload.nodeId) : null;
         const index = state.findings.findIndex((item) => item.id === payload.nodeId);
