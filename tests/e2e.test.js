@@ -786,8 +786,20 @@ e2e("the match score leaves out deleted values that no current property can matc
   );
 });
 
+// Some occurrences have no suggested replacement, because nothing in their
+// set matches the deleted variant. Then nothing is chosen and the swap button
+// waits. Tests that only need a swap to happen choose the first replacement.
+async function chooseReplacementIfNone(page) {
+  const chosen = await page.ui(() => Boolean(document.querySelector(".variant-table-row.selected")));
+  if (!chosen) {
+    await page.click(".variant-table-row");
+    await page.waitFor(() => Boolean(document.querySelector(".variant-table-row.selected")), { label: "a replacement to be chosen" });
+  }
+}
+
 // Arms and applies the swap for the active occurrence, and waits for the answer.
 async function swapActive(page) {
+  await chooseReplacementIfNone(page);
   const before = await page.host(() => window.figma.__harness.posted("repair-result").length);
   await page.click("#repair");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
@@ -807,6 +819,33 @@ e2e("each swap is committed to undo history as its own step", async () => {
 
   const steps = await page.host(() => window.figma.__harness.log.filter((entry) => entry.type === "swap" || entry.type === "commit-undo").map((entry) => entry.type));
   assert.deepEqual(steps, ["swap", "commit-undo", "swap", "commit-undo"]);
+});
+
+// Found testing in a real file: 51 text cells whose set now holds only
+// "File type icon" variants. The panel starred and preselected one of those.
+e2e("when no variant matches the deleted one, nothing is suggested or preselected", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  // CTA's deleted variant was Style=Ghost; the set has only Primary and Secondary.
+  await clickRow(page, "CTA");
+
+  assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row .star").length), 0, "no variant is starred");
+  assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row.selected").length), 0, "no variant is preselected");
+  assert.equal(await page.ui(() => document.getElementById("repair").disabled), true, "Confirm swap waits for a choice");
+  assert.equal(
+    await page.text(".no-match-note"),
+    "No variant in this set matches the deleted one, so none is suggested. Choose one only if it is a true replacement."
+  );
+  await screenshot(page, "no-matching-variant");
+
+  // Choosing one by hand still works.
+  await page.click(".variant-table-row");
+  await page.waitFor(() => !document.getElementById("repair").disabled, { label: "Confirm swap to be enabled" });
+
+  // An occurrence with a partial match is still starred and preselected.
+  await clickRow(page, "Badge");
+  assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row.selected .star").length), 1);
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".no-match-note"))), false);
 });
 
 // #34
@@ -939,6 +978,7 @@ e2e("a swap that is applied but cannot be re-checked is not reported as failed",
   const page = await openPanel("basic");
   await scan(page);
   await clickRow(page, "CTA");
+  await chooseReplacementIfNone(page);
   await page.click("#repair");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
   await sleep(ARM_SETTLE_MS);
