@@ -1834,3 +1834,22 @@ e2e("the page list takes the height the panel has left and scrolls inside it", a
   });
   assert.deepEqual(fit, { pageOverflow: [0, 0], startScanOnScreen: true, listScrolls: true });
 });
+
+e2e("the resize grip is an arc that runs parallel to the panel's rounded corner", async () => {
+  const page = await openPanel("basic");
+  const grip = await page.ui(() => {
+    const svg = document.querySelector("#resize-grip svg");
+    const drawing = svg.getBoundingClientRect();
+    const arc = svg.querySelector("path").getBBox();
+    return {
+      // The drawing fills the corner: its top left is the corner's center.
+      size: [drawing.width, drawing.height],
+      fromCorner: [window.innerWidth - drawing.right, window.innerHeight - drawing.bottom],
+      // A quarter circle about that center.
+      arcStartsAtCenter: arc.x === 0 && arc.y === 0,
+      arcRadius: [arc.width, arc.height]
+    };
+  });
+  // Figma rounds the panel by 13px. The arc sits 4px inside that curve.
+  assert.deepEqual(grip, { size: [13, 13], fromCorner: [0, 0], arcStartsAtCenter: true, arcRadius: [9, 9] });
+});
