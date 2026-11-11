@@ -356,3 +356,38 @@ Pre-submission blockers:
 - Replace the development manifest id `missing-component-variants` with the real Figma-generated plugin id before publishing.
 - Complete final Figma Desktop manual QA from `specs/community-launch.md` and record exact file names/results here.
 - Create the 128 x 128 icon, 1920 x 1080 thumbnail, carousel media, and optional playground file using public or synthetic content only.
+
+## 2026-11-10 workspace hierarchy and UI3 pass
+
+Built the changes in `specs/proposal-workspace-hierarchy.md` in place, in `ui.html`. `code.js` is unchanged.
+
+What changed in the panel:
+
+- The "Selected item" rail is gone from the list. The details pane has a header instead: the layer name, where it is, its place in the queue, previous and next, and `Go to layer`. The name scrolls the list back to the active row.
+- The missing variant and its replacements are one table under shared columns. Only a value that is gone is tagged.
+- Replacements are ordered by match. A set with more than six variants folds its lower tier behind one line; a smaller set shows it under "Other variants". A value the swap would change is bold.
+- The footer says what the swap changes, then offers it. The two presses read `Swap instance`, then `Confirm swap`. Messages about the last action (`Applied. Use Cmd+Z to undo.`, failures) appear in the footer, not the top bar.
+- One filled button at a time: the swap while there is work, `Rescan` once the queue is empty.
+- Queue rows are one line with their queue position. A place every row in a group shares is written once under the group header.
+- The top bar leads with the count. Excluded and nested counts are pinned under the list.
+- Type, control sizes, radii and spacing follow Figma's UI3 (11px on a 16px line, 24px controls and rows). The workspace opens at 880 by 760 with the list at 30%.
+
+Automated checks:
+
+- `npm test` passed with 130 tests: 50 source and logic tests, 78 end-to-end tests in headless Chrome, and 2 tests of the test driver. Six of the logic tests and nine of the end-to-end tests are new.
+- `node --check code.js` and `node --check tests/core.test.js` passed.
+- The new end-to-end tests cover the details header, the shared place under a group header, queue positions on identical rows, folding and unfolding replacements, column alignment across the header, the missing variant and all sixteen candidates, the single filled button, the armed footer, and the panel at 520 by 420 with no page scrollbars.
+- A new harness scenario, `manyVariants`, reproduces the case the redesign started from: seven identical occurrences of a sixteen-variant set.
+
+Screenshots, from `SCREENSHOTS=qa/workspace-hierarchy/after node --test tests/e2e.test.js`:
+
+- Before: `qa/workspace-hierarchy/before/`, taken from the same tests before the change.
+- After: `qa/workspace-hierarchy/after/`.
+
+Not verified:
+
+- Nothing was run inside Figma Desktop. The harness cannot confirm how the real theme variables, the real undo history or a real file behave.
+- Dark theme was checked only against approximate values (`dark-approx-*.png`), which shows the layout holds and no color is hard-coded, not that Figma's real dark values read well. The warning and danger tints need a look in Figma.
+- Keyboard order was not walked by hand after the controls moved. The existing keyboard tests pass.
+- `emil-color` and `emil-surfaces` were not run, so the color and surface choices are still the provisional ones in the proposal.
+
