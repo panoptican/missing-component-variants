@@ -1096,6 +1096,45 @@
         };
       }
 
+      // A set with more candidates than this folds its lower tier away. Up to
+      // here the whole list fits on screen and hiding part of it saves nothing.
+      const FOLD_CANDIDATES_ABOVE = 6;
+
+      // Splits an occurrence's sibling variants into the replacements worth
+      // reading first and the rest. `top` holds the candidates that match the
+      // missing variant best, led by the suggested one; `rest` holds the
+      // others, best match first. Ties keep the set's own order. When nothing
+      // matches at all there is no best tier: every candidate is in `top`, in
+      // set order, because none deserves to be read before another.
+      function tierCandidates(siblings, matchesById, suggestedId) {
+        const candidates = (siblings || []).map((variant, index) => ({
+          variant,
+          index,
+          matches: Number((matchesById || {})[variant.id]) || 0
+        }));
+        const best = candidates.reduce((highest, candidate) => Math.max(highest, candidate.matches), 0);
+        if (best === 0) {
+          return { top: candidates.map((candidate) => candidate.variant), rest: [], folded: false };
+        }
+        const bySetOrder = (a, b) => a.index - b.index;
+        const top = candidates
+          .filter((candidate) => candidate.matches === best)
+          .sort((a, b) => {
+            if ((a.variant.id === suggestedId) !== (b.variant.id === suggestedId)) {
+              return a.variant.id === suggestedId ? -1 : 1;
+            }
+            return bySetOrder(a, b);
+          });
+        const rest = candidates
+          .filter((candidate) => candidate.matches !== best)
+          .sort((a, b) => (b.matches - a.matches) || bySetOrder(a, b));
+        return {
+          top: top.map((candidate) => candidate.variant),
+          rest: rest.map((candidate) => candidate.variant),
+          folded: rest.length > 0 && candidates.length > FOLD_CANDIDATES_ABOVE
+        };
+      }
+
       return {
         checkVerdict,
         chooseActiveAfterScan,
@@ -1105,6 +1144,7 @@
         summarizeExclusions,
         nextUnresolvedAfter,
         stepToUnresolved,
+        tierCandidates,
         withStillDetected
       };
     })();
