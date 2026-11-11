@@ -313,4 +313,3 @@ If Jason prefers to migrate: do it in the same pass as the redesign so the new p
 - The launch screen's title dropped to 13px. At 18px it was out of scale with an 11px base.
 - Warning icons use `text-warning`, not `icon-warning`. Figma's `icon-warning` is a bright yellow meant for filled icons, and these are outlines.
 - Not built: bulk swap (separate plan), and the explanation for skipped nested instances (waiting on wording).
-
