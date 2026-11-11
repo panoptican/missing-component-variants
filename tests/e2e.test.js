@@ -1756,3 +1756,37 @@ e2e("at its smallest size the panel stacks its panes and never scrolls as a whol
   assert.ok(await page.ui(() => document.getElementById("repair").getBoundingClientRect().bottom <= window.innerHeight), "the swap button is on screen");
   await screenshot(page, "smallest-panel");
 });
+
+// Scan options, after testing in Figma.
+
+// The page list's rows in order: a page's name, or "divider".
+function pageListRows(page) {
+  return page.ui(() => Array.from(document.querySelector(".page-list").children).map((row) => (row.classList.contains("page-divider") ? "divider" : row.textContent.trim())));
+}
+
+e2e("pages that Figma draws as dividers are dividers in the page list, not pages to tick", async () => {
+  const page = await openPanel("manyPages");
+  await chooseScope(page, "whole-file");
+
+  // "***" carries Figma's divider flag. The first "---" is an empty page
+  // with a divider name. The last "---" has a frame on it, so it is a page.
+  assert.deepEqual(await pageListRows(page), [
+    "Index", "divider", "Templates", "Home", "Pricing", "Work in progress", "divider",
+    "Tokens", "Brand assets", "Icons", "---", "Components"
+  ]);
+  assert.equal(await page.ui(() => document.querySelectorAll('.page-list [role="separator"]').length), 2);
+  assert.equal(await page.ui(() => document.querySelectorAll(".page-divider input").length), 0, "a divider cannot be ticked");
+  assert.equal(await page.text(".page-list-count"), "10/10 pages selected", "dividers are not counted");
+
+  await page.click("#deselect-all-pages");
+  await page.waitFor(() => document.querySelectorAll("[data-page-id]:checked").length === 0);
+  assert.equal(await page.text(".page-list-count"), "0/10 pages selected");
+  await page.click("#select-all-pages");
+  await page.waitFor(() => document.querySelectorAll("[data-page-id]:checked").length === 10);
+  await screenshot(page, "scan-options-whole-file");
+
+  await page.click("#start-scan");
+  await waitForWorkspace(page);
+  assert.equal(await page.host(() => window.figma.__harness.received("start-scan")[0].payload.pageIds.length), 10, "the scan is asked for the ten pages only");
+  assert.deepEqual(await rowNames(page), ["Badge"]);
+});

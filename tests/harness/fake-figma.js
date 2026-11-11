@@ -225,8 +225,13 @@
   }
 
   const builders = {
-    page(name, children) {
+    // `options.divider` sets the flag Figma gives a page it draws as a
+    // divider. Leave it out to build a page without the flag.
+    page(name, children, options) {
       const page = makeNode("PAGE", name, children);
+      if (options && options.divider) {
+        page.isPageDivider = true;
+      }
       let selection = [];
       Object.defineProperty(page, "selection", {
         get() {

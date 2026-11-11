@@ -101,6 +101,31 @@
       return [home, b.page("Components", [textBlocks])];
     },
 
+    // A file organized the way design files often are: pages grouped under
+    // empty pages that Figma draws as dividers. "***" carries Figma's divider
+    // flag. The first "---" is empty but has no flag, so it is a divider by
+    // its name alone. The last "---" has a frame on it, so it is a real page.
+    manyPages() {
+      const s = sets();
+      const home = b.page("Home", [
+        b.frame("Hero", [b.instance("Badge", { main: b.orphanVariant("Badge/sm/Pill") })])
+      ]);
+      return [
+        b.page("Index", []),
+        b.page("---", []),
+        b.page("Templates", []),
+        home,
+        b.page("Pricing", []),
+        b.page("Work in progress", []),
+        b.page("***", [], { divider: true }),
+        b.page("Tokens", []),
+        b.page("Brand assets", []),
+        b.page("Icons", []),
+        b.page("---", [b.frame("Notes", [])]),
+        b.page("Components", [s.badge, s.tableCell, s.cta])
+      ];
+    },
+
     // A missing variant occurrence nested inside a healthy instance. A scan
     // skips it there, unless the user selects it directly.
     nested() {

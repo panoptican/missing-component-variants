@@ -260,7 +260,8 @@ test("whole-file checklist includes select all and deselect all controls", () =>
   assert.match(uiSource, /id="deselect-all-pages"/);
   assert.match(uiSource, /Select all/);
   assert.match(uiSource, /Deselect all/);
-  assert.match(uiSource, /state\.selectedPageIds = new Set\(state\.launch\.pages\.map/);
+  // Select all ticks the pages a scan can cover, not the dividers between them.
+  assert.match(uiSource, /state\.selectedPageIds = new Set\(scannablePages\(\)\.map/);
 });
 
 test("launch screen removes redundant chrome and gives the page picker room", () => {

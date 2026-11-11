@@ -418,6 +418,13 @@
       min-height: var(--control-height);
     }
 
+    /* An empty page that Figma draws as a divider is drawn as one here. */
+    .page-divider {
+      height: 1px;
+      margin: var(--space-6) var(--space-8);
+      background: var(--figma-color-border);
+    }
+
     .launch-footer {
       position: sticky;
       bottom: 0;
@@ -1421,7 +1428,7 @@
 
       if (message.type === "launch-state") {
         state.launch = message.payload;
-        state.selectedPageIds = new Set(message.payload.pages.map((page) => page.id));
+        state.selectedPageIds = new Set(scannablePages().map((page) => page.id));
         state.scope = message.payload.selectionCount > 0 ? "selection" : "current-page";
         render();
         requestLaunchResize();
@@ -1892,7 +1899,7 @@
       }
 
       bind("select-all-pages", () => {
-        state.selectedPageIds = new Set(state.launch.pages.map((page) => page.id));
+        state.selectedPageIds = new Set(scannablePages().map((page) => page.id));
         renderLaunch();
       });
       bind("deselect-all-pages", () => {
@@ -1952,8 +1959,14 @@
       return `${state.launch.selectionCount} selected`;
     }
 
+    // The pages a scan can cover. A page Figma draws as a divider holds
+    // nothing, so it is not offered, ticked, or counted.
+    function scannablePages() {
+      return state.launch.pages.filter((page) => !page.divider);
+    }
+
     function pageCountLabel() {
-      return `${state.selectedPageIds.size}/${state.launch.pages.length} pages selected`;
+      return `${state.selectedPageIds.size}/${scannablePages().length} pages selected`;
     }
 
     function requestLaunchResize() {
@@ -2017,12 +2030,14 @@
           </span>
         </div>
         <div class="page-list">
-          ${state.launch.pages.map((page) => `
-            <label class="page-option">
-              <input type="checkbox" data-page-id="${escapeHtml(page.id)}" ${state.selectedPageIds.has(page.id) ? "checked" : ""}>
-              <span>${escapeHtml(page.name)}</span>
-            </label>
-          `).join("")}
+          ${state.launch.pages.map((page) => page.divider
+            ? `<div class="page-divider" role="separator"></div>`
+            : `
+              <label class="page-option">
+                <input type="checkbox" data-page-id="${escapeHtml(page.id)}" ${state.selectedPageIds.has(page.id) ? "checked" : ""}>
+                <span>${escapeHtml(page.name)}</span>
+              </label>
+            `).join("")}
         </div>
       `;
     }

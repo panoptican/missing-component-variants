@@ -86,6 +86,21 @@ function clampSize(value, min, max) {
   return Math.max(min, Math.min(max, Math.round(numeric)));
 }
 
+// A name made only of hyphens, en dashes, em dashes, asterisks, or spaces.
+const DIVIDER_PAGE_NAME = /^(?:-+|\u2013+|\u2014+|\*+|\s+)$/;
+
+// Whether Figma draws this page as a divider in its pages list: an empty page
+// whose name is a divider name. Figma's own flag is trusted when it says yes.
+// It is not relied on to say no, because the documented flag does not list
+// hyphens, which the pages list does draw as a divider. Scan options calls
+// this after the pages are loaded, so reading `children` is safe.
+function isDividerPage(page) {
+  if (page.isPageDivider === true) {
+    return true;
+  }
+  return DIVIDER_PAGE_NAME.test(page.name || "") && (page.children || []).length === 0;
+}
+
 async function postLaunchState() {
   await figma.loadAllPagesAsync();
   figma.ui.postMessage({
@@ -95,7 +110,8 @@ async function postLaunchState() {
       currentPageId: figma.currentPage.id,
       pages: figma.root.children.map((page) => ({
         id: page.id,
-        name: page.name
+        name: page.name,
+        divider: isDividerPage(page)
       }))
     }
   });
