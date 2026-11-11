@@ -102,6 +102,12 @@
       flex: none;
     }
 
+    /* Buttons set their own display above, which would otherwise override
+       the browser's rule for the hidden attribute. */
+    [hidden] {
+      display: none !important;
+    }
+
     button:focus-visible,
     summary:focus-visible,
     [role="separator"]:focus-visible {
@@ -205,7 +211,8 @@
       min-height: 0;
     }
 
-    .app.launch-mode {
+    .app.launch-mode,
+    .app.loading-mode {
       grid-template-rows: minmax(0, 1fr);
     }
 
@@ -316,15 +323,18 @@
     .loading-screen {
       display: grid;
       place-items: center;
-      min-height: 100%;
-      padding: 32px;
+      height: 100%;
+      padding: var(--space-24);
     }
 
+    /* Progress is rewritten many times a second. Every line here keeps one
+       height and one place whatever it says, so nothing below it moves and
+       the Cancel button stays under the pointer. */
     .loading-panel {
       display: grid;
       justify-items: center;
-      gap: var(--space-12);
-      max-width: 320px;
+      gap: var(--space-8);
+      width: min(100%, 560px);
       color: var(--figma-color-text-secondary);
       text-align: center;
     }
@@ -344,8 +354,23 @@
       font-weight: var(--font-weight-bold);
     }
 
+    /* One line each, cut short with an ellipsis and never wrapped. The
+       second holds where the scan is, and keeps its line when it is empty. */
+    .loading-copy,
+    .loading-where {
+      width: 100%;
+      min-height: 16px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .loading-copy {
-      text-wrap: pretty;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .loading-panel button {
+      margin-top: var(--space-8);
     }
 
     @keyframes spin {
@@ -1421,6 +1446,9 @@
       skippedNestedInstances: 0,
       loadingTitle: "Loading file",
       loadingDetail: "Preparing pages before scan options appear.",
+      // Where a running scan is: the page or selected layer, then the layer
+      // inside it. Empty until the first progress report.
+      loadingWhere: "",
       pendingChecks: {},
       collapsedGroups: {},
       collapsedSubgroups: {},
@@ -1511,7 +1539,11 @@
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
         const nodeLabel = message.payload.currentNodeName ? ` / ${message.payload.currentNodeName}` : "";
         state.loadingTitle = "Loading instances";
-        state.loadingDetail = `Scanning ${message.payload.rootIndex}/${message.payload.rootCount}: ${message.payload.currentRootName}${nodeLabel} / ${formatCount(message.payload.scannedCount)} candidate${message.payload.scannedCount === 1 ? "" : "s"} checked`;
+        // The counts and the place are separate lines. The place changes
+        // with every layer, and on one line with the counts it pushed them
+        // around and wrapped whenever a name ran long.
+        state.loadingDetail = `Scanning ${message.payload.rootIndex}/${message.payload.rootCount} · ${formatCount(message.payload.scannedCount)} candidate${message.payload.scannedCount === 1 ? "" : "s"} checked`;
+        state.loadingWhere = `${message.payload.currentRootName}${nodeLabel}`;
         render();
       }
 
@@ -1826,6 +1858,7 @@
               <div class="loading-spinner" aria-hidden="true"></div>
               <h1 class="loading-title"></h1>
               <p class="loading-copy"></p>
+              <p class="loading-where"></p>
               <button id="cancel" type="button">Cancel</button>
             </div>
           </section>
@@ -1838,6 +1871,7 @@
       // of a click and the press would be lost.
       main.querySelector(".loading-title").textContent = state.loadingTitle;
       main.querySelector(".loading-copy").textContent = state.loadingDetail;
+      main.querySelector(".loading-where").textContent = state.loadingWhere;
       const cancel = document.getElementById("cancel");
       // The first loading screen, before scan options, has nothing to cancel.
       cancel.hidden = state.scanStatus !== "scanning";
@@ -2984,6 +3018,7 @@
       state.diagnosticsExpanded = false;
       state.loadingTitle = "Loading instances";
       state.loadingDetail = "Checking instances before results appear.";
+      state.loadingWhere = "";
       state.notice = null;
       state.moreVariantsFor = null;
     }

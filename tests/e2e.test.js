@@ -441,6 +441,20 @@ e2e("the first loading screen, before scan options, has nothing to cancel", asyn
   // matters is that a scan's loading screen is the only one offering Cancel.
   await page.waitFor(() => Boolean(document.getElementById("start-scan")));
   assert.equal(await cancelButtonShown(page), false);
+
+  // Draw that first loading screen again, as it is before the file's pages
+  // arrive, and look at it directly: the button is there but not shown.
+  const shownWhileLoadingFile = await page.ui(() => {
+    const launch = state.launch;
+    state.launch = null;
+    render();
+    const button = document.getElementById("cancel");
+    const shown = Boolean(button) && button.offsetParent !== null;
+    state.launch = launch;
+    render();
+    return shown;
+  });
+  assert.equal(shownWhileLoadingFile, false);
 });
 
 function scansCompleted(page) {
@@ -1852,4 +1866,46 @@ e2e("the resize grip is an arc that runs parallel to the panel's rounded corner"
   });
   // Figma rounds the panel by 13px. The arc sits 4px inside that curve.
   assert.deepEqual(grip, { size: [13, 13], fromCorner: [0, 0], arcStartsAtCenter: true, arcRadius: [9, 9] });
+});
+
+// Found scanning a large file in Figma: a long page or layer name wrapped the
+// progress text, which pushed the Cancel button down and back many times a
+// second.
+e2e("the Cancel button stays put on the loading screen whatever the progress text says", async () => {
+  const page = await openPanel("basic");
+  await startHeldScan(page, 2);
+  const cancelBox = () => page.ui(() => {
+    const box = document.getElementById("cancel").getBoundingClientRect();
+    return [box.left, box.top, box.width, box.height].map(Math.round);
+  });
+  // A progress report as the main thread sends it, for the scan under way.
+  const report = (rootName, nodeName, scanned) => page.ui((root, node, count) => {
+    window.postMessage({ pluginMessage: { type: "scan-progress", payload: { scanId: state.scanId, findings: [], skippedNestedInstances: 0, rootIndex: 4, rootCount: 66, currentRootName: root, currentNodeName: node, scannedCount: count } } }, "*");
+    return true;
+  }, rootName, nodeName, scanned);
+  const whereText = () => page.text(".loading-where");
+
+  await report("Home", "", 5);
+  await page.waitFor(() => document.querySelector(".loading-where").textContent === "Home");
+  const withShortName = await cancelBox();
+
+  const long = "A page with a very long name that would never fit on one line of the loading screen";
+  await report(long, long, 1234567);
+  await page.waitFor((text) => document.querySelector(".loading-where").textContent.startsWith(text), { args: [long] });
+  assert.equal(await whereText(), `${long} / ${long}`);
+  assert.deepEqual(await cancelBox(), withShortName, "a long name does not move the button");
+  assert.equal(await page.text(".loading-copy"), "Scanning 4/66 · 1,234,567 candidates checked", "the counts are on their own line");
+
+  const lines = await page.ui(() => {
+    const where = document.querySelector(".loading-where");
+    const panel = document.querySelector(".loading-panel").getBoundingClientRect();
+    return {
+      placeIsOneLine: where.getBoundingClientRect().height <= 17,
+      placeIsCutShort: where.scrollWidth > where.clientWidth,
+      blockIsCentered: Math.abs((panel.top + panel.bottom) / 2 - window.innerHeight / 2) <= 1
+    };
+  });
+  assert.deepEqual(lines, { placeIsOneLine: true, placeIsCutShort: true, blockIsCentered: true });
+  await screenshot(page, "loading-screen-long-name");
+  await releaseScan(page);
 });
