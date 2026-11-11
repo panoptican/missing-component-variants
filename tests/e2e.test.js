@@ -73,10 +73,11 @@ async function clickRow(page, name) {
   await waitForActive(page, name);
 }
 
+// The details header names the active occurrence.
 function waitForActive(page, name) {
   return page.waitFor((title) => {
-    const rail = document.querySelector(".active-rail-title");
-    return Boolean(rail) && rail.textContent.trim() === title;
+    const heading = document.querySelector(".details-title");
+    return Boolean(heading) && heading.textContent.trim() === title;
   }, { args: [name], label: `"${name}" to become active` });
 }
 
@@ -84,12 +85,27 @@ function rowNames(page) {
   return page.ui(() => Array.from(document.querySelectorAll(".result-row .row-title")).map((row) => row.textContent.trim()));
 }
 
-function activeRailName(page) {
-  return page.text(".active-rail-title");
+function activeName(page) {
+  return page.text(".details-title");
 }
 
+// The top bar's label: how many missing variants are left.
 function statusText(page) {
   return page.text("#status");
+}
+
+// The message about the last swap, check, or Go to, in the details footer.
+// Empty when there is none.
+function noticeText(page) {
+  return page.ui(() => {
+    const notice = document.getElementById("notice");
+    return notice ? notice.textContent.trim() : "";
+  });
+}
+
+// The missing variant's row of the comparison, as [property, value] pairs.
+function missingVariantValues(page) {
+  return page.ui(() => Array.from(document.querySelectorAll(".reference-row [data-property]")).map((cell) => [cell.dataset.property, cell.querySelector(".cell-value").textContent.trim()]));
 }
 
 async function screenshot(page, name) {
@@ -119,15 +135,15 @@ e2e("Next skips occurrences marked done and wraps around the list", async () => 
   await scan(page);
 
   await clickRow(page, "Badge");
-  await page.click("#rail-toggle-done");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
 
   // From the last row, Next wraps past the done Badge to Loose badge.
   await clickRow(page, "Cell 3");
-  await page.click("#rail-next");
+  await page.click("#nav-next");
   await waitForActive(page, "Loose badge");
 
-  await page.click("#rail-previous");
+  await page.click("#nav-previous");
   await waitForActive(page, "Cell 3");
 });
 
@@ -135,7 +151,7 @@ e2e("an occurrence marked done stays done after a rescan and is flagged still de
   const page = await openPanel("basic");
   await scan(page);
 
-  await page.click("#rail-toggle-done");
+  await page.click("#toggle-done");
   await page.waitFor(() => Boolean(document.querySelector(".result-row.done")));
   const doneName = await page.text(".result-row.done .row-title");
 
@@ -225,10 +241,7 @@ e2e("an orphan name two sets could explain goes to the set its values fit", asyn
 
   assert.deepEqual(await rowNames(page), ["Close"]);
   assert.equal(await page.text(".group-header span:nth-child(2)"), "Button");
-  assert.deepEqual(
-    await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => [row.children[0].textContent.trim(), row.children[1].textContent.trim()])),
-    [["Type", "Icon"], ["Size", "XL"]]
-  );
+  assert.deepEqual(await missingVariantValues(page), [["Type", "Icon"], ["Size", "XL"]]);
 });
 
 // #31
@@ -239,10 +252,7 @@ e2e("a missing variant of a component set named with a slash is found under that
   assert.deepEqual(await rowNames(page), ["Save"]);
   assert.equal(await page.text(".group-header span:nth-child(2)"), "Buttons/Button");
   // The deleted variant's values line up with the set's own properties.
-  assert.deepEqual(
-    await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => [row.children[0].textContent.trim(), row.children[1].textContent.trim()])),
-    [["Kind", "Secondary"], ["Size", "Large"]]
-  );
+  assert.deepEqual(await missingVariantValues(page), [["Kind", "Secondary"], ["Size", "Large"]]);
 });
 
 // Starts a scan that pauses once `reads` instances have been inspected, and
@@ -292,7 +302,7 @@ e2e("a background check that answers after returning to scan options leaves scan
     harness.layer("CTA").__setMain(harness.componentSet("CTA").children[0]);
     harness.holdInspections();
   });
-  await page.click("#rail-next");
+  await page.click("#nav-next");
   await page.click("#back");
   await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
   await releaseScan(page);
@@ -457,7 +467,7 @@ e2e("Rescan after a Selection scan repeats the original selection, not the insta
 
   // Next runs Go to, which replaces the file's selection with one instance.
   await clickRow(page, "Badge");
-  await page.click("#rail-next");
+  await page.click("#nav-next");
   await waitForGoTo(page, "CTA");
 
   await rescan(page);
@@ -528,7 +538,7 @@ e2e("after a scan the first occurrence in the list is active, not the first one 
   await scan(page);
 
   // The scan meets the Table frame first, but Badge sorts to the top.
-  assert.equal(await activeRailName(page), "Badge");
+  assert.equal(await activeName(page), "Badge");
   assert.ok(await page.ui(() => document.querySelector(".result-row").classList.contains("selected")), "the top row is the selected one");
 });
 
@@ -539,7 +549,7 @@ e2e("a rescan keeps the occurrence the user was on", async () => {
   await clickRow(page, "CTA");
 
   await rescan(page);
-  assert.equal(await activeRailName(page), "CTA");
+  assert.equal(await activeName(page), "CTA");
 });
 
 // #36
@@ -547,15 +557,15 @@ e2e("a new scan starts on the first occurrence that is not marked done", async (
   const page = await openPanel("basic");
   await scan(page);
   await clickRow(page, "Badge");
-  await page.click("#rail-toggle-done");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
 
   await page.click("#back");
   await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
   await page.click("#start-scan");
   await waitForWorkspace(page);
 
-  assert.equal(await activeRailName(page), "Loose badge");
+  assert.equal(await activeName(page), "Loose badge");
 });
 
 async function toggleSubgroup(page, label) {
@@ -596,7 +606,7 @@ function focusedControl(page) {
   });
 }
 
-// True when the active row is drawn and fully in view below the sticky rail.
+// True when the active row is drawn and fully in view in the list.
 function activeRowInView(page) {
   return page.ui(() => {
     const results = document.getElementById("results");
@@ -604,10 +614,9 @@ function activeRowInView(page) {
     if (!row) {
       return false;
     }
-    const rail = results.querySelector(".active-rail").getBoundingClientRect();
     const view = results.getBoundingClientRect();
     const rect = row.getBoundingClientRect();
-    return rect.top >= rail.bottom - 1 && rect.bottom <= view.bottom + 1;
+    return rect.top >= view.top - 1 && rect.bottom <= view.bottom + 1;
   });
 }
 
@@ -616,7 +625,7 @@ async function openScrolledList(page) {
   await scan(page);
   await toggleSubgroup(page, "Column");
   await page.ui(() => {
-    document.getElementById("results").scrollTop = 900;
+    document.getElementById("results").scrollTop = 300;
   });
   return resultsScrollTop(page);
 }
@@ -625,7 +634,7 @@ async function openScrolledList(page) {
 e2e("clicking a row, marking done, choosing a replacement, and arming keep the list's scroll position and keyboard focus", async () => {
   const page = await openPanel("large");
   const scrolledTo = await openScrolledList(page);
-  assert.ok(scrolledTo > 500, "the list is scrolled down");
+  assert.ok(scrolledTo > 200, "the list is scrolled down");
 
   // Click a row in the middle of what is showing.
   const rowId = await page.ui(() => {
@@ -638,10 +647,10 @@ e2e("clicking a row, marking done, choosing a replacement, and arming keep the l
   assert.equal(await resultsScrollTop(page), scrolledTo, "clicking a row does not scroll the list");
   assert.equal(await focusedControl(page), rowId, "the clicked row keeps focus");
 
-  await page.click("#rail-toggle-done");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
   assert.equal(await resultsScrollTop(page), scrolledTo, "Mark done does not scroll the list");
-  assert.equal(await focusedControl(page), "rail-toggle-done", "Mark done keeps focus");
+  assert.equal(await focusedControl(page), "toggle-done", "Mark done keeps focus");
 
   await page.click(".variant-table-row:not(.selected)");
   assert.equal(await resultsScrollTop(page), scrolledTo, "choosing a replacement does not scroll the list");
@@ -664,16 +673,16 @@ e2e("Next opens the collapsed group it lands in and scrolls the new active row i
   await scan(page);
   assert.deepEqual(await rowNames(page), ["Badge"], "the Table cell subgroup starts collapsed");
 
-  await page.click("#rail-next");
+  await page.click("#nav-next");
   await waitForActive(page, "Cell 1");
   assert.equal(await activeRowInView(page), true, "Cell 1's subgroup opened and its row is in view");
 
   for (let press = 0; press < 20; press += 1) {
-    await page.click("#rail-next");
+    await page.click("#nav-next");
   }
   await waitForActive(page, "Cell 21");
   assert.equal(await activeRowInView(page), true, "the list followed the active row down");
-  assert.equal(await focusedControl(page), "rail-next", "Next keeps focus, so it can be pressed again");
+  assert.equal(await focusedControl(page), "nav-next", "Next keeps focus, so it can be pressed again");
 });
 
 // #32
@@ -684,7 +693,7 @@ e2e("a rescan opens and scrolls to the occurrence the user was on", async () => 
   await clickRow(page, "Cell 30");
 
   await rescan(page);
-  assert.equal(await activeRailName(page), "Cell 30");
+  assert.equal(await activeName(page), "Cell 30");
   assert.equal(await activeRowInView(page), true);
 });
 
@@ -693,7 +702,7 @@ e2e("the raw orphan name stays open, and the details pane keeps its scroll, acro
   const page = await openPanel("basic");
   await scan(page);
   // A short panel makes the details pane scroll.
-  await page.host(() => window.figma.ui.resize(1040, 420));
+  await page.host(() => window.figma.ui.resize(880, 300));
   await page.click(".raw-orphan summary");
   await page.waitFor(() => document.querySelector(".raw-orphan").open);
   await page.ui(() => {
@@ -702,13 +711,13 @@ e2e("the raw orphan name stays open, and the details pane keeps its scroll, acro
   const detailsScroll = await page.ui(() => Math.round(document.querySelector(".details-body").scrollTop));
   assert.ok(detailsScroll > 0, "the details pane is scrolled");
 
-  await page.click("#rail-toggle-done");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
   assert.equal(await page.ui(() => document.querySelector(".raw-orphan").open), true, "the disclosure is still open");
   assert.equal(await page.ui(() => Math.round(document.querySelector(".details-body").scrollTop)), detailsScroll, "the details pane did not scroll");
 
   // A different occurrence shows different details, from the top.
-  await page.click("#rail-next");
+  await page.click("#nav-next");
   await waitForActive(page, "Loose badge");
   assert.equal(await page.ui(() => Math.round(document.querySelector(".details-body").scrollTop)), 0);
 });
@@ -717,15 +726,15 @@ e2e("the raw orphan name stays open, and the details pane keeps its scroll, acro
 e2e("a group that holds the active row can be collapsed and stays collapsed", async () => {
   const page = await openPanel("basic");
   await scan(page);
-  assert.equal(await activeRailName(page), "Badge");
+  assert.equal(await activeName(page), "Badge");
 
   await page.click('[data-group-name="Badge"]');
   await page.waitFor(() => document.querySelector('[data-group-name="Badge"]').getAttribute("aria-expanded") === "false");
   assert.deepEqual(await rowNames(page), ["CTA", "Cell 1", "Cell 2", "Cell 3"]);
 
   // Another redraw does not force it open again.
-  await page.click("#rail-toggle-done");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
   assert.deepEqual(await rowNames(page), ["CTA", "Cell 1", "Cell 2", "Cell 3"]);
 
   await page.click("#show-diagnostics");
@@ -740,7 +749,8 @@ e2e("an instance placed directly on a page shows the page name once", async () =
   await clickRow(page, "Loose badge");
 
   assert.equal(await page.text(".result-row.selected .row-meta"), "WIP");
-  assert.equal(await page.text(".active-rail-summary"), "Missing variant · Badge / WIP");
+  // Renamed layers say which set they are an instance of, then where they are.
+  assert.equal(await page.text(".details-path"), "Instance of Badge · WIP");
   // An instance inside a frame still shows the frame.
   await clickRow(page, "Badge");
   assert.equal(await page.text(".result-row.selected .row-meta"), "WIP · Card");
@@ -759,12 +769,12 @@ e2e("subgroup headers word their progress like group headers", async () => {
 e2e("Still detected goes away when the occurrence is marked not done", async () => {
   const page = await openPanel("basic");
   await scan(page);
-  await page.click("#rail-toggle-done");
+  await page.click("#toggle-done");
   await page.waitFor(() => Boolean(document.querySelector(".result-row.done")));
   await rescan(page);
   assert.equal(await page.text(".result-row .badge.warning"), "Still detected");
 
-  await page.click("#rail-toggle-done");
+  await page.click("#toggle-done");
   await page.waitFor(() => !document.querySelector(".result-row.done"));
   assert.equal(await page.ui(() => document.querySelectorAll(".result-row .badge.warning").length), 0);
 });
@@ -776,13 +786,11 @@ e2e("the match score leaves out deleted values that no current property can matc
   await clickRow(page, "CTA");
 
   // CTA's deleted variant was "Ghost/Large", and the set now has one property.
+  assert.deepEqual((await missingVariantValues(page)).map((pair) => pair.join("=")), ["Style=Ghost", "Deleted variant=Large"]);
+  // The score is spoken, not drawn: the list's order and tiers show it.
   assert.deepEqual(
-    await page.ui(() => Array.from(document.querySelectorAll(".missing-variant-row")).map((row) => `${row.children[0].textContent.trim()}=${row.children[1].textContent.trim()}`)),
-    ["Style=Ghost", "Deleted variant=Large"]
-  );
-  assert.deepEqual(
-    await page.ui(() => Array.from(document.querySelectorAll(".variant-table-row .variant-score")).map((score) => score.textContent.replace("★", "").trim())),
-    ["0/1", "0/1"]
+    await page.ui(() => Array.from(document.querySelectorAll(".variant-table-row")).map((row) => row.getAttribute("aria-label"))),
+    ["Style Primary. 0 of 1 properties match.", "Style Secondary. 0 of 1 properties match."]
   );
 });
 
@@ -829,9 +837,10 @@ e2e("when no variant matches the deleted one, nothing is suggested or preselecte
   // CTA's deleted variant was Style=Ghost; the set has only Primary and Secondary.
   await clickRow(page, "CTA");
 
-  assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row .star").length), 0, "no variant is starred");
+  assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row .suggested-tag").length), 0, "no variant is marked as suggested");
   assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row.selected").length), 0, "no variant is preselected");
-  assert.equal(await page.ui(() => document.getElementById("repair").disabled), true, "Confirm swap waits for a choice");
+  assert.equal(await page.ui(() => document.getElementById("repair").disabled), true, "Swap instance waits for a choice");
+  assert.equal(await page.text("#decision-summary"), "Choose a replacement");
   assert.equal(
     await page.text(".no-match-note"),
     "No variant in this set matches the deleted one, so none is suggested. Choose one only if it is a true replacement."
@@ -840,16 +849,17 @@ e2e("when no variant matches the deleted one, nothing is suggested or preselecte
 
   // Choosing one by hand still works.
   await page.click(".variant-table-row");
-  await page.waitFor(() => !document.getElementById("repair").disabled, { label: "Confirm swap to be enabled" });
+  await page.waitFor(() => !document.getElementById("repair").disabled, { label: "Swap instance to be enabled" });
+  assert.equal(await page.text("#decision-summary"), "Ghost → Primary", "the footer says what the swap will change");
 
-  // An occurrence with a partial match is still starred and preselected.
+  // An occurrence with a partial match is still suggested and preselected.
   await clickRow(page, "Badge");
-  assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row.selected .star").length), 1);
+  assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row.selected .suggested-tag").length), 1);
   assert.equal(await page.ui(() => Boolean(document.querySelector(".no-match-note"))), false);
 });
 
 // #34
-e2e("the undo guidance stays on the status line after the plugin moves to the next occurrence", async () => {
+e2e("the undo guidance stays in the footer after the plugin moves to the next occurrence", async () => {
   const page = await openPanel("basic");
   await scan(page);
   await clickRow(page, "CTA");
@@ -861,19 +871,20 @@ e2e("the undo guidance stays on the status line after the plugin moves to the ne
   await page.waitFor((count) => window.figma.__harness.posted("go-to-result").length > count, { inHost: true, args: [goTosBefore], label: "the plugin's own Go to" });
   await waitForGoTo(page, "Cell 1");
   await sleep(50);
-  assert.equal(await statusText(page), "Applied. Use Cmd+Z to undo.");
+  assert.equal(await noticeText(page), "Applied. Use Cmd+Z to undo.");
+  assert.equal(await statusText(page), "5 missing variants", "the top bar keeps the count");
   await screenshot(page, "undo-guidance-after-swap");
 
-  // A Go to the user asks for goes back to the count.
-  await page.click("#rail-go-to");
-  await page.waitFor(() => document.getElementById("status").textContent !== "Applied. Use Cmd+Z to undo.");
+  // A Go to the user asks for clears it.
+  await page.click("#go-to");
+  await page.waitFor(() => !document.getElementById("notice"));
   assert.equal(await statusText(page), "5 missing variants");
 });
 
 // Presses Next and waits for the background check of the occurrence just left.
 async function nextAndWaitForCheck(page) {
   const before = await page.host(() => window.figma.__harness.posted("check-result").length);
-  await page.click("#rail-next");
+  await page.click("#nav-next");
   await page.waitFor((count) => window.figma.__harness.posted("check-result").length > count, { inHost: true, args: [before], label: "the background check answer" });
   await sleep(50);
 }
@@ -917,7 +928,7 @@ e2e("an occurrence whose component set is gone is not marked done by the backgro
 
   await nextAndWaitForCheck(page);
   assert.equal(await isRowDone(page, "CTA"), false, "still broken, so not done");
-  assert.equal(await statusText(page), "CTA is still broken, but no longer reads as a missing variant. Rescan to see what changed.");
+  assert.equal(await noticeText(page), "CTA is still broken, but no longer reads as a missing variant. Rescan to see what changed.");
 });
 
 // #35
@@ -927,10 +938,10 @@ e2e("the background check does not overrule Mark not done", async () => {
   await clickRow(page, "CTA");
   await fixByHand(page, "CTA", "CTA");
   // The user marks it done, then decides it is not.
-  await page.click("#rail-toggle-done");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
-  await page.click("#rail-toggle-done");
-  await page.waitFor(() => !document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
+  await page.click("#toggle-done");
+  await page.waitFor(() => !Boolean(document.querySelector(".details-header .done-tag")));
 
   await nextAndWaitForCheck(page);
   assert.equal(await isRowDone(page, "CTA"), false, "the user's Mark not done stands");
@@ -949,7 +960,7 @@ e2e("a background check that fails says so instead of staying silent", async () 
 
   await nextAndWaitForCheck(page);
   assert.equal(await isRowDone(page, "CTA"), false);
-  assert.equal(await statusText(page), "Could not check CTA: Simulated lookup failure");
+  assert.equal(await noticeText(page), "Could not check CTA: Simulated lookup failure");
 });
 
 // #41
@@ -961,15 +972,15 @@ e2e("after a failed swap the button is still armed, and one press retries", asyn
     window.figma.__harness.failNextSwap = "Simulated swap failure";
   });
   await swapActive(page);
-  await page.waitFor(() => document.getElementById("status").textContent.startsWith("Repair failed"));
+  await page.waitFor(() => Boolean(document.getElementById("notice")) && document.getElementById("notice").textContent.trim().startsWith("Repair failed"));
 
-  assert.equal(await statusText(page), "Repair failed: Simulated swap failure");
-  assert.equal(await page.text("#repair"), "Apply swap to Style=Primary", "the label still says what one press will do");
-  assert.equal(await activeRailName(page), "CTA", "the failed occurrence is still active");
+  assert.equal(await noticeText(page), "Repair failed: Simulated swap failure");
+  assert.equal(await page.text("#repair"), "Confirm swap", "the label still says what one press will do");
+  assert.equal(await activeName(page), "CTA", "the failed occurrence is still active");
 
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the retry to swap" });
-  assert.equal(await statusText(page), "Applied. Use Cmd+Z to undo.");
+  await page.waitFor(() => Boolean(document.getElementById("notice")) && document.getElementById("notice").textContent.trim() === "Applied. Use Cmd+Z to undo.");
 });
 
 // Puts keyboard focus on a control, as tabbing to it would. The panel treats
@@ -996,10 +1007,10 @@ e2e("Space presses the focused button; with no control focused it marks the acti
   const page = await openPanel("basic");
   await scan(page);
 
-  assert.equal(await focusControl(page, "#topbar-collapse-all"), true);
+  assert.equal(await focusControl(page, "#collapse-all"), true);
   await page.key("Space");
   await page.waitFor(() => document.querySelectorAll(".result-row").length === 0, { label: "Collapse all to run" });
-  assert.equal(await page.ui(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done")), false, "Space did not mark done");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".details-header .done-tag"))), false, "Space did not mark done");
 
   await focusControl(page, ".raw-orphan summary");
   await page.key("Space");
@@ -1007,7 +1018,7 @@ e2e("Space presses the focused button; with no control focused it marks the acti
 
   await page.focusPanel();
   await page.key("Space");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark done" });
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")), { label: "Space to mark done" });
 });
 
 // #38
@@ -1019,7 +1030,7 @@ e2e("Space on a focused result row marks that row done, and Enter goes to it", a
   await focusControl(page, `[data-row-id="${ctaRow}"]`);
   await page.key("Space");
   await page.waitFor((id) => document.querySelector(`[data-row-id="${id}"]`).classList.contains("done"), { args: [ctaRow] });
-  assert.equal(await activeRailName(page), "Badge", "marking a row done does not move the active occurrence");
+  assert.equal(await activeName(page), "Badge", "marking a row done does not move the active occurrence");
 
   await page.key("Enter");
   await waitForActive(page, "CTA");
@@ -1036,7 +1047,7 @@ e2e("N and P ignore Cmd, Ctrl, and Alt, so system shortcuts do not move the queu
   await page.key("n", ["ctrl"]);
   await page.key("n", ["alt"]);
   await sleep(100);
-  assert.equal(await activeRailName(page), "Badge");
+  assert.equal(await activeName(page), "Badge");
   assert.equal(await page.host(() => window.figma.__harness.received("go-to-node").length), 0);
 
   await page.key("n");
@@ -1050,14 +1061,14 @@ e2e("the panel splitter and the resize grip move with the arrow keys", async () 
   const splitterValue = () => page.ui(() => Number(document.getElementById("panel-splitter").getAttribute("aria-valuenow")));
 
   assert.equal(await page.ui(() => document.getElementById("panel-splitter").getAttribute("role")), "separator");
-  assert.equal(await splitterValue(), 42);
+  assert.equal(await splitterValue(), 30);
   await focusControl(page, "#panel-splitter");
   await page.key("ArrowLeft");
-  assert.equal(await splitterValue(), 40);
-  assert.equal(await page.ui(() => document.querySelector(".workspace").style.getPropertyValue("--results-width")), "40%");
+  assert.equal(await splitterValue(), 28);
+  assert.equal(await page.ui(() => document.querySelector(".workspace").style.getPropertyValue("--results-width")), "28%");
   await page.key("ArrowRight");
   await page.key("ArrowRight");
-  assert.equal(await splitterValue(), 44);
+  assert.equal(await splitterValue(), 32);
 
   const size = () => page.host(() => window.figma.__harness.uiSize);
   const before = await size();
@@ -1080,21 +1091,24 @@ e2e("the replacement variants are a radio group that the arrow keys move through
     focused: radio === document.activeElement
   })));
 
+  // Best matches first: the suggested variant leads the list.
   const initial = await radios();
   assert.equal(initial.length, 3);
-  assert.deepEqual(initial.map((radio) => radio.checked), ["false", "true", "false"], "the suggested variant is checked");
-  assert.deepEqual(initial.map((radio) => radio.tabindex), ["-1", "0", "-1"], "Tab stops on the checked one only");
-  assert.equal(initial[1].label, "Size md, Type Pill. 1 of 2 properties match. Suggested.");
+  assert.deepEqual(initial.map((radio) => radio.checked), ["true", "false", "false"], "the suggested variant is checked");
+  assert.deepEqual(initial.map((radio) => radio.tabindex), ["0", "-1", "-1"], "Tab stops on the checked one only");
+  assert.equal(initial[0].label, "Size md, Type Pill. 1 of 2 properties match. Suggested.");
+  assert.equal(initial[2].label, "Size md, Type Badge. 0 of 2 properties match.", "the weakest match is last");
 
   await page.click("#repair");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
   await focusControl(page, '[role="radio"][aria-checked="true"]');
   await page.key("ArrowDown");
   const moved = await radios();
-  assert.deepEqual(moved.map((radio) => radio.checked), ["false", "false", "true"]);
-  assert.deepEqual(moved.map((radio) => radio.focused), [false, false, true], "focus moves with the selection");
+  assert.deepEqual(moved.map((radio) => radio.checked), ["false", "true", "false"]);
+  assert.deepEqual(moved.map((radio) => radio.focused), [false, true, false], "focus moves with the selection");
   assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false, "choosing another variant disarms the swap");
 
+  await page.key("ArrowDown");
   await page.key("ArrowDown");
   assert.deepEqual((await radios()).map((radio) => radio.checked), ["true", "false", "false"], "the arrows wrap around");
   await page.key("ArrowUp");
@@ -1108,18 +1122,18 @@ e2e("scan progress and queue changes are announced to screen readers", async () 
   assert.equal(await announced(page), "Scanning.");
   assert.equal(await page.ui(() => document.querySelector(".loading-screen").hasAttribute("aria-busy")), false, "no live region is left busy");
   assert.equal(await page.ui(() => document.querySelector(".loading-screen").hasAttribute("aria-live")), false, "progress text is not read out on every update");
-  assert.equal(await page.ui(() => document.getElementById("status").hasAttribute("aria-live")), false, "nor is the status line, which repeats it");
+  assert.equal(await page.ui(() => document.getElementById("status").hasAttribute("aria-live")), false, "nor is the top bar's count");
 
   await releaseScan(page);
   await waitForWorkspace(page);
   assert.equal(await announced(page), "Scan complete. 6 missing variants.");
 
-  await page.click("#rail-next");
+  await page.click("#nav-next");
   await waitForActive(page, "Loose badge");
   assert.equal(await announced(page), "Loose badge, 2 of 6.");
 
-  await page.click("#rail-toggle-done");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
   assert.equal(await announced(page), "Loose badge marked done.");
 });
 
@@ -1140,7 +1154,7 @@ e2e("Go to and re-clicking the active row keep the chosen replacement and the ar
   await page.click("#repair");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
 
-  await page.click("#rail-go-to");
+  await page.click("#go-to");
   await waitForGoTo(page, "Badge");
   assert.equal(await chosenVariantLabel(page), "Size=sm, Type=Badge", "Go to keeps the choice");
   assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "and the swap stays armed");
@@ -1182,7 +1196,7 @@ e2e("until the user resizes the panel, the plugin sizes it for each screen", asy
   await page.waitFor(() => window.figma.__harness.uiSize.height === 440, { inHost: true });
 
   await scan(page);
-  assert.deepEqual(await panelSize(page), { width: 1040, height: 760 }, "the workspace opens at its default size");
+  assert.deepEqual(await panelSize(page), { width: 880, height: 760 }, "the workspace opens at its default size");
 });
 
 // #46
@@ -1190,7 +1204,7 @@ e2e("Rescan keeps a panel size the user chose", async () => {
   const page = await openPanel("basic");
   await scan(page);
   const chosen = await resizeWithKeys(page, ["ArrowRight", "ArrowRight", "ArrowDown"]);
-  assert.deepEqual(chosen, { width: 1088, height: 784 });
+  assert.deepEqual(chosen, { width: 928, height: 784 });
 
   await rescan(page);
   assert.deepEqual(await panelSize(page), chosen);
@@ -1309,13 +1323,14 @@ e2e("a swap that is applied but cannot be re-checked is not reported as failed",
   await sleep(50);
 
   assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "the swap was applied");
-  assert.equal(await statusText(page), "Swap applied, but it could not be re-checked. Rescan to confirm.");
-  assert.equal(await page.text("#repair"), "Confirm swap", "the swap is not left armed for a retry");
-  assert.equal(await activeRailName(page), "CTA", "the occurrence stays listed for the user to judge");
+  assert.equal(await noticeText(page), "Swap applied, but it could not be re-checked. Rescan to confirm.");
+  assert.equal(await page.text("#repair"), "Swap instance", "the swap is not left armed for a retry");
+  assert.equal(await activeName(page), "CTA", "the occurrence stays listed for the user to judge");
 });
 
-// #38, from review: the status line is not a live region, so what it says has
-// to reach screen readers through the announcer.
+// #38, from review: neither the top bar's count nor the footer's notice is a
+// live region, so what they say has to reach screen readers through the
+// announcer.
 e2e("status messages that matter are spoken through the announcer, once", async () => {
   const page = await openPanel("basic");
   await scan(page);
@@ -1327,20 +1342,19 @@ e2e("status messages that matter are spoken through the announcer, once", async 
     window.figma.__harness.failNextSwap = "Simulated swap failure";
   });
   await swapActive(page);
-  await page.waitFor(() => document.getElementById("status").textContent.startsWith("Repair failed"));
+  await page.waitFor(() => Boolean(document.getElementById("notice")) && document.getElementById("notice").textContent.trim().startsWith("Repair failed"));
   assert.equal(await announced(page), "Repair failed: Simulated swap failure");
 
   await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the retry to swap" });
-  await page.waitFor(() => document.getElementById("status").textContent === "Applied. Use Cmd+Z to undo.");
+  await page.waitFor(() => Boolean(document.getElementById("notice")) && document.getElementById("notice").textContent.trim() === "Applied. Use Cmd+Z to undo.");
   assert.equal(await announced(page), "Applied. Use Cmd+Z to undo.");
 });
 
-// Found in review, and the same on main. "Apply swap to ..." is drawn where
-// the left part of "Confirm swap" was, so the second click of a double-click
-// lands on it.
-e2e("a double-click on Confirm swap arms it and does not apply the swap", async () => {
+// Found in review, and the same on main. "Confirm swap" is drawn where
+// "Swap instance" was, so the second click of a double-click lands on it.
+e2e("a double-click on Swap instance arms it and does not apply the swap", async () => {
   const page = await openPanel("basic");
   await scan(page);
   await page.ui(() => {
@@ -1398,7 +1412,7 @@ e2e("a second press straight after arming is ignored, by mouse or keyboard", asy
 
 // Found in review of #32: focus now survives a redraw, so key repeat reaches
 // the rebuilt button.
-e2e("holding Enter on Confirm swap arms it and does nothing more", async () => {
+e2e("holding Enter on Swap instance arms it and does nothing more", async () => {
   const page = await openPanel("basic");
   await scan(page);
   await page.ui(() => {
@@ -1411,7 +1425,7 @@ e2e("holding Enter on Confirm swap arms it and does nothing more", async () => {
 
   assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "a held key never applies a swap");
   assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "the first press armed the swap");
-  assert.equal(await activeRailName(page), "Badge");
+  assert.equal(await activeName(page), "Badge");
 
   // A second, separate press applies it: two presses, as with two clicks.
   await page.key("Enter");
@@ -1430,7 +1444,7 @@ function waitForGoToIdle(page) {
 e2e("a swap answer that arrives after the user moved on leaves them where they are", async () => {
   const page = await openPanel("basic");
   await scan(page);
-  assert.equal(await activeRailName(page), "Badge");
+  assert.equal(await activeName(page), "Badge");
   await waitForGoToIdle(page);
   await page.click("#repair");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
@@ -1449,7 +1463,7 @@ e2e("a swap answer that arrives after the user moved on leaves them where they a
   await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
   await sleep(100);
 
-  assert.equal(await activeRailName(page), "Cell 2", "the user's occurrence is still active");
+  assert.equal(await activeName(page), "Cell 2", "the user's occurrence is still active");
   assert.equal(await page.ui(() => document.querySelector(".variant-table-row.selected").dataset.variantId), chosen, "and so is their replacement choice");
   assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Cell 2"], "the canvas did not move");
   assert.deepEqual(await rowNames(page), ["Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"], "the repaired occurrence left the list");
@@ -1468,20 +1482,20 @@ e2e("a Go to that answers late does not overwrite the background check's message
   });
 
   // Next sends a Go to (held) and the check, which answers first.
-  await page.click("#rail-next");
+  await page.click("#nav-next");
   await page.waitFor(() => window.figma.__harness.posted("check-result").length === 1, { inHost: true });
   const message = "CTA is still broken, but no longer reads as a missing variant. Rescan to see what changed.";
-  await page.waitFor((text) => document.getElementById("status").textContent === text, { args: [message] });
+  await page.waitFor((text) => Boolean(document.getElementById("notice")) && document.getElementById("notice").textContent.trim() === text, { args: [message] });
 
   const goTosBefore = await page.host(() => window.figma.__harness.posted("go-to-result").length);
   await page.host(() => window.figma.__harness.releasePageSwitches());
   await page.waitFor((count) => window.figma.__harness.posted("go-to-result").length > count, { inHost: true, args: [goTosBefore] });
   await sleep(50);
-  assert.equal(await statusText(page), message);
+  assert.equal(await noticeText(page), message);
 
-  // The next Go to the user asks for shows the count again.
-  await page.click("#rail-go-to");
-  await page.waitFor((text) => document.getElementById("status").textContent !== text, { args: [message] });
+  // The next Go to the user asks for clears it.
+  await page.click("#go-to");
+  await page.waitFor(() => !document.getElementById("notice"));
   assert.equal(await statusText(page), "6 missing variants");
 });
 
@@ -1490,16 +1504,16 @@ e2e("a Go to that answers late does not overwrite the background check's message
 e2e("after a mouse click, Space still marks the active occurrence done instead of pressing the button again", async () => {
   const page = await openPanel("basic");
   await scan(page);
-  const isActiveDone = () => page.ui(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  const isActiveDone = () => page.ui(() => Boolean(document.querySelector(".details-header .done-tag")));
 
-  // Click "Confirm swap" to arm it, then press Space meaning "mark done".
+  // Click "Swap instance" to arm it, then press Space meaning "mark done".
   await page.click("#repair");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
   await page.key("Space");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark Badge done" });
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")), { label: "Space to mark Badge done" });
   assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "Space did not apply the armed swap");
   await page.key("Space");
-  await page.waitFor(() => !document.querySelector(".active-rail-eyebrow").textContent.includes("Done"));
+  await page.waitFor(() => !Boolean(document.querySelector(".details-header .done-tag")));
 
   // Click a row, move on with N, then Space: the active occurrence is marked,
   // not the row that was clicked.
@@ -1507,16 +1521,16 @@ e2e("after a mouse click, Space still marks the active occurrence done instead o
   await page.key("n");
   await waitForActive(page, "CTA");
   await page.key("Space");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark CTA done" });
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")), { label: "Space to mark CTA done" });
   assert.equal(await isRowDone(page, "CTA"), true);
   assert.equal(await isRowDone(page, "Loose badge"), false);
 
   // Click "Next", then Space: marks done and stays put.
-  await page.click("#rail-next");
+  await page.click("#nav-next");
   await waitForActive(page, "Cell 1");
   await page.key("Space");
-  await page.waitFor(() => document.querySelector(".active-rail-eyebrow").textContent.includes("Done"), { label: "Space to mark Cell 1 done" });
-  assert.equal(await activeRailName(page), "Cell 1", "Space did not press Next again");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")), { label: "Space to mark Cell 1 done" });
+  assert.equal(await activeName(page), "Cell 1", "Space did not press Next again");
   assert.equal(await isActiveDone(), true);
 });
 
@@ -1558,4 +1572,187 @@ e2e("a Selection rescan that fails with nothing selected falls back to Current p
   assert.equal(await page.text(".launch-notice"), "Scan failed: Simulated Figma failure");
   assert.deepEqual(await selectionCard(page), { disabled: true, text: "0 selected", chosen: false });
   assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), false, "Current page can be scanned");
+});
+
+// The workspace redesign: specs/proposal-workspace-hierarchy.md.
+
+e2e("the details header names the active occurrence, its place in the queue, and where it is", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+
+  assert.equal(await activeName(page), "Badge");
+  assert.equal(await page.text(".details-position"), "1 of 6");
+  assert.equal(await page.text(".details-path"), "WIP / Card", "a layer still named after its set does not repeat the set");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".queue .details-title"))), false, "the queue does not describe the active occurrence a second time");
+
+  await page.click("#nav-next");
+  await waitForActive(page, "Loose badge");
+  assert.equal(await page.text(".details-position"), "2 of 6");
+
+  // Marked done: the header, the row, and the top bar all say so.
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
+  assert.equal(await page.text("#toggle-done"), "Mark not done");
+  assert.equal(await page.text("#done-count"), "1 marked done");
+  assert.equal(await isRowDone(page, "Loose badge"), true);
+});
+
+e2e("the details header's name brings the active row back into view", async () => {
+  const page = await openPanel("large");
+  await scan(page);
+  await toggleSubgroup(page, "Column");
+  await clickRow(page, "Cell 40");
+  await page.ui(() => {
+    document.getElementById("results").scrollTop = 0;
+  });
+  assert.equal(await activeRowInView(page), false, "the list is scrolled away from the active row");
+
+  await page.click("#reveal-active");
+  assert.equal(await activeRowInView(page), true);
+  assert.equal(await activeName(page), "Cell 40", "the active occurrence did not change");
+});
+
+e2e("rows that are all in one place say so once, above the list", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const group = (name) => page.ui((groupName) => {
+    const section = Array.from(document.querySelectorAll(".group")).find((candidate) => candidate.querySelector(".group-name").textContent.trim() === groupName);
+    const context = section.querySelector(".group-context");
+    return {
+      context: context ? context.textContent.trim() : null,
+      rowPlaces: Array.from(section.querySelectorAll(".result-row")).map((row) => (row.querySelector(".row-meta") ? row.querySelector(".row-meta").textContent.trim() : null))
+    };
+  }, name);
+
+  // Cell 1 to 3 all sit in WIP / Table.
+  assert.deepEqual(await group("Table cell"), { context: "WIP · Table", rowPlaces: [null, null, null] });
+  // Badge and Loose badge do not share a place, so each row keeps its own.
+  assert.deepEqual(await group("Badge"), { context: null, rowPlaces: ["WIP · Card", "WIP"] });
+});
+
+e2e("identical occurrences are told apart by their place in the queue", async () => {
+  const page = await openPanel("manyVariants");
+  await scan(page);
+
+  assert.deepEqual(await rowNames(page), ["Text blocks", "Text blocks", "Text blocks", "Text blocks", "Text blocks", "Text blocks", "Text blocks"]);
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".result-row .row-index")).map((index) => index.textContent.trim())),
+    ["1", "2", "3", "4", "5", "6", "7"]
+  );
+  assert.equal(await page.text(".group-context"), "Home · Body");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("collapse-all"))), false, "one group leaves nothing to collapse to");
+
+  await page.click("#nav-next");
+  await page.waitFor(() => document.querySelector(".details-position").textContent.trim() === "2 of 7");
+  assert.equal(await page.text(".result-row.selected .row-index"), "2", "the row and the header show the same number");
+});
+
+e2e("a long list of replacements shows the best matches and folds the rest", async () => {
+  const page = await openPanel("manyVariants");
+  await scan(page);
+  const candidates = () => page.ui(() => Array.from(document.querySelectorAll(".variant-table-row")).map((row) => row.getAttribute("title")));
+
+  assert.deepEqual(await missingVariantValues(page), [["Type", "Brand Heading"], ["Size", "sm"], ["Breakpoint", "Desktop"]]);
+  assert.equal(await page.text(".reference-row .tag"), "Missing value", "only the value that is gone is marked");
+  assert.equal(await page.ui(() => document.querySelectorAll(".reference-row .tag").length), 1);
+
+  // The two variants that keep the surviving Size and Breakpoint come first.
+  assert.deepEqual(await candidates(), ["Type=Heading, Size=sm, Breakpoint=Desktop", "Type=Paragraph, Size=sm, Breakpoint=Desktop"]);
+  assert.equal(await page.text(".variant-table-row.selected .suggested-tag"), "Suggested");
+  assert.equal(await page.text("#more-variants"), "14 more that change Size or Breakpoint");
+  assert.equal(await page.text("#decision-summary"), "Brand Heading → Heading");
+  await screenshot(page, "many-variants-folded");
+
+  // A value the swap would change is bold; one it keeps is not.
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".variant-table-row.selected .compare-cell")).map((cell) => cell.classList.contains("changed"))),
+    [true, false, false]
+  );
+
+  await page.click("#more-variants");
+  await page.waitFor(() => document.querySelectorAll(".variant-table-row").length === 16, { label: "the folded candidates to appear" });
+  assert.equal(await page.ui(() => document.getElementById("more-variants").getAttribute("aria-expanded")), "true");
+  assert.equal(await focusedControl(page), "more-variants", "the disclosure keeps focus");
+  await screenshot(page, "many-variants-unfolded");
+
+  await page.click('[role="radio"][title="Type=Paragraph, Size=md, Breakpoint=Mobile"]');
+  assert.equal(await page.text("#decision-summary"), "Type: Brand Heading → Paragraph · Size: sm → md · Breakpoint: Desktop → Mobile");
+
+  // Another occurrence starts folded again.
+  await page.click("#nav-next");
+  await page.waitFor(() => document.querySelector(".details-position").textContent.trim() === "2 of 7");
+  assert.equal((await candidates()).length, 2);
+});
+
+e2e("the missing variant and its replacements line up under one set of columns", async () => {
+  const page = await openPanel("manyVariants");
+  await scan(page);
+  await page.click("#more-variants");
+  await page.waitFor(() => document.querySelectorAll(".variant-table-row").length === 16);
+
+  // The left edge of each column, row by row: the header, the missing
+  // variant, then every candidate.
+  const edges = await page.ui(() => {
+    const left = (element) => Math.round(element.getBoundingClientRect().left);
+    const rows = [Array.from(document.querySelectorAll(".compare-head span")).slice(1, 4)];
+    for (const row of document.querySelectorAll(".reference-row, .variant-table-row")) {
+      rows.push(Array.from(row.querySelectorAll(".compare-cell")));
+    }
+    return rows.map((cells) => cells.map(left));
+  });
+  assert.equal(edges.length, 18);
+  for (const row of edges) {
+    assert.deepEqual(row, edges[0], "every row starts its columns where the header does");
+  }
+  assert.ok(edges[0][0] < edges[0][1] && edges[0][1] < edges[0][2], "three columns, left to right");
+});
+
+e2e("one button is filled at a time: the swap while there is work, Rescan once the queue is empty", async () => {
+  const page = await openPanel("slash");
+  await scan(page);
+  const filled = () => page.ui(() => Array.from(document.querySelectorAll("button.primary")).filter((button) => button.offsetParent !== null).map((button) => button.id));
+
+  assert.deepEqual(await filled(), ["repair"]);
+
+  await swapActive(page);
+  await page.waitFor(() => document.querySelectorAll(".result-row").length === 0, { label: "the repaired occurrence to leave the list" });
+  assert.deepEqual(await filled(), ["rescan"]);
+  assert.equal(await statusText(page), "0 missing variants");
+  assert.equal(await page.text(".details-empty h2"), "Nothing left to repair");
+  assert.equal(await noticeText(page), "Applied. Use Cmd+Z to undo.", "the undo guidance is still on screen");
+  await screenshot(page, "queue-empty-after-swap");
+});
+
+e2e("while a swap is armed the footer offers only Confirm and Cancel", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const footerButtons = () => page.ui(() => Array.from(document.querySelectorAll(".decision-actions button")).map((button) => button.textContent.trim()));
+
+  assert.deepEqual(await footerButtons(), ["Mark done", "Swap instance"]);
+  const before = await page.ui(() => Math.round(document.getElementById("repair").getBoundingClientRect().left));
+
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  assert.deepEqual(await footerButtons(), ["Cancel", "Confirm swap"]);
+  assert.equal(await page.ui(() => Math.round(document.getElementById("repair").getBoundingClientRect().left)), before, "the button did not move when it was armed");
+
+  await page.click("#cancel-swap");
+  await page.waitFor(() => !document.getElementById("cancel-swap"));
+  assert.deepEqual(await footerButtons(), ["Mark done", "Swap instance"]);
+});
+
+e2e("at its smallest size the panel stacks its panes and never scrolls as a whole", async () => {
+  const page = await openPanel("manyVariants");
+  await scan(page);
+  await page.host(() => window.figma.ui.resize(520, 420));
+  await page.waitFor(() => window.innerWidth === 520, { label: "the panel to resize" });
+  await sleep(100);
+
+  const overflow = await page.ui(() => {
+    const root = document.documentElement;
+    return { sideways: root.scrollWidth - root.clientWidth, down: root.scrollHeight - root.clientHeight };
+  });
+  assert.deepEqual(overflow, { sideways: 0, down: 0 });
+  assert.ok(await page.ui(() => document.getElementById("repair").getBoundingClientRect().bottom <= window.innerHeight), "the swap button is on screen");
+  await screenshot(page, "smallest-panel");
 });
