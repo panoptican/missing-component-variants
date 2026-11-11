@@ -18,21 +18,35 @@
     "BOOLEAN_OPERATION"
   ]);
 
+  // Figma's published values for the light theme. Only the variables the
+  // panel uses are listed.
   const LIGHT_THEME = `:root {
     --figma-color-bg: #ffffff;
     --figma-color-bg-secondary: #f5f5f5;
     --figma-color-bg-tertiary: #e6e6e6;
-    --figma-color-bg-hover: #f0f0f0;
+    --figma-color-bg-hover: #f5f5f5;
+    --figma-color-bg-pressed: #f5f5f5;
+    --figma-color-bg-selected: #e5f4ff;
+    --figma-color-bg-disabled: #d9d9d9;
     --figma-color-bg-brand: #0d99ff;
+    --figma-color-bg-brand-hover: #007be5;
+    --figma-color-bg-brand-pressed: #007be5;
     --figma-color-bg-warning: #ffcd29;
+    --figma-color-bg-warning-tertiary: #fff1c2;
     --figma-color-bg-danger: #f24822;
+    --figma-color-bg-danger-tertiary: #ffe2e0;
     --figma-color-text: rgba(0, 0, 0, 0.9);
-    --figma-color-text-secondary: rgba(0, 0, 0, 0.55);
+    --figma-color-text-secondary: rgba(0, 0, 0, 0.5);
     --figma-color-text-tertiary: rgba(0, 0, 0, 0.3);
+    --figma-color-text-disabled: rgba(0, 0, 0, 0.3);
     --figma-color-text-onbrand: #ffffff;
+    --figma-color-text-ondisabled: #ffffff;
     --figma-color-text-warning: #b86200;
     --figma-color-text-danger: #dc3412;
+    --figma-color-icon-secondary: rgba(0, 0, 0, 0.5);
     --figma-color-border: #e6e6e6;
+    --figma-color-border-selected: #0d99ff;
+    --figma-color-border-disabled: #e6e6e6;
     --figma-color-border-warning: #ffcd29;
     --figma-color-border-danger: #f24822;
   }`;
@@ -211,8 +225,13 @@
   }
 
   const builders = {
-    page(name, children) {
+    // `options.divider` sets the flag Figma gives a page it draws as a
+    // divider. Leave it out to build a page without the flag.
+    page(name, children, options) {
       const page = makeNode("PAGE", name, children);
+      if (options && options.divider) {
+        page.isPageDivider = true;
+      }
       let selection = [];
       Object.defineProperty(page, "selection", {
         get() {
@@ -426,6 +445,8 @@
         uiFrame.id = "plugin-ui";
         uiFrame.src = "/ui.html";
         uiFrame.style.border = "1px solid #ccc";
+        // Figma rounds the panel's corners; the resize grip is drawn to match.
+        uiFrame.style.borderRadius = "13px";
         setUiSize(options.width, options.height);
         // With `themeColors: true` Figma injects its color variables into the
         // panel. These are stand-ins for the light theme, for screenshots only.
