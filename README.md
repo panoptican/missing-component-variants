@@ -52,7 +52,7 @@ To click through the panel in a browser without Figma, serve the repo root and o
 python3 -m http.server 8123
 ```
 
-Then open `http://localhost:8123/tests/harness/index.html?scenario=basic`. Other scenarios are `large`, `manyVariants` and `slash`; add `&select=Card|Label` to start with layers selected.
+Then open `http://localhost:8123/tests/harness/index.html?scenario=basic`. Other scenarios are `large`, `manyPages`, `manyVariants` and `slash`; add `&select=Card|Label` to start with layers selected.
 
 To save a screenshot of each end-to-end test's final state into the ignored `qa/` folder:
 
