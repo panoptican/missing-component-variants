@@ -445,6 +445,8 @@
         uiFrame.id = "plugin-ui";
         uiFrame.src = "/ui.html";
         uiFrame.style.border = "1px solid #ccc";
+        // Figma rounds the panel's corners; the resize grip is drawn to match.
+        uiFrame.style.borderRadius = "13px";
         setUiSize(options.width, options.height);
         // With `themeColors: true` Figma injects its color variables into the
         // panel. These are stand-ins for the light theme, for screenshots only.
