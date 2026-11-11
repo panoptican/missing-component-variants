@@ -78,6 +78,29 @@
       return [wip, b.page("Components", [s.badge, s.tableCell, s.cta])];
     },
 
+    // Seven identical occurrences in one frame, of a set with sixteen
+    // variants. Only "Brand Heading" is gone: the Size and Breakpoint the
+    // deleted variant had still exist, so two candidates keep both and the
+    // other fourteen change at least one.
+    manyVariants() {
+      const variants = [];
+      for (const type of ["Heading", "Paragraph"]) {
+        for (const size of ["sm", "md", "lg", "xl"]) {
+          for (const breakpoint of ["Desktop", "Mobile"]) {
+            variants.push({ Type: type, Size: size, Breakpoint: breakpoint });
+          }
+        }
+      }
+      const textBlocks = b.componentSet("Text blocks", variants);
+      const orphan = b.orphanVariant("Text blocks/Brand Heading/sm/Desktop");
+      const blocks = [];
+      for (let index = 0; index < 7; index += 1) {
+        blocks.push(b.instance("Text blocks", { main: orphan }));
+      }
+      const home = b.page("Home", [b.frame("Body", blocks)]);
+      return [home, b.page("Components", [textBlocks])];
+    },
+
     // A missing variant occurrence nested inside a healthy instance. A scan
     // skips it there, unless the user selects it directly.
     nested() {
