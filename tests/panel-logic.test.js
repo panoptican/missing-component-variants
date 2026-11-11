@@ -131,3 +131,55 @@ test("a background check resolves an occurrence only when the layer is healthy o
   assert.equal(verdict({ ok: true, present: true, classification: "missing-main-component" }), "broken");
   assert.equal(verdict({ ok: false, error: "Boom" }), "error");
 });
+
+function sibling(id) {
+  return { id, name: id, variantProperties: {} };
+}
+
+function tierIds(tiers) {
+  return { top: plain(tiers.top).map((variant) => variant.id), rest: plain(tiers.rest).map((variant) => variant.id), folded: tiers.folded };
+}
+
+test("replacement candidates are tiered by match: the best first, the rest after, in set order", () => {
+  const siblings = [sibling("a"), sibling("b"), sibling("c"), sibling("d")];
+  const tiers = PanelLogic.tierCandidates(siblings, { a: 1, b: 2, c: 0, d: 2 }, "b");
+
+  assert.deepEqual(tierIds(tiers), { top: ["b", "d"], rest: ["a", "c"], folded: false });
+  assert.deepEqual(siblings.map((variant) => variant.id), ["a", "b", "c", "d"], "the list it was given is left alone");
+});
+
+test("the suggested candidate leads its tier even when the set lists it later", () => {
+  // The main thread breaks ties by the set's default variant, which need not
+  // be the first one in the set.
+  const tiers = PanelLogic.tierCandidates([sibling("a"), sibling("b"), sibling("c")], { a: 2, b: 2, c: 1 }, "b");
+
+  assert.deepEqual(tierIds(tiers), { top: ["b", "a"], rest: ["c"], folded: false });
+});
+
+test("when nothing matches there are no tiers: every candidate, in set order, none folded", () => {
+  const many = ["a", "b", "c", "d", "e", "f", "g", "h"].map(sibling);
+
+  assert.deepEqual(tierIds(PanelLogic.tierCandidates(many, {}, null)), { top: ["a", "b", "c", "d", "e", "f", "g", "h"], rest: [], folded: false });
+  assert.deepEqual(tierIds(PanelLogic.tierCandidates(many, { a: 0, b: 0 }, null)).rest, []);
+});
+
+test("a long list folds its lower tier away; a short one shows everything", () => {
+  const seven = ["a", "b", "c", "d", "e", "f", "g"].map(sibling);
+  const six = seven.slice(0, 6);
+
+  assert.equal(PanelLogic.tierCandidates(seven, { a: 2, b: 1 }, "a").folded, true);
+  assert.equal(PanelLogic.tierCandidates(six, { a: 2, b: 1 }, "a").folded, false);
+  // Nothing below the best tier: there is nothing to fold.
+  assert.equal(PanelLogic.tierCandidates(seven, { a: 1, b: 1, c: 1, d: 1, e: 1, f: 1, g: 1 }, "a").folded, false);
+});
+
+test("the lower tier is ordered by match too, and a candidate with no score counts as zero", () => {
+  const tiers = PanelLogic.tierCandidates([sibling("a"), sibling("b"), sibling("c"), sibling("d")], { a: 0, b: 3, d: 1 }, "b");
+
+  assert.deepEqual(tierIds(tiers), { top: ["b"], rest: ["d", "a", "c"], folded: false });
+});
+
+test("an occurrence with no sibling variants has empty tiers", () => {
+  assert.deepEqual(tierIds(PanelLogic.tierCandidates([], {}, null)), { top: [], rest: [], folded: false });
+  assert.deepEqual(tierIds(PanelLogic.tierCandidates(undefined, undefined, null)), { top: [], rest: [], folded: false });
+});

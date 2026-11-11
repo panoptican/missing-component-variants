@@ -140,7 +140,9 @@ test("repair workflow UI requires explicit confirmation and handles post-swap re
   // rather than window.confirm so the prompt lives inside the plugin chrome.
   assert.doesNotMatch(uiSource, /window\.confirm/);
   assert.match(uiSource, /state\.pendingSwap/);
-  assert.match(uiSource, /Apply swap to /);
+  // Two presses: "Swap instance" arms it, "Confirm swap" applies it.
+  assert.match(uiSource, />Swap instance<\/button>/);
+  assert.match(uiSource, />Confirm swap<\/button>/);
   assert.match(uiSource, /id="cancel-swap"/);
   assert.match(uiSource, /type: "repair-occurrence"/);
   assert.match(uiSource, /type === "repair-result"/);
@@ -154,7 +156,7 @@ test("active occurrence defaults to the suggested replacement without bypassing 
   assert.ok(uiSource.includes("state.selectedVariantId = item && item.suggestedVariantId ? item.suggestedVariantId : null;"));
   assert.ok(uiSource.includes("selectSuggestedVariantForActive();"));
   assert.match(uiSource, /state\.pendingSwap = null/);
-  assert.match(uiSource, /return `<button class="primary" id="repair">Confirm swap<\/button>`/);
+  assert.match(uiSource, /return `\$\{toggleDone\}<button class="primary swap-button" id="repair" type="button">Swap instance<\/button>`/);
 });
 
 test("queue workflow UI moves immediately and auto-checks the previous occurrence in the background", () => {
@@ -176,15 +178,16 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
   assert.doesNotMatch(uiSource, /class="skip-note"/);
 });
 
-test("long-list UI keeps selected work anchored with direct rail actions", () => {
-  assert.match(uiSource, /class="active-rail"/);
-  assert.match(uiSource, /aria-label="Selected item"/);
-  assert.match(uiSource, /class="active-rail-eyebrow"/);
-  assert.match(uiSource, /id="rail-go-to"/);
-  assert.match(uiSource, /id="rail-toggle-done"/);
-  assert.match(uiSource, /id="rail-previous"/);
-  assert.match(uiSource, /id="rail-next"/);
-  assert.match(uiSource, /id="topbar-collapse-all"/);
+test("the active occurrence is described once, in the details pane, with its actions", () => {
+  // The details pane does not scroll with the list, so its header keeps the
+  // active occurrence in view. The list no longer repeats it in a rail.
+  assert.doesNotMatch(uiSource, /active-rail/);
+  assert.match(uiSource, /<div class="details-header">/);
+  assert.match(uiSource, /id="go-to"/);
+  assert.match(uiSource, /id="nav-previous"/);
+  assert.match(uiSource, /id="nav-next"/);
+  assert.match(uiSource, /id="toggle-done"/);
+  assert.match(uiSource, /id="collapse-all"/);
   assert.match(uiSource, /aria-live="polite"/);
 });
 
@@ -197,17 +200,16 @@ test("large result groups are chunked by missing signature or parent context", (
   assert.match(uiSource, /collapseAllGroups/);
 });
 
-test("active details use a compact body with footer confirmation", () => {
-  assert.doesNotMatch(uiSource, /<div class="details-header">/);
+test("active details use a header, a scrolling body, and a footer for the decision", () => {
+  assert.match(uiSource, /renderDetailsHeader\(item\)/);
   assert.match(uiSource, /details-body/);
   assert.match(uiSource, /details-footer/);
-  assert.match(uiSource, /grid-template-rows: minmax\(0, 1fr\) auto/);
   assert.match(uiSource, /renderConfirmSwapRow\(item\)/);
 });
 
 test("workspace defaults to a larger details pane and supports dragging the split", () => {
-  assert.match(uiSource, /resultsWidth: 42/);
-  assert.match(uiSource, /grid-template-columns: minmax\(240px, var\(--results-width, 42%\)\) 6px minmax\(320px, 1fr\)/);
+  assert.match(uiSource, /resultsWidth: 30/);
+  assert.match(uiSource, /grid-template-columns: minmax\(220px, var\(--results-width, 30%\)\) 1px minmax\(320px, 1fr\)/);
   assert.match(uiSource, /id="panel-splitter"/);
   assert.match(uiSource, /setupPanelSplitter/);
   assert.match(uiSource, /cursor: col-resize/);
@@ -219,15 +221,14 @@ test("scan options resets result state before returning to launch", () => {
   assert.match(uiSource, /state\.scanStatus = "idle"/);
 });
 
-test("result rows use quieter neutral chips while details retain explicit warning rows", () => {
+test("result rows use quieter neutral chips while the details mark only what is missing", () => {
   assert.match(uiSource, /class="row-chip/);
   assert.match(uiSource, /row-chip\.warning::before/);
   assert.match(uiSource, /row-chip\.danger::before/);
-  assert.match(uiSource, /missing-variant-row \$\{tone\}/);
-  assert.match(uiSource, /missing-variant-row::before/);
-  assert.match(uiSource, /grid-template-columns: minmax\(132px, 168px\) minmax\(0, 1fr\) 112px/);
-  assert.match(uiSource, /width: 2px/);
-  assert.match(uiSource, /background: var\(--figma-color-bg-secondary\)/);
+  assert.match(uiSource, /class="compare-row reference-row"/);
+  assert.match(uiSource, /\.tag\.warning/);
+  assert.match(uiSource, /\.tag\.danger/);
+  assert.match(uiSource, /chip\.status === "ok"\n\s+\? ""/);
 });
 
 test("unknown dimensions are translated for designer-facing labels", () => {
@@ -239,8 +240,8 @@ test("unknown dimensions are translated for designer-facing labels", () => {
 test("results groups are collapsible and missing dimensions are visually called out", () => {
   assert.match(uiSource, /collapsedGroups/);
   assert.match(uiSource, /data-group-name/);
-  assert.match(uiSource, /renderMissingVariantRows/);
-  assert.match(uiSource, /missing-variant-row/);
+  assert.match(uiSource, /renderReferenceRow/);
+  assert.match(uiSource, /reference-row/);
   assert.match(uiSource, /Missing property/);
   assert.match(uiSource, /Missing value/);
   assert.match(uiSource, /missing-dimension/);
@@ -259,27 +260,28 @@ test("whole-file checklist includes select all and deselect all controls", () =>
   assert.match(uiSource, /id="deselect-all-pages"/);
   assert.match(uiSource, /Select all/);
   assert.match(uiSource, /Deselect all/);
-  assert.match(uiSource, /state\.selectedPageIds = new Set\(state\.launch\.pages\.map/);
+  // Select all ticks the pages a scan can cover, not the dividers between them.
+  assert.match(uiSource, /state\.selectedPageIds = new Set\(scannablePages\(\)\.map/);
 });
 
 test("launch screen removes redundant chrome and gives the page picker room", () => {
   const codeSource = fs.readFileSync(path.join(__dirname, "../code.js"), "utf8");
   assert.match(uiSource, /\.app\.launch-mode \.topbar,\n\s+\.app\.loading-mode \.topbar \{\n\s+display: none;/);
-  assert.match(uiSource, /grid-template-rows: auto auto minmax\(0, auto\) auto;/);
-  assert.match(uiSource, /min-height: 220px;/);
-  assert.match(uiSource, /max-height: min\(320px, calc\(100vh - 330px\)\)/);
-  assert.match(uiSource, /\.launch-footer \{\n\s+position: sticky;\n\s+bottom: 0;/);
+  // The page list takes the height the panel has left, and the footer sits
+  // along the bottom, so the panel is one size with and without the list.
+  assert.match(uiSource, /\.page-list \{\n\s+flex: 1 1 0;\n\s+min-height: 0;\n\s+overflow: auto;/);
+  assert.match(uiSource, /\.launch-footer \{[^}]*margin-top: auto;/);
   assert.match(uiSource, /align-content: start;/);
   assert.match(uiSource, /requestLaunchResize/);
   assert.match(uiSource, /windowSize\.launchHeight/);
-  assert.match(uiSource, /minHeight: 420/);
-  assert.match(uiSource, /launchWidth: 560/);
-  assert.match(uiSource, /launchHeight: 440/);
-  assert.match(uiSource, /defaultWidth: 1040/);
-  assert.match(uiSource, /defaultHeight: 760/);
+  assert.match(uiSource, /minHeight: 360/);
+  assert.match(uiSource, /launchWidth: 800/);
+  assert.match(uiSource, /launchHeight: 480/);
+  assert.match(uiSource, /defaultWidth: 800/);
+  assert.match(uiSource, /defaultHeight: 480/);
   assert.match(uiSource, /launchScanSummary/);
-  assert.match(codeSource, /PLUGIN_SIZE = \{ width: 560, height: 440 \}/);
-  assert.match(codeSource, /MIN_PLUGIN_SIZE = \{ width: 520, height: 420 \}/);
+  assert.match(codeSource, /PLUGIN_SIZE = \{ width: 800, height: 480 \}/);
+  assert.match(codeSource, /MIN_PLUGIN_SIZE = \{ width: 520, height: 360 \}/);
 });
 
 test("startup shows only a dedicated loading screen before launch state arrives", () => {
@@ -295,9 +297,9 @@ test("scan startup stays on the dedicated loading screen until completion", () =
   assert.match(uiSource, /state\.loadingDetail = "Checking instances before results appear\."/);
   assert.ok(uiSource.includes(`if (message.type === "scan-progress") {
         appendFindings(message.payload.findings);`));
-  assert.ok(uiSource.includes(`status.textContent = state.loadingDetail;
-        render();
-      }`));
+  // Progress is drawn on the loading screen. The top bar is hidden while a
+  // scan runs, so nothing is written to it.
+  assert.doesNotMatch(uiSource, /status\.textContent = state\.loadingDetail/);
   assert.match(uiSource, /state\.loadingDetail = `Scanning \$\{message\.payload\.rootIndex\}/);
 });
 

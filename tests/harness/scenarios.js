@@ -78,6 +78,54 @@
       return [wip, b.page("Components", [s.badge, s.tableCell, s.cta])];
     },
 
+    // Seven identical occurrences in one frame, of a set with sixteen
+    // variants. Only "Brand Heading" is gone: the Size and Breakpoint the
+    // deleted variant had still exist, so two candidates keep both and the
+    // other fourteen change at least one.
+    manyVariants() {
+      const variants = [];
+      for (const type of ["Heading", "Paragraph"]) {
+        for (const size of ["sm", "md", "lg", "xl"]) {
+          for (const breakpoint of ["Desktop", "Mobile"]) {
+            variants.push({ Type: type, Size: size, Breakpoint: breakpoint });
+          }
+        }
+      }
+      const textBlocks = b.componentSet("Text blocks", variants);
+      const orphan = b.orphanVariant("Text blocks/Brand Heading/sm/Desktop");
+      const blocks = [];
+      for (let index = 0; index < 7; index += 1) {
+        blocks.push(b.instance("Text blocks", { main: orphan }));
+      }
+      const home = b.page("Home", [b.frame("Body", blocks)]);
+      return [home, b.page("Components", [textBlocks])];
+    },
+
+    // A file organized the way design files often are: pages grouped under
+    // empty pages that Figma draws as dividers. "***" carries Figma's divider
+    // flag. The first "---" is empty but has no flag, so it is a divider by
+    // its name alone. The last "---" has a frame on it, so it is a real page.
+    manyPages() {
+      const s = sets();
+      const home = b.page("Home", [
+        b.frame("Hero", [b.instance("Badge", { main: b.orphanVariant("Badge/sm/Pill") })])
+      ]);
+      return [
+        b.page("Index", []),
+        b.page("---", []),
+        b.page("Templates", []),
+        home,
+        b.page("Pricing", []),
+        b.page("Work in progress", []),
+        b.page("***", [], { divider: true }),
+        b.page("Tokens", []),
+        b.page("Brand assets", []),
+        b.page("Icons", []),
+        b.page("---", [b.frame("Notes", [])]),
+        b.page("Components", [s.badge, s.tableCell, s.cta])
+      ];
+    },
+
     // A missing variant occurrence nested inside a healthy instance. A scan
     // skips it there, unless the user selects it directly.
     nested() {

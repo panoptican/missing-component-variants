@@ -356,3 +356,62 @@ Pre-submission blockers:
 - Replace the development manifest id `missing-component-variants` with the real Figma-generated plugin id before publishing.
 - Complete final Figma Desktop manual QA from `specs/community-launch.md` and record exact file names/results here.
 - Create the 128 x 128 icon, 1920 x 1080 thumbnail, carousel media, and optional playground file using public or synthetic content only.
+
+## 2026-11-10 workspace hierarchy and UI3 pass
+
+Built the changes in `specs/proposal-workspace-hierarchy.md` in place, in `ui.html`. `code.js` is unchanged.
+
+What changed in the panel:
+
+- The "Selected item" rail is gone from the list. The details pane has a header instead: the layer name, where it is, its place in the queue, previous and next, and `Go to layer`. The name scrolls the list back to the active row.
+- The missing variant and its replacements are one table under shared columns. Only a value that is gone is tagged.
+- Replacements are ordered by match. A set with more than six variants folds its lower tier behind one line; a smaller set shows it under "Other variants". A value the swap would change is bold.
+- The footer says what the swap changes, then offers it. The two presses read `Swap instance`, then `Confirm swap`. Messages about the last action (`Applied. Use Cmd+Z to undo.`, failures) appear in the footer, not the top bar.
+- One filled button at a time: the swap while there is work, `Rescan` once the queue is empty.
+- Queue rows are one line with their queue position. A place every row in a group shares is written once under the group header.
+- The top bar leads with the count. Excluded and nested counts are pinned under the list.
+- Type, control sizes, radii and spacing follow Figma's UI3 (11px on a 16px line, 24px controls and rows). The workspace opens at 880 by 760 with the list at 30%.
+
+Automated checks:
+
+- `npm test` passed with 130 tests: 50 source and logic tests, 78 end-to-end tests in headless Chrome, and 2 tests of the test driver. Six of the logic tests and nine of the end-to-end tests are new.
+- `node --check code.js` and `node --check tests/core.test.js` passed.
+- The new end-to-end tests cover the details header, the shared place under a group header, queue positions on identical rows, folding and unfolding replacements, column alignment across the header, the missing variant and all sixteen candidates, the single filled button, the armed footer, and the panel at 520 by 420 with no page scrollbars.
+- A new harness scenario, `manyVariants`, reproduces the case the redesign started from: seven identical occurrences of a sixteen-variant set.
+
+Screenshots, from `SCREENSHOTS=qa/workspace-hierarchy/after node --test tests/e2e.test.js`:
+
+- Before: `qa/workspace-hierarchy/before/`, taken from the same tests before the change.
+- After: `qa/workspace-hierarchy/after/`.
+
+Not verified:
+
+- Nothing was run inside Figma Desktop. The harness cannot confirm how the real theme variables, the real undo history or a real file behave.
+- Dark theme was checked only against approximate values (`dark-approx-*.png`), which shows the layout holds and no color is hard-coded, not that Figma's real dark values read well. The warning and danger tints need a look in Figma.
+- Keyboard order was not walked by hand after the controls moved. The existing keyboard tests pass.
+- `emil-color` and `emil-surfaces` were not run, so the color and surface choices are still the provisional ones in the proposal.
+
+## 2026-11-10 scan options follow-up
+
+Changes Jason asked for after running the redesign in Figma Desktop.
+
+- The panel is 800 by 480 on every screen: scan options, the page list and the workspace. It was 560 by 440, 560 by 760 and 880 by 760. The smallest size it can be dragged to is now 520 by 360. The page list takes the height that is left and scrolls inside it, so scan options is the same size with and without the list.
+- On scan options, `Select all` and `Deselect all` sit above the list on the left. The page count is under the list on the left. What `Start scan` will do, or why it cannot, is directly beside the button. With pages ticked that text now reads `Ready to scan 3 pages`, because the count is on the same row.
+- A page that Figma draws as a divider is drawn as a divider in the page list. It cannot be ticked and is not counted. `code.js` marks a page as a divider when Figma's `isPageDivider` is true, or when the page is empty and its name is only hyphens, en dashes, em dashes, asterisks or spaces. The name check is there because Figma's documentation for the flag does not list hyphens.
+- The footer caption in the workspace is shorter, "This instance only. Overrides kept where Figma can.", so it stays on one line at the new width.
+- The height is 480 because that is the smallest at which Jason's real case fits the details pane without scrolling: five best matches, the fold line and the raw name need 314px, and 480 leaves 317. At 400 the pane has 237; at 540 it has 377.
+- The loading screen holds still. The counts and the place being scanned are separate lines, each one line tall and cut short with an ellipsis, so a long page or layer name no longer wraps the text and moves the Cancel button. The block is centered in the panel; it used to sit at the top.
+- A button marked `hidden` is no longer drawn. The redesign's button style overrode the browser's rule for `hidden`, so the first loading screen, before scan options, would have shown a Cancel button with nothing to cancel.
+- The resize grip is an arc that follows the panel's rounded corner. Figma rounds the panel by 13px, measured from a screenshot of the plugin running. The arc shares that corner's center and sits 4px inside it.
+
+Automated checks:
+
+- `npm test` passed with 135 tests. Five end-to-end tests are new: dividers in the page list, where the three pieces of text sit, the page list fitting the panel, the shape and place of the resize grip, and the Cancel button staying put while the progress text changes.
+- `node --check code.js`, `node --check tests/core.test.js` and `git diff --check` passed.
+- A new harness scenario, `manyPages`, has a flagged divider, an empty page named `---`, and a page named `---` with a frame on it, which stays a page.
+
+Screenshots: `qa/scan-options/before/` and `qa/scan-options/after/`.
+
+Not verified:
+
+- Not yet run in Figma Desktop with these changes. In particular, whether Figma's `isPageDivider` is true for a page named with hyphens was not checked in a real file; the name check covers it either way.
