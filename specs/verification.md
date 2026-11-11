@@ -390,4 +390,3 @@ Not verified:
 - Dark theme was checked only against approximate values (`dark-approx-*.png`), which shows the layout holds and no color is hard-coded, not that Figma's real dark values read well. The warning and danger tints need a look in Figma.
 - Keyboard order was not walked by hand after the controls moved. The existing keyboard tests pass.
 - `emil-color` and `emil-surfaces` were not run, so the color and surface choices are still the provisional ones in the proposal.
-
