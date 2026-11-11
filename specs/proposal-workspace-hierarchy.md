@@ -302,7 +302,7 @@ If Jason prefers to migrate: do it in the same pass as the redesign so the new p
 ## What was built differently
 
 - The tags on the missing variant keep the existing words, "Missing value" and "Missing property", not "Deleted" and "Property removed". A value that is gone may have been renamed, not deleted, and the existing words were already in use.
-- The footer caption reads "Swaps this instance only, keeping overrides where Figma can." The draft's "Keeps overrides" promised more than the README does.
+- The footer caption reads "This instance only. Overrides kept where Figma can." The draft's "Keeps overrides" promised more than the README does.
 - A set with six variants or fewer shows every candidate, with the lower tier under "Other variants". Folding two or three rows behind a disclosure would hide more than it saves.
 - Row chips and variant names keep Figma's own `Property=Value` form.
 - Group headers keep the word "done" ("0/7 done"). A bare "0/7" does not say what is being counted.
