@@ -361,7 +361,7 @@ e2e("Start scan is disabled with no pages ticked, and the footer says what to do
 
   await page.click("#select-all-pages");
   await page.waitFor(() => !document.getElementById("start-scan").disabled);
-  assert.equal(await page.text("#launch-summary"), "3 pages selected");
+  assert.equal(await page.text("#launch-summary"), "Ready to scan 3 pages");
 });
 
 // #24
@@ -387,7 +387,7 @@ e2e("ticking a single page updates the counts at once and keeps focus on the che
 
   await page.click(".page-option:nth-of-type(1) input");
   assert.equal(await page.text(".page-list-count"), "2/3 pages selected");
-  assert.equal(await page.text("#launch-summary"), "2 pages selected");
+  assert.equal(await page.text("#launch-summary"), "Ready to scan 2 pages");
   assert.ok(await page.ui(() => document.activeElement === document.querySelector(".page-option:nth-of-type(1) input")), "focus stays on the checkbox");
 
   await page.click(".page-option:nth-of-type(2) input");
@@ -1184,19 +1184,17 @@ async function resizeWithKeys(page, keys) {
 }
 
 // #46
-e2e("until the user resizes the panel, the plugin sizes it for each screen", async () => {
+e2e("the panel is one size on every screen until the user resizes it", async () => {
   const page = await openPanel("basic");
-  assert.deepEqual(await panelSize(page), { width: 560, height: 440 });
+  assert.deepEqual(await panelSize(page), { width: 800, height: 480 });
 
   await chooseScope(page, "whole-file");
-  await page.waitFor(() => window.figma.__harness.uiSize.height === 760, { inHost: true });
-  assert.deepEqual(await panelSize(page), { width: 560, height: 760 }, "room for the page list");
+  await sleep(50);
+  assert.deepEqual(await panelSize(page), { width: 800, height: 480 }, "the page list fits in the same panel");
 
   await chooseScope(page, "current-page");
-  await page.waitFor(() => window.figma.__harness.uiSize.height === 440, { inHost: true });
-
   await scan(page);
-  assert.deepEqual(await panelSize(page), { width: 880, height: 760 }, "the workspace opens at its default size");
+  assert.deepEqual(await panelSize(page), { width: 800, height: 480 }, "the workspace opens at the same size");
 });
 
 // #46
@@ -1204,7 +1202,7 @@ e2e("Rescan keeps a panel size the user chose", async () => {
   const page = await openPanel("basic");
   await scan(page);
   const chosen = await resizeWithKeys(page, ["ArrowRight", "ArrowRight", "ArrowDown"]);
-  assert.deepEqual(chosen, { width: 928, height: 784 });
+  assert.deepEqual(chosen, { width: 848, height: 504 });
 
   await rescan(page);
   assert.deepEqual(await panelSize(page), chosen);
@@ -1214,7 +1212,7 @@ e2e("Rescan keeps a panel size the user chose", async () => {
 e2e("scope changes and Start scan keep a panel size the user chose on scan options", async () => {
   const page = await openPanel("basic");
   const chosen = await resizeWithKeys(page, ["ArrowRight", "ArrowDown", "ArrowDown"]);
-  assert.deepEqual(chosen, { width: 584, height: 488 });
+  assert.deepEqual(chosen, { width: 824, height: 528 });
 
   await chooseScope(page, "whole-file");
   await sleep(50);
@@ -1744,7 +1742,7 @@ e2e("while a swap is armed the footer offers only Confirm and Cancel", async () 
 e2e("at its smallest size the panel stacks its panes and never scrolls as a whole", async () => {
   const page = await openPanel("manyVariants");
   await scan(page);
-  await page.host(() => window.figma.ui.resize(520, 420));
+  await page.host(() => window.figma.ui.resize(520, 360));
   await page.waitFor(() => window.innerWidth === 520, { label: "the panel to resize" });
   await sleep(100);
 
@@ -1789,4 +1787,50 @@ e2e("pages that Figma draws as dividers are dividers in the page list, not pages
   await waitForWorkspace(page);
   assert.equal(await page.host(() => window.figma.__harness.received("start-scan")[0].payload.pageIds.length), 10, "the scan is asked for the ten pages only");
   assert.deepEqual(await rowNames(page), ["Badge"]);
+});
+
+e2e("scan options puts the page buttons above the list, the count below it, and the reason beside Start scan", async () => {
+  const page = await openPanel("manyPages");
+  await chooseScope(page, "whole-file");
+  await page.click("#deselect-all-pages");
+  await page.waitFor(() => document.getElementById("start-scan").disabled);
+
+  const layout = await page.ui(() => {
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const list = box(".page-list");
+    const selectAll = box("#select-all-pages");
+    const count = box(".page-list-count");
+    const summary = box("#launch-summary");
+    const start = box("#start-scan");
+    return {
+      // Above the list, starting at its left edge.
+      buttonsAboveList: selectAll.bottom <= list.top && Math.abs(selectAll.left - list.left) <= 8,
+      // Below the list, on the left.
+      countBelowList: count.top >= list.bottom && Math.abs(count.left - list.left) <= 1,
+      // On the button's row, ending just before it.
+      reasonBesideButton: summary.right <= start.left && start.left - summary.right <= 16 && Math.abs((summary.top + summary.bottom) / 2 - (start.top + start.bottom) / 2) <= 2,
+      countAndButtonShareARow: Math.abs((count.top + count.bottom) / 2 - (start.top + start.bottom) / 2) <= 2
+    };
+  });
+  assert.deepEqual(layout, { buttonsAboveList: true, countBelowList: true, reasonBesideButton: true, countAndButtonShareARow: true });
+  assert.equal(await page.text(".page-list-count"), "0/10 pages selected");
+  assert.equal(await page.text("#launch-summary"), "Choose at least one page to scan.");
+  await screenshot(page, "scan-options-no-pages");
+});
+
+e2e("the page list takes the height the panel has left and scrolls inside it", async () => {
+  const page = await openPanel("manyPages");
+  await chooseScope(page, "whole-file");
+  await sleep(50);
+
+  const fit = await page.ui(() => {
+    const root = document.documentElement;
+    const list = document.querySelector(".page-list");
+    return {
+      pageOverflow: [root.scrollWidth - root.clientWidth, root.scrollHeight - root.clientHeight],
+      startScanOnScreen: document.getElementById("start-scan").getBoundingClientRect().bottom <= window.innerHeight,
+      listScrolls: list.scrollHeight > list.clientHeight
+    };
+  });
+  assert.deepEqual(fit, { pageOverflow: [0, 0], startScanOnScreen: true, listScrolls: true });
 });
