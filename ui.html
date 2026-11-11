@@ -6,8 +6,37 @@
   <style>
     :root {
       color-scheme: light dark;
-      font-family: Inter, Helvetica, Arial, sans-serif;
-      font-size: 12px;
+      /* Sizes, spaces and radii follow Figma's current UI (UI3). The names
+         match base.css in @create-figma-plugin/ui, so moving to that library
+         later is a swap of values, not a redesign. Colors come from the
+         --figma-color-* variables Figma injects for the user's theme. */
+      --font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-family-code: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --font-size-11: 11px;
+      --line-height-16: calc(16 / 11);
+      --font-weight-regular: 400;
+      --font-weight-bold: 600;
+      --space-4: 4px;
+      --space-6: 6px;
+      --space-8: 8px;
+      --space-12: 12px;
+      --space-16: 16px;
+      --space-20: 20px;
+      --space-24: 24px;
+      --border-radius-4: 4px;
+      --border-radius-6: 6px;
+      /* Buttons and list rows share one height. */
+      --control-height: 24px;
+      /* The details pane's content stops growing here, so the values being
+         compared stay within a short eye span on a wide panel. */
+      --details-measure: 600px;
+      font-family: var(--font-family);
+      font-size: var(--font-size-11);
+      font-weight: var(--font-weight-regular);
+      line-height: var(--line-height-16);
+      font-synthesis: none;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
     }
 
     * {
@@ -20,23 +49,54 @@
       color: var(--figma-color-text);
     }
 
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+
     button,
     input {
       font: inherit;
     }
 
+    input[type="checkbox"] {
+      margin: 0;
+      accent-color: var(--figma-color-bg-brand);
+    }
+
     button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-4);
+      height: var(--control-height);
       border: 1px solid var(--figma-color-border);
-      border-radius: 6px;
-      padding: 7px 10px;
-      background: var(--figma-color-bg);
+      border-radius: var(--border-radius-6);
+      padding: 0 var(--space-8);
+      background: transparent;
       color: var(--figma-color-text);
+      white-space: nowrap;
       cursor: pointer;
     }
 
+    button:hover {
+      background: var(--figma-color-bg-hover);
+    }
+
+    button:active {
+      background: var(--figma-color-bg-pressed, var(--figma-color-bg-hover));
+    }
+
     button:disabled {
+      border-color: var(--figma-color-border-disabled, var(--figma-color-border));
+      background: transparent;
+      color: var(--figma-color-text-disabled, var(--figma-color-text-tertiary));
       cursor: not-allowed;
-      opacity: 0.45;
+    }
+
+    button svg {
+      flex: none;
     }
 
     button:focus-visible,
@@ -46,15 +106,58 @@
       outline-offset: 2px;
     }
 
+    /* The one filled button on a screen: the next step. */
     .primary {
-      border-color: var(--figma-color-bg-brand);
+      border-color: transparent;
       background: var(--figma-color-bg-brand);
       color: var(--figma-color-text-onbrand);
     }
 
+    .primary:hover {
+      background: var(--figma-color-bg-brand-hover, var(--figma-color-bg-brand));
+    }
+
+    .primary:active {
+      background: var(--figma-color-bg-brand-pressed, var(--figma-color-bg-brand));
+    }
+
+    .primary:disabled {
+      border-color: transparent;
+      background: var(--figma-color-bg-disabled, var(--figma-color-bg-tertiary));
+      color: var(--figma-color-text-ondisabled, var(--figma-color-text-tertiary));
+    }
+
+    .primary[aria-disabled="true"] {
+      cursor: progress;
+    }
+
+    /* Buttons with no outline: low-stakes actions beside something else. */
+    .quiet,
+    .link,
+    .icon-button {
+      border-color: transparent;
+    }
+
+    .link {
+      color: var(--figma-color-text-secondary);
+    }
+
+    .link:hover {
+      color: var(--figma-color-text);
+    }
+
+    .icon-button {
+      flex: none;
+      width: var(--control-height);
+      padding: 0;
+    }
+
     .danger {
-      border-color: var(--figma-color-border-danger);
       color: var(--figma-color-text-danger);
+    }
+
+    .muted {
+      color: var(--figma-color-text-secondary);
     }
 
     .visually-hidden {
@@ -64,6 +167,31 @@
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
+    }
+
+    /* A short label on a value or a row. The word carries the meaning; the
+       tint only backs it up, so the text stays in the primary color. */
+    .tag,
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      flex: none;
+      height: 16px;
+      border-radius: var(--border-radius-4);
+      padding: 0 var(--space-4);
+      background: var(--figma-color-bg-tertiary);
+      color: var(--figma-color-text);
+      font-weight: var(--font-weight-regular);
+      white-space: nowrap;
+    }
+
+    .tag.warning,
+    .badge.warning {
+      background: var(--figma-color-bg-warning-tertiary, var(--figma-color-bg-tertiary));
+    }
+
+    .tag.danger {
+      background: var(--figma-color-bg-danger-tertiary, var(--figma-color-bg-tertiary));
     }
 
     .app {
@@ -90,24 +218,42 @@
     .topbar {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: var(--space-8);
       min-width: 0;
-      padding: 10px 12px;
+      min-height: 40px;
+      padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
       border-bottom: 1px solid var(--figma-color-border);
-      background: var(--figma-color-bg-secondary);
+    }
+
+    .topbar-summary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0 var(--space-8);
+      min-width: 0;
+      margin-right: auto;
+    }
+
+    /* How much is left: the headline of the workspace. */
+    .status {
+      font-weight: var(--font-weight-bold);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .topbar-done {
+      color: var(--figma-color-text-secondary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .topbar-done:empty {
+      display: none;
     }
 
     .topbar-actions {
       display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .status {
-      margin-left: auto;
-      min-width: 120px;
-      color: var(--figma-color-text-secondary);
-      text-align: right;
+      flex: none;
+      gap: var(--space-4);
     }
 
     .resize-grip {
@@ -117,9 +263,15 @@
       width: 22px;
       height: 22px;
       border: 0;
+      border-radius: 0;
       padding: 0;
       background: transparent;
       cursor: nwse-resize;
+    }
+
+    .resize-grip:hover,
+    .resize-grip:active {
+      background: transparent;
     }
 
     .resize-grip::after {
@@ -143,15 +295,15 @@
     .launch {
       display: grid;
       grid-template-rows: auto auto minmax(0, auto) auto;
-      gap: 16px;
+      gap: var(--space-16);
       max-width: 640px;
       min-height: 0;
-      padding: 22px;
+      padding: var(--space-20);
     }
 
     .launch h1 {
-      margin: 0;
-      font-size: 18px;
+      font-size: 13px;
+      font-weight: var(--font-weight-bold);
     }
 
     .loading-screen {
@@ -164,31 +316,29 @@
     .loading-panel {
       display: grid;
       justify-items: center;
-      gap: 12px;
+      gap: var(--space-12);
       max-width: 320px;
       color: var(--figma-color-text-secondary);
       text-align: center;
     }
 
     .loading-spinner {
-      width: 32px;
-      height: 32px;
-      border: 3px solid var(--figma-color-border);
+      width: 24px;
+      height: 24px;
+      border: 2px solid var(--figma-color-border);
       border-top-color: var(--figma-color-bg-brand);
       border-radius: 50%;
       animation: spin 0.8s linear infinite;
     }
 
     .loading-title {
-      margin: 0;
       color: var(--figma-color-text);
-      font-size: 14px;
-      font-weight: 600;
+      font-size: inherit;
+      font-weight: var(--font-weight-bold);
     }
 
     .loading-copy {
-      margin: 0;
-      line-height: 1.4;
+      text-wrap: pretty;
     }
 
     @keyframes spin {
@@ -199,74 +349,73 @@
 
     .launch-header {
       display: grid;
-      gap: 4px;
+      gap: var(--space-4);
     }
 
     .scope-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
+      gap: var(--space-8);
     }
 
     .scope-card {
       display: grid;
-      gap: 4px;
-      min-height: 82px;
+      gap: var(--space-4);
+      height: auto;
+      min-height: 72px;
       align-content: start;
-      padding: 10px;
-      border: 1px solid var(--figma-color-border);
-      border-radius: 8px;
-      background: var(--figma-color-bg-secondary);
+      justify-content: normal;
+      padding: var(--space-8);
       text-align: left;
+      white-space: normal;
+    }
+
+    .scope-card > :first-child {
+      font-weight: var(--font-weight-bold);
     }
 
     .scope-card.selected {
-      border-color: var(--figma-color-bg-brand);
-      box-shadow: inset 0 0 0 1px var(--figma-color-bg-brand);
+      border-color: var(--figma-color-border-selected, var(--figma-color-bg-brand));
+      background: var(--figma-color-bg-selected, var(--figma-color-bg-secondary));
     }
 
     .page-list {
       display: grid;
-      gap: 6px;
+      gap: var(--space-6);
       min-height: 220px;
       max-height: min(320px, calc(100vh - 330px));
       overflow: auto;
-      padding: 10px;
+      padding: var(--space-8);
       border: 1px solid var(--figma-color-border);
-      border-radius: 8px;
-      background: var(--figma-color-bg-secondary);
+      border-radius: var(--border-radius-6);
     }
 
     .page-list-actions {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      margin-bottom: 6px;
+      gap: var(--space-6);
     }
 
     .page-list-count {
       color: var(--figma-color-text-secondary);
-      font-size: 11px;
+      font-variant-numeric: tabular-nums;
     }
 
     .page-list-actions button {
-      padding: 4px 8px;
       border-color: transparent;
-      background: transparent;
       color: var(--figma-color-text-secondary);
     }
 
     .page-list-actions button:hover {
-      background: var(--figma-color-bg-tertiary);
       color: var(--figma-color-text);
     }
 
-    .page-option,
-    .row-main {
+    .page-option {
       display: flex;
-      align-items: flex-start;
-      gap: 8px;
+      align-items: center;
+      gap: var(--space-8);
+      min-height: var(--control-height);
     }
 
     .launch-footer {
@@ -275,14 +424,14 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding-top: 4px;
+      gap: var(--space-12);
+      padding-top: var(--space-4);
       background: var(--figma-color-bg);
     }
 
     .launch-footer-text {
       display: grid;
-      gap: 4px;
+      gap: var(--space-4);
       min-width: 0;
     }
 
@@ -290,145 +439,110 @@
       color: var(--figma-color-text-danger);
     }
 
+    /* The workspace: the queue on the left, one occurrence on the right. */
     .workspace {
       display: grid;
-      grid-template-columns: minmax(240px, var(--results-width, 42%)) 6px minmax(320px, 1fr);
+      grid-template-columns: minmax(220px, var(--results-width, 30%)) 1px minmax(320px, 1fr);
       height: 100%;
       min-height: 0;
     }
 
-    .results,
+    .queue,
     .details {
-      min-height: 0;
-      overflow: auto;
-    }
-
-    .results {
+      display: flex;
+      flex-direction: column;
       min-width: 0;
+      min-height: 0;
     }
 
+    /* A hairline to look at, with a wider strip around it to grab. */
     .panel-splitter {
-      width: 6px;
-      border: 0;
-      border-left: 1px solid var(--figma-color-border);
-      border-right: 1px solid var(--figma-color-border);
-      border-radius: 0;
-      padding: 0;
-      background: var(--figma-color-bg-secondary);
+      position: relative;
+      z-index: 2;
+      width: 1px;
+      background: var(--figma-color-border);
       cursor: col-resize;
+      touch-action: none;
+    }
+
+    .panel-splitter::before {
+      content: "";
+      position: absolute;
+      inset: 0 -4px;
     }
 
     .panel-splitter:hover,
     .panel-splitter:focus-visible,
     .panel-splitter.dragging {
       background: var(--figma-color-bg-brand);
+      box-shadow: 0 0 0 1px var(--figma-color-bg-brand);
     }
 
-    .active-rail {
-      position: sticky;
-      top: 0;
-      z-index: 3;
-      display: grid;
-      gap: 6px;
-      padding: 9px 10px;
-      border-bottom: 1px solid var(--figma-color-border);
-      background: var(--figma-color-bg);
-    }
-
-    .active-rail-eyebrow {
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--figma-color-text-secondary);
-    }
-
-    .active-rail-title {
+    .queue-toolbar {
       display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      font-weight: 600;
-    }
-
-    .icon-text-button {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      color: var(--figma-color-text);
-    }
-
-    .icon-text-button svg {
       flex: none;
-    }
-
-    .icon-text-button.is-done {
-      background: var(--figma-color-bg-brand);
-      border-color: var(--figma-color-bg-brand);
-      color: var(--figma-color-text-onbrand);
-    }
-
-    .active-rail-summary {
-      min-width: 0;
-      overflow: hidden;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-8);
+      padding: var(--space-8) var(--space-8) 0 var(--space-12);
       color: var(--figma-color-text-secondary);
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
 
-    .active-rail-actions {
+    .results {
       display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
+      flex: 1 1 0;
+      flex-direction: column;
+      gap: var(--space-8);
+      min-height: 0;
+      overflow: auto;
+      padding: var(--space-8) var(--space-4);
     }
 
-    .active-rail .link.hidden {
-      display: none;
+    .group,
+    .subgroup {
+      display: grid;
+      flex: none;
+      gap: 1px;
+      min-width: 0;
     }
 
-    .group {
-      border-bottom: 1px solid var(--figma-color-border);
+    /* Group headers and rows are buttons drawn as list rows: no outline, text
+       from the left, a rounded fill that sits in from the pane's edge. */
+    .group-header,
+    .subgroup-header,
+    .result-row,
+    .more-variants {
+      width: 100%;
+      height: auto;
+      min-height: var(--control-height);
+      border-color: transparent;
+      justify-content: flex-start;
+      text-align: left;
+    }
+
+    .group-header:focus-visible,
+    .subgroup-header:focus-visible,
+    .result-row:focus-visible,
+    .variant-table-row:focus-visible,
+    .more-variants:focus-visible {
+      outline-offset: -2px;
+    }
+
+    .group-header,
+    .subgroup-header {
+      padding: 0 var(--space-8) 0 var(--space-4);
     }
 
     .group-header {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px 4px 4px;
-      background: var(--figma-color-bg-secondary);
-      font-weight: 600;
-    }
-
-    button.group-header {
-      width: 100%;
-      border: 0;
-      border-radius: 0;
-      color: var(--figma-color-text);
-      text-align: left;
-    }
-
-    button.group-header:hover {
-      background: var(--figma-color-bg-hover);
+      font-weight: var(--font-weight-bold);
     }
 
     .subgroup-header {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      width: 100%;
-      padding: 3px 10px 3px 4px;
-      border: 0;
-      border-top: 1px solid var(--figma-color-border);
-      border-radius: 0;
-      background: var(--figma-color-bg);
-      color: var(--figma-color-text-secondary);
-      text-align: left;
+      padding-left: var(--space-24);
     }
 
-    .subgroup-header:hover {
-      background: var(--figma-color-bg-hover);
-    }
-
+    .group-name,
     .subgroup-title {
       min-width: 0;
       overflow: hidden;
@@ -436,26 +550,14 @@
       white-space: nowrap;
     }
 
-    .subgroup-header .progress {
-      margin-left: auto;
-      white-space: nowrap;
-    }
-
     .group-caret {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 24px;
-      height: 24px;
-      flex: 0 0 24px;
-      border-radius: 3px;
-      color: var(--figma-color-text-secondary);
-    }
-
-    .group-header:hover .group-caret,
-    .subgroup-header:hover .group-caret {
-      background: var(--figma-color-bg-secondary);
-      color: var(--figma-color-text);
+      flex: none;
+      width: 16px;
+      height: 16px;
+      color: var(--figma-color-icon-secondary, var(--figma-color-text-secondary));
     }
 
     .group-caret svg {
@@ -467,71 +569,96 @@
       transform: rotate(-90deg);
     }
 
-    .group-header .progress {
+    .progress {
+      flex: none;
       margin-left: auto;
       color: var(--figma-color-text-secondary);
-      font-weight: 400;
+      font-weight: var(--font-weight-regular);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    /* Where a group's rows are, when they are all in the same place. Said
+       once here instead of on every row. */
+    .group-context {
+      min-width: 0;
+      overflow: hidden;
+      padding: 0 var(--space-8) var(--space-4) var(--space-24);
+      color: var(--figma-color-text-secondary);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .subgroup .group-context {
+      padding-left: 44px;
     }
 
     .result-row {
-      display: grid;
-      gap: 5px;
-      width: 100%;
-      padding: 9px 10px;
-      border: 0;
-      border-radius: 0;
-      border-top: 1px solid var(--figma-color-border);
-      background: transparent;
-      text-align: left;
+      gap: var(--space-8);
+      padding: 0 var(--space-8) 0 var(--space-20);
     }
 
-    .result-row {
-      scroll-margin-top: var(--active-rail-height, 0px);
+    .subgroup .result-row {
+      padding-left: 40px;
     }
 
-    .result-row.selected {
-      background: var(--figma-color-bg-secondary);
-      box-shadow: inset 2px 0 0 var(--figma-color-bg-brand);
+    .result-row.selected,
+    .result-row.selected:hover {
+      background: var(--figma-color-bg-selected, var(--figma-color-bg-secondary));
     }
 
     .result-row.done {
-      opacity: 0.62;
+      color: var(--figma-color-text-secondary);
+    }
+
+    /* The occurrence's place in the queue, or a check once it is done. */
+    .row-index {
+      display: inline-flex;
+      flex: none;
+      justify-content: flex-end;
+      /* Never narrower than the check that replaces the number. */
+      min-width: max(16px, var(--index-width, 1ch));
+      color: var(--figma-color-text-secondary);
+      font-variant-numeric: tabular-nums;
     }
 
     .row-title {
+      flex: 0 1 auto;
       min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-meta {
+      flex: 1 1 0;
+      min-width: 0;
+      overflow: hidden;
+      color: var(--figma-color-text-secondary);
+      text-overflow: ellipsis;
     }
 
     .row-chips {
       display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-    }
-
-    .row-chips .chip {
-      font-size: 11px;
-      padding: 1px 6px;
+      flex: 0 1 auto;
+      gap: var(--space-8);
+      min-width: 0;
+      overflow: hidden;
     }
 
     .row-chip {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      max-width: 100%;
-      border: 1px solid var(--figma-color-border);
-      border-radius: 999px;
-      padding: 1px 6px;
-      background: var(--figma-color-bg);
+      gap: var(--space-4);
       color: var(--figma-color-text-secondary);
     }
 
     .row-chip::before {
       content: "";
+      flex: none;
       width: 5px;
       height: 5px;
       border-radius: 50%;
       background: var(--figma-color-text-secondary);
-      flex: 0 0 auto;
     }
 
     .row-chip.warning::before {
@@ -542,403 +669,439 @@
       background: var(--figma-color-text-danger);
     }
 
-    .row-meta,
-    .muted {
-      color: var(--figma-color-text-secondary);
+    .result-row .badge {
+      margin-left: auto;
     }
 
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      border-radius: 999px;
-      padding: 2px 7px;
-      background: var(--figma-color-bg-tertiary);
+    .empty {
+      display: grid;
+      gap: var(--space-4);
+      padding: var(--space-4) var(--space-8);
       color: var(--figma-color-text-secondary);
+      text-wrap: pretty;
+    }
+
+    /* What the scan left out. Pinned under the list: it is a note about the
+       scan, not another result. */
+    .diagnostics-footer {
+      display: grid;
+      flex: none;
+      gap: var(--space-4);
+      max-height: 40%;
+      overflow: auto;
+      padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
+      border-top: 1px solid var(--figma-color-border);
+      color: var(--figma-color-text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .diagnostics-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-8);
+    }
+
+    .diagnostics-table {
+      display: grid;
+      gap: var(--space-4);
+    }
+
+    .diagnostics-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-8);
+      color: var(--figma-color-text);
+      text-wrap: pretty;
+    }
+
+    /* Details: what the occurrence is, the comparison, then the decision. */
+    .details-header {
+      display: grid;
+      flex: none;
+      gap: var(--space-4);
+      padding: var(--space-8) max(var(--space-8), calc(100% - var(--details-measure))) var(--space-8) var(--space-12);
+      border-bottom: 1px solid var(--figma-color-border);
+    }
+
+    .details-heading,
+    .details-location {
+      display: flex;
+      align-items: center;
+      gap: var(--space-8);
+      min-width: 0;
+      min-height: var(--control-height);
+    }
+
+    /* Pulled left by the button's own padding, so the name lines up with the
+       text under it. */
+    .details-title {
+      min-width: 0;
+      margin-left: calc(var(--space-4) * -1);
+      font-size: inherit;
+      font-weight: var(--font-weight-bold);
+    }
+
+    /* The name is also the way back to the occurrence's row in the list. */
+    .title-button {
+      display: block;
+      max-width: 100%;
+      overflow: hidden;
+      border-color: transparent;
+      padding: 0 var(--space-4);
+      font-weight: inherit;
+      text-overflow: ellipsis;
+    }
+
+    .details-position {
+      flex: none;
+      margin-left: auto;
+      color: var(--figma-color-text-secondary);
+      font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
 
-    .badge.warning {
-      background: var(--figma-color-bg-warning);
-      color: var(--figma-color-text-warning);
+    .details-nav {
+      display: flex;
+      flex: none;
     }
 
-    .details {
-      display: grid;
-      grid-template-rows: minmax(0, 1fr) auto;
-      overflow: hidden;
+    .details-path {
+      display: -webkit-box;
       min-width: 0;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+
+    .details-location button {
+      flex: none;
+      margin-left: auto;
     }
 
     .details-body {
-      padding-top: 12px;
-    }
-
-    .details h2 {
-      margin: 0 0 6px;
-      font-size: 15px;
-    }
-
-    .section {
-      display: grid;
-      gap: 8px;
-      margin-top: 14px;
-    }
-
-    .section h3 {
-      margin: 0;
-      color: var(--figma-color-text-secondary);
-      font-size: 11px;
-      letter-spacing: 0;
-      text-transform: uppercase;
-    }
-
-    .chip-list,
-    .button-row {
       display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
+      flex: 1 1 0;
+      flex-direction: column;
+      gap: var(--space-16);
+      min-height: 0;
+      overflow: auto;
+      padding: var(--space-12) max(var(--space-4), calc(100% - var(--details-measure) - var(--space-4))) var(--space-12) var(--space-4);
     }
 
-    .chip {
-      display: inline-flex;
-      gap: 4px;
-      max-width: 100%;
-      border-radius: 999px;
-      padding: 3px 7px;
-      background: var(--figma-color-bg-tertiary);
-    }
-
-    .chip.warning {
-      background: var(--figma-color-bg-warning-secondary, var(--figma-color-bg-tertiary));
-      color: var(--figma-color-text);
-    }
-
-    .chip.danger {
-      background: var(--figma-color-bg-danger-secondary, var(--figma-color-bg-tertiary));
-      color: var(--figma-color-text);
-    }
-
-    .missing-variant-list {
+    .details-empty {
       display: grid;
-      gap: 6px;
+      flex: 1 1 0;
+      align-content: start;
+      gap: var(--space-4);
+      padding: var(--space-12);
     }
 
-    .missing-variant-row {
-      position: relative;
+    .details-empty h2 {
+      font-size: inherit;
+      font-weight: var(--font-weight-bold);
+    }
+
+    .details-empty p {
+      color: var(--figma-color-text-secondary);
+      text-wrap: pretty;
+    }
+
+    /* The comparison: the missing variant on the first row, the candidates to
+       replace it below, all under one set of columns. Without subgrid each
+       row lays out its own equal columns, which still line up. */
+    .compare,
+    .variant-table {
       display: grid;
-      grid-template-columns: minmax(132px, 168px) minmax(0, 1fr) 112px;
-      gap: 4px 8px;
-      align-items: start;
-      overflow: hidden;
-      padding: 7px 8px 7px 12px;
-      border: 1px solid var(--figma-color-border);
-      border-radius: 6px;
-      background: var(--figma-color-bg-secondary);
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 2px;
+      min-width: 0;
     }
 
-    .missing-variant-row::before {
-      content: "";
-      position: absolute;
-      inset: 0 auto 0 0;
-      width: 2px;
-      background: var(--figma-color-border);
-    }
-
-    .missing-variant-row.warning {
-      border-color: var(--figma-color-border-warning, var(--figma-color-border));
-      background: var(--figma-color-bg-secondary);
-      color: var(--figma-color-text);
-    }
-
-    .missing-variant-row.warning::before {
-      background: var(--figma-color-bg-warning, var(--figma-color-border-warning, var(--figma-color-border)));
-    }
-
-    .missing-variant-row.danger {
-      border-color: var(--figma-color-border-danger, var(--figma-color-border));
-      background: var(--figma-color-bg-secondary);
-      color: var(--figma-color-text);
-    }
-
-    .missing-variant-row.danger::before {
-      background: var(--figma-color-bg-danger, var(--figma-color-border-danger, var(--figma-color-border)));
-    }
-
-    .missing-variant-name {
-      font-weight: 600;
-      color: var(--figma-color-text-secondary);
-      word-break: break-word;
-    }
-
-    .missing-variant-value {
-      color: var(--figma-color-text);
-      word-break: break-word;
-    }
-
-    .missing-variant-status {
-      justify-self: end;
-      padding: 2px 6px;
-      border-radius: 999px;
-      background: var(--figma-color-bg-tertiary);
-      color: var(--figma-color-text-secondary);
-      font-size: 11px;
-      line-height: 1.3;
-      text-align: center;
-      white-space: nowrap;
-    }
-
-    .missing-variant-status.warning {
-      background: var(--figma-color-bg-secondary);
-      color: var(--figma-color-text);
-    }
-
-    .missing-variant-status.danger {
-      background: var(--figma-color-bg-secondary);
-      color: var(--figma-color-text);
-    }
-
-    .missing-variant-note {
+    .compare > *,
+    .variant-table > * {
       grid-column: 1 / -1;
-      color: var(--figma-color-text-secondary);
-      font-size: 11px;
+      min-width: 0;
     }
 
-    @media (max-width: 640px) {
-      .missing-variant-row {
-        grid-template-columns: minmax(100px, 124px) minmax(0, 1fr) 98px;
+    .compare-caption,
+    .compare-divider {
+      padding: 0 var(--space-8);
+      color: var(--figma-color-text-secondary);
+    }
+
+    .compare-caption + .compare-caption,
+    .compare-row + .compare-caption,
+    .compare-divider {
+      margin-top: var(--space-12);
+    }
+
+    .compare-row {
+      display: grid;
+      grid-template-columns: 16px repeat(var(--compare-count, 1), minmax(0, 1fr)) 72px;
+      column-gap: var(--space-16);
+      align-items: center;
+      min-height: var(--control-height);
+      border-radius: var(--border-radius-6);
+      padding: var(--space-4) var(--space-8);
+    }
+
+    @supports (grid-template-columns: subgrid) {
+      /* The edge columns include the rows' own side padding. */
+      .compare {
+        grid-template-columns: 24px repeat(var(--compare-count, 1), minmax(40px, auto)) minmax(80px, 1fr);
+        column-gap: var(--space-16);
+      }
+
+      .variant-table,
+      .compare-row {
+        grid-template-columns: subgrid;
       }
     }
 
-    .no-match-note {
-      margin: 0;
-      padding: 7px 8px;
-      border: 1px solid var(--figma-color-border-warning, var(--figma-color-border));
-      border-radius: 6px;
-      background: var(--figma-color-bg-secondary);
-    }
-
-    .variant-list {
-      display: grid;
-      gap: 8px;
-    }
-
-    .variant-option {
-      display: grid;
-      gap: 8px;
-      padding: 8px;
-      border: 1px solid var(--figma-color-border);
-      border-radius: 8px;
-      background: var(--figma-color-bg-secondary);
-    }
-
-    .variant-option.selected {
-      border-color: var(--figma-color-bg-brand);
-    }
-
-    .variant-table {
-      display: grid;
-      gap: 4px;
-    }
-
-    .variant-table-header,
-    .variant-table-row {
-      display: grid;
-      grid-template-columns: var(--variant-cols, auto 1fr auto);
-      gap: 8px;
-      align-items: center;
-    }
-
-    .variant-table-header {
-      padding: 4px 8px;
-      color: var(--figma-color-text-secondary);
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-
-    button.variant-table-row {
-      padding: 7px 8px;
-      border: 1px solid var(--figma-color-border);
-      border-radius: 6px;
-      background: var(--figma-color-bg-secondary);
-      text-align: left;
-      color: var(--figma-color-text);
-      cursor: pointer;
-    }
-
-    button.variant-table-row.selected {
-      border-color: var(--figma-color-bg-brand);
-      box-shadow: inset 0 0 0 1px var(--figma-color-bg-brand);
-    }
-
-    .variant-radio {
-      width: 12px;
-      height: 12px;
-      border: 1.5px solid var(--figma-color-text-secondary);
-      border-radius: 50%;
-      display: inline-block;
-      box-sizing: border-box;
-    }
-
-    button.variant-table-row.selected .variant-radio {
-      border-color: var(--figma-color-bg-brand);
-      box-shadow: inset 0 0 0 2px var(--figma-color-bg-brand);
-      background: var(--figma-color-bg);
-    }
-
-    .variant-score {
-      justify-self: end;
-      white-space: nowrap;
+    .compare-head {
+      min-height: 20px;
+      padding-top: 0;
+      padding-bottom: 0;
       color: var(--figma-color-text-secondary);
     }
 
-    .variant-score .star {
-      color: var(--figma-color-text-warning);
-    }
-
-    .variant-cell-text {
+    .compare-head span {
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
-    .details-header {
-      display: grid;
-      gap: 4px;
-      padding: 12px 12px 10px;
-      border-bottom: 1px solid var(--figma-color-border);
-      background: var(--figma-color-bg);
+    /* The missing variant: a fixed reference, not one of the choices. */
+    .reference-row {
+      background: var(--figma-color-bg-secondary);
     }
 
-    .details-header .crumb {
-      font-size: 11px;
+    /* Figma's icon-warning is a bright yellow meant for filled icons. These
+       are outlines, so they take the darker text color to stay visible. */
+    .row-mark {
+      display: inline-flex;
+      justify-content: center;
+      color: var(--figma-color-text-warning);
     }
 
-    .details-header h2 {
-      margin: 0;
-      font-size: 15px;
+    .row-mark.danger {
+      color: var(--figma-color-text-danger);
     }
 
-    .details-header .progress {
-      font-size: 11px;
+    .compare-cell {
+      display: flex;
+      align-items: center;
+      gap: var(--space-6);
+      min-width: 0;
     }
 
-    .details-header .button-row {
-      margin-top: 8px;
+    .cell-value {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
-    .details-body {
-      min-height: 0;
-      overflow: auto;
-      padding: 0 12px 14px;
+    /* Emphasis means change: a value that differs from the missing variant's
+       is bold, a value that stays the same is not. */
+    .compare-cell.changed .cell-value {
+      font-weight: var(--font-weight-bold);
     }
 
-    .details-footer {
-      display: grid;
-      gap: 6px;
-      padding: 10px 12px 12px;
-      border-top: 1px solid var(--figma-color-border);
-      background: var(--figma-color-bg);
+    .compare-cell.none {
+      color: var(--figma-color-text-secondary);
+    }
+
+    .compare-end {
+      display: flex;
+      min-width: 0;
+    }
+
+    .variant-table-row {
+      height: auto;
+      border-color: transparent;
+      justify-content: normal;
+      text-align: left;
+    }
+
+    .variant-table-row.selected,
+    .variant-table-row.selected:hover {
+      background: var(--figma-color-bg-selected, var(--figma-color-bg-secondary));
+    }
+
+    .variant-radio {
+      justify-self: center;
+      width: 12px;
+      height: 12px;
+      border: 1px solid var(--figma-color-icon-secondary, var(--figma-color-text-secondary));
+      border-radius: 50%;
+    }
+
+    .variant-table-row.selected .variant-radio {
+      border: 4px solid var(--figma-color-bg-brand);
+      background: var(--figma-color-text-onbrand);
+    }
+
+    .more-variants {
+      width: fit-content;
+      margin-top: var(--space-4);
+      padding: 0 var(--space-8) 0 var(--space-4);
+      color: var(--figma-color-text-secondary);
+    }
+
+    .more-variants:hover {
+      color: var(--figma-color-text);
+    }
+
+    .no-match-note,
+    .notice {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--space-8);
+      border-radius: var(--border-radius-6);
+      padding: var(--space-6) var(--space-8);
+      background: var(--figma-color-bg-secondary);
+      overflow-wrap: anywhere;
+      text-wrap: pretty;
+    }
+
+    .no-match-note,
+    .notice.warning {
+      background: var(--figma-color-bg-warning-tertiary, var(--figma-color-bg-secondary));
+    }
+
+    .no-match-note {
+      margin-bottom: var(--space-4);
+    }
+
+    .notice.danger {
+      background: var(--figma-color-bg-danger-tertiary, var(--figma-color-bg-secondary));
+    }
+
+    .no-match-note svg,
+    .notice svg {
+      flex: none;
+    }
+
+    .no-match-note svg,
+    .notice.warning svg {
+      color: var(--figma-color-text-warning);
+    }
+
+    .notice.danger svg {
+      color: var(--figma-color-text-danger);
     }
 
     .raw-orphan {
-      margin-top: 4px;
-      font-size: 11px;
+      padding: 0 var(--space-8);
+      color: var(--figma-color-text-secondary);
     }
 
     .raw-orphan summary {
+      width: fit-content;
+      border-radius: var(--border-radius-4);
       cursor: pointer;
-      color: var(--figma-color-text-secondary);
       user-select: none;
     }
 
     .raw-orphan code {
       display: block;
-      margin-top: 4px;
-      padding: 6px 8px;
+      margin-top: var(--space-4);
+      border-radius: var(--border-radius-4);
+      padding: var(--space-6) var(--space-8);
       background: var(--figma-color-bg-secondary);
-      border-radius: 4px;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    .confirm-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .primary:disabled {
-      background: var(--figma-color-bg-tertiary);
-      border-color: var(--figma-color-border);
-      color: var(--figma-color-text-tertiary);
-      opacity: 1;
-    }
-
-    .link {
-      border: 0;
-      background: transparent;
-      padding: 4px 6px;
-      color: var(--figma-color-text-secondary);
-      text-decoration: underline;
-      cursor: pointer;
-    }
-
-    .link:hover {
       color: var(--figma-color-text);
+      font-family: var(--font-family-code);
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
     }
 
-    .diagnostics-footer {
+    /* The decision: what the swap will change, then the buttons. The right
+       padding keeps the buttons clear of the panel's resize grip. */
+    .details-footer {
       display: grid;
-      gap: 6px;
-      padding: 8px 10px;
+      flex: none;
+      gap: var(--space-8);
+      padding: var(--space-8) max(var(--space-24), calc(100% - var(--details-measure))) var(--space-12) var(--space-12);
       border-top: 1px solid var(--figma-color-border);
-      color: var(--figma-color-text-secondary);
-      font-size: 11px;
     }
 
-    .diagnostics-footer .diagnostics-header {
+    #notice-slot:empty {
+      display: none;
+    }
+
+    .decision {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      gap: var(--space-8) var(--space-12);
+      min-width: 0;
     }
 
-    .diagnostics-table {
+    .decision-text {
       display: grid;
-      gap: 4px;
+      flex: 1 1 160px;
+      min-width: 0;
     }
 
-    .diagnostics-row {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 8px;
-      padding: 4px 6px;
-      background: var(--figma-color-bg-secondary);
-      border-radius: 4px;
+    .decision-summary {
+      overflow-wrap: anywhere;
     }
 
-    .empty {
-      padding: 18px;
+    .decision-summary.pending,
+    .decision-caption {
       color: var(--figma-color-text-secondary);
+    }
+
+    .decision-caption {
+      text-wrap: pretty;
+    }
+
+    .decision-actions {
+      display: flex;
+      flex: none;
+      gap: var(--space-8);
+      margin-left: auto;
+    }
+
+    /* One width for every label it carries, so arming a swap does not move
+       the button out from under the pointer. */
+    .swap-button {
+      min-width: 104px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .group-caret svg {
+        transition: none;
+      }
+
+      .loading-spinner {
+        animation-duration: 2.4s;
+      }
     }
 
     @media (max-width: 540px) {
-      .workspace,
       .scope-grid {
         grid-template-columns: 1fr;
       }
 
-      .results {
-        border-right: 0;
-        border-bottom: 1px solid var(--figma-color-border);
+      .workspace {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 2fr) 1px minmax(0, 3fr);
       }
 
-      .status {
-        width: 100%;
-        margin-left: 0;
-        text-align: left;
+      /* Stacked, the panes share the width and there is nothing to drag.
+         The grab strip would also reach past the panel's edge. */
+      .panel-splitter {
+        width: auto;
+        cursor: default;
+      }
+
+      .panel-splitter::before {
+        display: none;
       }
     }
   </style>
@@ -946,11 +1109,13 @@
 <body>
   <div class="app">
     <header class="topbar">
+      <!-- Not a live region. What changes here that matters is spoken
+           through #announcer instead. -->
+      <div class="topbar-summary">
+        <span class="status" id="status"></span>
+        <span class="topbar-done" id="done-count"></span>
+      </div>
       <div class="topbar-actions" id="topbar-actions"></div>
-      <!-- Not a live region. It is rewritten on every scan progress update,
-           which a screen reader would read out each time. What matters here
-           is spoken through #announcer instead. -->
-      <div class="status" id="status">Loading...</div>
     </header>
     <main id="main"></main>
     <button class="resize-grip" id="resize-grip" type="button" title="Drag, or use the arrow keys, to resize" aria-label="Resize panel"></button>
@@ -1157,13 +1322,14 @@
     const topbarActions = document.getElementById("topbar-actions");
     const resizeGrip = document.getElementById("resize-grip");
     const announcer = document.getElementById("announcer");
+    const doneCountLabel = document.getElementById("done-count");
 
     const windowSize = {
       minWidth: 520,
       minHeight: 420,
       launchWidth: 560,
       launchHeight: 440,
-      defaultWidth: 1040,
+      defaultWidth: 880,
       defaultHeight: 760,
       maxWidth: 1200,
       maxHeight: 900,
@@ -1211,11 +1377,15 @@
       statusHeldThroughGoTo: 0,
       diagnosticsExpanded: false,
       rawOrphanOpen: false,
-      resultsWidth: 42
+      // The message about the last swap, check, or Go to: { text, tone }.
+      notice: null,
+      // The occurrence whose lower tier of replacements the user unfolded.
+      moreVariantsFor: null,
+      resultsWidth: 30
     };
 
     // How wide the results pane may be, as a percentage of the workspace.
-    const RESULTS_WIDTH = { min: 28, max: 64, keyStep: 2 };
+    const RESULTS_WIDTH = { min: 20, max: 60, keyStep: 2 };
 
     // A redraw rebuilds the controls, so focus is carried over by something
     // that survives it: the control's id, or the data attribute that names its
@@ -1230,8 +1400,8 @@
 
     // A held key counts as one press. Enter repeats while it is held, and each
     // repeat presses the focused button again. Focus survives a redraw, so
-    // holding Enter on "Confirm swap" would arm it, apply it, and carry on down
-    // the queue. Checked first, before any other key handling.
+    // holding Enter on "Swap instance" would arm it, apply it, and carry on
+    // down the queue. Checked first, before any other key handling.
     document.addEventListener("keydown", (event) => {
       const target = event.target instanceof Element ? event.target : null;
       if (event.repeat && event.key === "Enter" && target && target.closest("button, summary, [role='separator']")) {
@@ -1285,7 +1455,6 @@
         const nodeLabel = message.payload.currentNodeName ? ` / ${message.payload.currentNodeName}` : "";
         state.loadingTitle = "Loading instances";
         state.loadingDetail = `Scanning ${message.payload.rootIndex}/${message.payload.rootCount}: ${message.payload.currentRootName}${nodeLabel} / ${formatCount(message.payload.scannedCount)} candidate${message.payload.scannedCount === 1 ? "" : "s"} checked`;
-        status.textContent = state.loadingDetail;
         render();
       }
 
@@ -1296,7 +1465,6 @@
         state.diagnostics = message.payload.diagnostics;
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
         selectSuggestedVariantForActive();
-        status.textContent = findingsStatusText();
         expandActiveContainers();
         render({ revealActive: true });
         announce(`Scan complete. ${findingsStatusText()}.`);
@@ -1316,7 +1484,6 @@
           state.scanStatus = "complete";
           state.scanPartial = true;
           selectSuggestedVariantForActive();
-          status.textContent = findingsStatusText();
           expandActiveContainers();
         }
         render({ revealActive: true });
@@ -1332,13 +1499,14 @@
 
       if (message.type === "go-to-result") {
         if (message.payload.ok) {
-          // An answer to a Go to that was already under way when a held
-          // message was written must not replace it a moment later.
+          // The user has moved on, so the message about the last action
+          // goes. An answer to a Go to that was already under way when a held
+          // message was written must not clear it a moment later.
           if (!(message.payload.seq <= state.statusHeldThroughGoTo)) {
-            status.textContent = findingsStatusText();
+            clearNotice();
           }
         } else {
-          reportStatus(message.payload.error);
+          reportStatus(message.payload.error, "danger");
         }
       }
 
@@ -1389,7 +1557,7 @@
         const target = event.target instanceof Element ? event.target : null;
         // Space belongs to the focused control only when the keyboard put
         // focus there. A click also leaves focus on the button it pressed,
-        // and that focus survives redraws: someone who clicks "Confirm swap"
+        // and that focus survives redraws: someone who clicks "Swap instance"
         // and then presses Space means "mark done", not "apply".
         const control = focusCameFromKeyboard && target
           ? target.closest("[data-row-id], button, summary, a[href], [role='radio'], [role='separator']")
@@ -1427,12 +1595,28 @@
       announcer.textContent = text;
     }
 
-    // Writes a status message the user needs to hear as well as see: the
-    // result of a swap, a check, or a Go to that failed. Routine status text
-    // (scan progress, the finding count) is written without being spoken.
-    function reportStatus(text) {
-      status.textContent = text;
+    // Shows a message the user needs to hear as well as see: the result of a
+    // swap, a check, or a Go to that failed. It appears in the details
+    // footer, beside the controls that caused it, and is spoken once. `tone`
+    // is "info", "warning", or "danger".
+    function reportStatus(text, tone) {
+      state.notice = { text, tone: tone || "info" };
+      drawNotice();
       announce(text);
+    }
+
+    function clearNotice() {
+      state.notice = null;
+      drawNotice();
+    }
+
+    // Puts the notice into the footer that is on screen now. Some messages
+    // arrive with no redraw to carry them; a redraw draws it from state.
+    function drawNotice() {
+      const slot = document.getElementById("notice-slot");
+      if (slot) {
+        slot.innerHTML = renderNotice();
+      }
     }
 
     function setupWindowControls() {
@@ -1578,7 +1762,6 @@
     function renderLoading() {
       app.classList.add("loading-mode");
       app.classList.remove("launch-mode");
-      status.textContent = state.loadingDetail;
       if (!main.querySelector(".loading-screen")) {
         main.innerHTML = `
           <section class="loading-screen">
@@ -1616,10 +1799,16 @@
 
     function renderTopbar() {
       const hasResults = state.findings.length > 0 || state.scanStatus === "complete";
+      const doneCount = state.findings.filter((item) => state.doneById[item.id]).length;
+      // The bar leads with how much is left; the utilities sit to the right.
+      status.textContent = hasResults ? findingsStatusText() : "";
+      doneCountLabel.textContent = doneCount > 0 ? `${formatCount(doneCount)} marked done` : "";
+      // The swap is the next step while there is something to repair, so it
+      // alone is filled. Rescan takes over once the queue is empty.
+      const rescanClass = state.findings.length === 0 ? ` class="primary"` : "";
       topbarActions.innerHTML = `
-        ${hasResults ? `<button id="back">Scan options</button>` : ""}
-        ${state.scanStatus === "complete" ? `<button class="primary" id="rescan">Rescan</button>` : ""}
-        ${hasResults ? `<button id="topbar-collapse-all">Collapse all</button>` : ""}
+        ${hasResults ? `<button class="quiet" id="back" type="button">Scan options</button>` : ""}
+        ${state.scanStatus === "complete" ? `<button${rescanClass} id="rescan" type="button">Rescan</button>` : ""}
       `;
 
       bind("back", () => {
@@ -1627,7 +1816,6 @@
         render();
       });
       bind("rescan", () => startScan({ rescan: true }));
-      bind("topbar-collapse-all", () => collapseAllGroups());
     }
 
     // Leaves the results for scan options. There are three ways there: the
@@ -1655,6 +1843,8 @@
       state.collapsedSubgroups = {};
       state.diagnosticsExpanded = false;
       state.scanPartial = false;
+      state.notice = null;
+      state.moreVariantsFor = null;
     }
 
     function renderLaunch() {
@@ -1710,7 +1900,6 @@
         renderLaunch();
       });
       bind("start-scan", () => startScan());
-      status.textContent = launchScanSummary();
     }
 
     // Refreshes the counts and "Start scan" in place after one page is ticked.
@@ -1735,7 +1924,6 @@
       if (notice && !state.launchNotice) {
         notice.remove();
       }
-      status.textContent = launchScanSummary();
     }
 
     // Refreshes the scope cards in place when the canvas selection changes.
@@ -1856,20 +2044,23 @@
       if (previousRawOrphan) {
         state.rawOrphanOpen = previousRawOrphan.open;
       }
+      const groups = groupFindings();
+      // Room for the widest queue position, so the row names line up.
+      const indexWidth = formatCount(state.findings.length).length;
       main.innerHTML = `
         <div class="workspace" style="--results-width: ${state.resultsWidth}%">
-          <section class="results" id="results">${renderActiveRail()}${renderGroups()}${renderDiagnostics()}</section>
+          <section class="queue" aria-label="Missing variants">
+            ${renderQueueToolbar(groups)}
+            <div class="results" id="results" style="--index-width: ${indexWidth}ch">${renderGroups(groups)}</div>
+            ${renderDiagnostics()}
+          </section>
           <div class="panel-splitter" id="panel-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize panels" aria-valuemin="${RESULTS_WIDTH.min}" aria-valuemax="${RESULTS_WIDTH.max}" aria-valuenow="${Math.round(state.resultsWidth)}" title="Drag, or use the arrow keys, to resize panels"></div>
-          <section class="details">${renderDetails()}</section>
+          <section class="details" aria-label="Selected occurrence">${renderDetails()}</section>
         </div>
       `;
       wireWorkspace();
 
-      const results = document.getElementById("results");
-      const rail = results.querySelector(".active-rail");
-      // Tells a row scrolled into view to stop below the sticky rail.
-      results.style.setProperty("--active-rail-height", `${rail ? rail.offsetHeight : 0}px`);
-      results.scrollTop = resultsScrollTop;
+      document.getElementById("results").scrollTop = resultsScrollTop;
       const detailsBody = document.querySelector(".details-body");
       if (detailsBody) {
         detailsBody.scrollTop = detailsScrollTop;
@@ -1879,10 +2070,9 @@
       }
     }
 
+    // How much is left to repair: the top bar's label, and what a finished
+    // scan announces.
     function findingsStatusText() {
-      if (state.scanStatus !== "complete") {
-        return status.textContent || "";
-      }
       const count = state.findings.length;
       const text = `${formatCount(count)} missing variant${count === 1 ? "" : "s"}`;
       // A canceled scan's list is incomplete. Keep saying so, or the count
@@ -1890,24 +2080,29 @@
       return state.scanPartial ? `Scan canceled. ${text} found so far.` : text;
     }
 
-    function pathCrumb(item) {
-      const parts = [item.componentSet.name];
-      if (item.pageName) {
-        parts.push(item.pageName);
-      }
+    // Where an occurrence sits: its page and the frame or section around it.
+    function rowMeta(item) {
       const parentName = PanelLogic.parentLabel(item);
-      if (parentName) {
-        parts.push(parentName);
-      }
-      return parts.join(" / ");
+      return parentName ? `${item.pageName} · ${parentName}` : item.pageName;
     }
 
-    function decisionSummary(item) {
-      const chips = (item.missingVariantChips || []).filter((chip) => chip.status === "missing-value" || chip.status === "missing-dimension");
-      if (chips.length === 0) {
-        return "Missing variant";
+    // The place every one of these rows shares, or "" when they differ or
+    // there is only one. A shared place is written once above the rows.
+    function sharedRowMeta(items) {
+      if (items.length < 2) {
+        return "";
       }
-      return "Missing " + chips.map((chip) => `${designerFacingChipName(chip.name)}=${chip.value}`).join(", ");
+      const first = rowMeta(items[0]);
+      return items.every((item) => rowMeta(item) === first) ? first : "";
+    }
+
+    // The details header's second line. A layer that has been renamed no
+    // longer says which component set it is an instance of, so that comes
+    // first; a layer still named after its set does not repeat it.
+    function locationLabel(item) {
+      const parentName = PanelLogic.parentLabel(item);
+      const place = [item.pageName, parentName].filter(Boolean).join(" / ");
+      return item.name === item.componentSet.name ? place : `Instance of ${item.componentSet.name} · ${place}`;
     }
 
     function formatCount(value) {
@@ -1983,44 +2178,37 @@
       }));
     }
 
-    function renderActiveRail() {
-      const item = activeItem();
-      if (!item) {
-        return "";
-      }
-      const isDone = Boolean(state.doneById[item.id]);
-      const doneLabel = isDone ? "Mark not done" : "Mark done";
-      return `
-        <section class="active-rail" aria-label="Selected item">
-          <div class="active-rail-eyebrow">Selected item${isDone ? " · Done" : ""}</div>
-          <div class="active-rail-title">
-            <span>${escapeHtml(item.name)}</span>
-          </div>
-          <div class="active-rail-summary">${escapeHtml(decisionSummary(item))} · ${escapeHtml(pathCrumb(item))}</div>
-          <div class="active-rail-actions">
-            <button class="icon-text-button" id="rail-go-to" type="button">${iconTarget()}<span>Go to</span></button>
-            <button class="icon-text-button ${isDone ? "is-done" : ""}" id="rail-toggle-done" type="button">${iconCheck()}<span>${doneLabel}</span></button>
-            <button class="icon-text-button" id="rail-previous" type="button">${iconArrowBack()}<span>Previous</span></button>
-            <button class="icon-text-button" id="rail-next" type="button">${iconArrowForward()}<span>Next</span></button>
-          </div>
-        </section>
-      `;
+    // Icons sit on a 16px grid with one stroke weight, like Figma's own.
+    function icon(paths) {
+      return `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
     }
 
     function iconTarget() {
-      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="7" cy="7" r="4.25" stroke="currentColor" stroke-width="1.25"/><circle cx="7" cy="7" r="1" fill="currentColor"/><path d="M7 0.75V2.5M7 11.5V13.25M0.75 7H2.5M11.5 7H13.25" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>`;
+      return icon(`<circle cx="8" cy="8" r="4.5"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/>`);
     }
 
     function iconCheck() {
-      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 7.25L5.75 10.5L11.5 3.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+      return icon(`<path d="M3.5 8.5l3 3 6-7"/>`);
     }
 
-    function iconArrowBack() {
-      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8.5 2.5L4 7L8.5 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    function iconChevronLeft() {
+      return icon(`<path d="M9.5 4.5L6 8l3.5 3.5"/>`);
     }
 
-    function iconArrowForward() {
-      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M5.5 2.5L10 7L5.5 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    function iconChevronRight() {
+      return icon(`<path d="M6.5 4.5L10 8l-3.5 3.5"/>`);
+    }
+
+    function chevronIcon() {
+      return icon(`<path d="M4.5 6.5L8 10l3.5-3.5"/>`);
+    }
+
+    function iconWarning() {
+      return icon(`<path d="M8 2.5l6 10.5H2L8 2.5z"/><path d="M8 6.5v3"/><circle cx="8" cy="11.25" r="0.5" fill="currentColor" stroke="none"/>`);
+    }
+
+    function iconCollapseAll() {
+      return icon(`<path d="M5 3l3 3 3-3M5 13l3-3 3 3"/>`);
     }
 
     function distinguishingMissingChips(item, groupItems) {
@@ -2042,44 +2230,59 @@
       return distinguishes ? chips : null;
     }
 
-    function chevronIcon() {
-      return `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    function renderQueueToolbar(groups) {
+      // With one group there is nothing to collapse to.
+      if (groups.length < 2) {
+        return "";
+      }
+      return `
+        <div class="queue-toolbar">
+          <span>${formatCount(groups.length)} component sets</span>
+          <button class="icon-button" id="collapse-all" type="button" aria-label="Collapse all groups" title="Collapse all groups">${iconCollapseAll()}</button>
+        </div>
+      `;
     }
 
-    function renderGroups() {
+    function renderGroups(groups) {
       if (state.findings.length === 0) {
-        return `<div class="empty">No high-confidence missing variants found.</div>`;
+        return `<div class="empty"><span>No missing variants to repair.</span><span>Rescan to check the file again.</span></div>`;
       }
 
-      return groupFindings().map((group) => renderGroup(group)).join("");
+      // Each row shows its place in the queue: the same number the details
+      // header shows and the announcer reads.
+      const positions = {};
+      state.findings.forEach((item, index) => {
+        positions[item.id] = index + 1;
+      });
+      return groups.map((group) => renderGroup(group, positions)).join("");
     }
 
-    function renderGroup(group) {
+    function renderGroup(group, positions) {
       const subgroups = buildSubgroups(group);
       const groupCollapsed = Boolean(state.collapsedGroups[group.name]);
       return `
         <section class="group">
-          <button class="group-header" data-group-name="${escapeHtml(group.name)}" aria-expanded="${groupCollapsed ? "false" : "true"}">
+          <button class="group-header" type="button" data-group-name="${escapeHtml(group.name)}" aria-expanded="${groupCollapsed ? "false" : "true"}">
             <span class="group-caret ${groupCollapsed ? "is-collapsed" : ""}" aria-hidden="true">${chevronIcon()}</span>
-            <span>${escapeHtml(group.name)}</span>
+            <span class="group-name">${escapeHtml(group.name)}</span>
             <span class="progress">${formatCount(group.doneCount)}/${formatCount(group.items.length)} done</span>
           </button>
-          ${groupCollapsed ? "" : subgroups ? renderSubgroups(subgroups, group.items) : group.items.map((item) => renderResultRow(item, group.items)).join("")}
+          ${groupCollapsed ? "" : subgroups ? renderSubgroups(subgroups, group.items, positions) : renderRows(group.items, group.items, positions, "")}
         </section>
       `;
     }
 
-    function renderSubgroups(subgroups, groupItems) {
+    function renderSubgroups(subgroups, groupItems, positions) {
       return subgroups.map((subgroup) => {
         const collapsed = isSubgroupCollapsed(subgroup.key);
         return `
           <section class="subgroup">
-            <button class="subgroup-header" data-subgroup-key="${escapeHtml(subgroup.key)}" aria-expanded="${collapsed ? "false" : "true"}">
+            <button class="subgroup-header" type="button" data-subgroup-key="${escapeHtml(subgroup.key)}" aria-expanded="${collapsed ? "false" : "true"}">
               <span class="group-caret ${collapsed ? "is-collapsed" : ""}" aria-hidden="true">${chevronIcon()}</span>
               <span class="subgroup-title">${escapeHtml(subgroup.label)}</span>
               <span class="progress">${formatCount(subgroup.doneCount)}/${formatCount(subgroup.items.length)} done</span>
             </button>
-            ${collapsed ? "" : subgroup.items.map((item) => renderResultRow(item, groupItems)).join("")}
+            ${collapsed ? "" : renderRows(subgroup.items, groupItems, positions, subgroup.label)}
           </section>
         `;
       }).join("");
@@ -2092,22 +2295,35 @@
       return stored === undefined ? true : stored;
     }
 
-    function renderResultRow(item, groupItems) {
-      const parentName = PanelLogic.parentLabel(item);
-      const meta = parentName ? `${item.pageName} · ${parentName}` : item.pageName;
+    // Draws a list of rows. Where every row is in the same place, the place
+    // is written once above them and left off each row: a row shows only
+    // what tells it apart from its neighbors.
+    function renderRows(items, groupItems, positions, ownerLabel) {
+      const shared = sharedRowMeta(items);
+      // A subgroup named after the frame its rows sit in already says so.
+      const frameSuffix = ` · ${ownerLabel}`;
+      const context = shared && ownerLabel && shared.endsWith(frameSuffix) ? shared.slice(0, -frameSuffix.length) : shared;
+      return `
+        ${context ? `<div class="group-context">${escapeHtml(context)}</div>` : ""}
+        ${items.map((item) => renderResultRow(item, groupItems, positions, Boolean(shared))).join("")}
+      `;
+    }
+
+    function renderResultRow(item, groupItems, positions, metaIsShared) {
+      const isDone = Boolean(state.doneById[item.id]);
+      const isActive = item.id === state.activeId;
       const distinguishing = distinguishingMissingChips(item, groupItems);
       const chipsLine = distinguishing
         ? `<span class="row-chips">${distinguishing.map((chip) => `<span class="row-chip ${chip.status === "missing-dimension" ? "danger" : "warning"}">${escapeHtml(designerFacingChipName(chip.name))}=${escapeHtml(chip.value)}</span>`).join("")}</span>`
         : "";
       return `
-        <button class="result-row ${item.id === state.activeId ? "selected" : ""} ${state.doneById[item.id] ? "done" : ""}" data-row-id="${escapeHtml(item.id)}">
-          <span class="row-main">
-            <span class="row-title">${escapeHtml(item.name)}</span>
-            ${state.doneById[item.id] ? `<span class="badge">Done</span>` : ""}
-            ${item.stillDetected && state.doneById[item.id] ? `<span class="badge warning">Still detected</span>` : ""}
-          </span>
-          <span class="row-meta">${escapeHtml(meta)}</span>
+        <button class="result-row ${isActive ? "selected" : ""} ${isDone ? "done" : ""}" type="button" data-row-id="${escapeHtml(item.id)}"${isActive ? ` aria-current="true"` : ""}>
+          <span class="row-index" aria-hidden="true">${isDone ? iconCheck() : formatCount(positions[item.id])}</span>
+          <span class="row-title">${escapeHtml(item.name)}</span>
+          ${isDone ? `<span class="visually-hidden">Done</span>` : ""}
+          ${metaIsShared ? "" : `<span class="row-meta">${escapeHtml(rowMeta(item))}</span>`}
           ${chipsLine}
+          ${item.stillDetected && isDone ? `<span class="badge warning">Still detected</span>` : ""}
         </button>
       `;
     }
@@ -2115,35 +2331,132 @@
     function renderDetails() {
       const item = activeItem();
       if (!item) {
+        // Nothing is active once every occurrence is repaired or marked done.
+        const listed = state.findings.length > 0;
         return `
-          <h2>No occurrence selected</h2>
-          <p class="muted">Select a result after scanning.</p>
+          <div class="details-empty">
+            <h2>Nothing left to repair</h2>
+            <p>${listed ? "Every occurrence still listed is marked done. Rescan to check the file again." : "Rescan to check the file again, or go back to scan options to scan somewhere else."}</p>
+            <div id="notice-slot">${renderNotice()}</div>
+          </div>
         `;
       }
 
       return `
+        ${renderDetailsHeader(item)}
         <div class="details-body" data-item-id="${escapeHtml(item.id)}">
-          <div class="section">
-            <h3>Missing variant</h3>
-            <div class="missing-variant-list">${renderMissingVariantRows(item)}</div>
-          </div>
-          <div class="section">
-            <h3>Replacement</h3>
-            <p class="muted">Figma's instance-swap behavior is used to preserve overrides. Repair applies to this occurrence only.</p>
-            ${renderNoMatchNote(item)}
-            ${renderVariantTable(item)}
-          </div>
-          <div class="section">
-            <h3>Context</h3>
-            <div>${escapeHtml(item.breadcrumb.map((part) => part.name).join(" / "))}</div>
-            <details class="raw-orphan" ${state.rawOrphanOpen ? "open" : ""}>
-              <summary>Raw orphan component name</summary>
-              <code>${escapeHtml(item.rawOrphanName)}</code>
-            </details>
-          </div>
+          ${renderComparison(item)}
+          <details class="raw-orphan" ${state.rawOrphanOpen ? "open" : ""}>
+            <summary>Raw orphan component name</summary>
+            <code>${escapeHtml(item.rawOrphanName)}</code>
+          </details>
         </div>
         <div class="details-footer">
-          ${renderConfirmSwapRow(item)}
+          <div id="notice-slot">${renderNotice()}</div>
+          <div class="decision">
+            <div class="decision-text">${renderDecisionText(item)}</div>
+            <div class="decision-actions">${renderConfirmSwapRow(item)}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    // What the occurrence is and where, with the controls that act on its
+    // place: its position in the queue, previous and next, and Go to. The
+    // details pane does not scroll with the list, so this stays in view
+    // however far the list is scrolled.
+    function renderDetailsHeader(item) {
+      const position = state.findings.findIndex((finding) => finding.id === item.id) + 1;
+      const trail = (item.breadcrumb || []).map((part) => part.name).join(" / ");
+      return `
+        <div class="details-header">
+          <div class="details-heading">
+            <h2 class="details-title"><button class="title-button" id="reveal-active" type="button" title="Show in the list">${escapeHtml(item.name)}</button></h2>
+            ${state.doneById[item.id] ? `<span class="tag done-tag">Done</span>` : ""}
+            <span class="details-position">${formatCount(position)} of ${formatCount(state.findings.length)}</span>
+            <span class="details-nav">
+              <button class="icon-button" id="nav-previous" type="button" aria-label="Previous occurrence" title="Previous (P)">${iconChevronLeft()}</button>
+              <button class="icon-button" id="nav-next" type="button" aria-label="Next occurrence" title="Next (N)">${iconChevronRight()}</button>
+            </span>
+          </div>
+          <div class="details-location">
+            <span class="details-path" title="${escapeHtml(trail)}">${escapeHtml(locationLabel(item))}</span>
+            <button class="quiet" id="go-to" type="button">${iconTarget()}<span>Go to layer</span></button>
+          </div>
+        </div>
+      `;
+    }
+
+    // The values the deleted variant had, one per property. Occurrences from
+    // an older scan carry only the plain properties.
+    function missingChipsOf(item) {
+      return item.missingVariantChips || Object.entries(item.missingVariantProperties || {}).map(([name, value]) => ({
+        name,
+        value,
+        status: "ok",
+        note: ""
+      }));
+    }
+
+    // The comparison's columns: the set's current properties, then any value
+    // the deleted variant had under a property the set no longer has.
+    function comparisonColumns(item) {
+      const columns = collectVariantPropertyNames(item.siblingVariants).map((name) => ({ key: name, label: name }));
+      for (const chip of missingChipsOf(item)) {
+        if (!columns.some((column) => column.key === chip.name)) {
+          columns.push({ key: chip.name, label: designerFacingChipName(chip.name) });
+        }
+      }
+      return columns;
+    }
+
+    // One table for the whole decision: the missing variant on its first
+    // row, the candidates to replace it below, under the same columns, so
+    // comparing them is a look down a column.
+    function renderComparison(item) {
+      const columns = comparisonColumns(item);
+      if (columns.length === 0) {
+        return `<p class="muted compare-caption">No sibling variants available.</p>`;
+      }
+      const chips = missingChipsOf(item);
+      const referenceByKey = {};
+      for (const chip of chips) {
+        referenceByKey[chip.name] = chip.value;
+      }
+      const head = columns.map((column) => `<span title="${escapeHtml(column.label)}">${escapeHtml(column.label)}</span>`).join("");
+      return `
+        <div class="compare" style="--compare-count: ${columns.length}">
+          <div class="compare-caption">Missing variant</div>
+          <div class="compare-row compare-head" aria-hidden="true"><span></span>${head}<span></span></div>
+          ${renderReferenceRow(chips, columns)}
+          <div class="compare-caption">Replace with</div>
+          ${renderNoMatchNote(item)}
+          ${renderVariantTable(item, columns, referenceByKey)}
+        </div>
+      `;
+    }
+
+    // The missing variant's own row. Only a value that is gone is marked; a
+    // value with no mark is still available in the set.
+    function renderReferenceRow(chips, columns) {
+      const hasRemoved = chips.some((chip) => chip.status === "missing-dimension");
+      const hasMissing = hasRemoved || chips.some((chip) => chip.status === "missing-value");
+      const cells = columns.map((column) => {
+        const chip = chips.find((candidate) => candidate.name === column.key);
+        if (!chip) {
+          return `<span class="compare-cell none"><span class="cell-value">—</span></span>`;
+        }
+        const tag = chip.status === "ok"
+          ? ""
+          : `<span class="tag ${chip.status === "missing-dimension" ? "danger" : "warning"}"${chip.note ? ` title="${escapeHtml(chip.note)}"` : ""}>${escapeHtml(missingVariantStatusLabel(chip.status))}</span>`;
+        return `<span class="compare-cell" data-property="${escapeHtml(column.label)}"><span class="cell-value" title="${escapeHtml(chip.value)}">${escapeHtml(chip.value)}</span>${tag}</span>`;
+      }).join("");
+      const spoken = chips.map((chip) => `${designerFacingChipName(chip.name)} ${chip.value}${chip.status === "ok" ? "" : `, ${missingVariantStatusLabel(chip.status).toLowerCase()}`}`).join(". ");
+      return `
+        <div class="compare-row reference-row" role="group" aria-label="${escapeHtml(`Missing variant. ${spoken}.`)}">
+          <span class="row-mark ${hasRemoved ? "danger" : ""}">${hasMissing ? iconWarning() : ""}</span>
+          ${cells}
+          <span></span>
         </div>
       `;
     }
@@ -2155,32 +2468,38 @@
       if (item.suggestedVariantId || (item.siblingVariants || []).length === 0) {
         return "";
       }
-      return `<p class="no-match-note">No variant in this set matches the deleted one, so none is suggested. Choose one only if it is a true replacement.</p>`;
+      return `<p class="no-match-note">${iconWarning()}<span>No variant in this set matches the deleted one, so none is suggested. Choose one only if it is a true replacement.</span></p>`;
     }
 
-    function renderVariantTable(item) {
+    function renderVariantTable(item, columns, referenceByKey) {
       const siblings = item.siblingVariants || [];
       if (siblings.length === 0) {
-        return `<p class="muted">No sibling variants available.</p>`;
+        return `<p class="muted compare-caption">No sibling variants available.</p>`;
       }
       const propertyNames = collectVariantPropertyNames(siblings);
       // The main thread scores every sibling when it picks the suggestion,
-      // and sends the scores along. The panel only shows them.
+      // and sends the scores along. The panel orders the candidates by them.
       const matches = item.variantMatches || {};
       const totalMissing = item.variantMatchTotal || 0;
-      const colTemplate = `auto ${propertyNames.map(() => "minmax(0, 1fr)").join(" ")} auto`;
-      const headerCells = propertyNames.map((name) => `<span class="variant-cell-text">${escapeHtml(name)}</span>`).join("");
-      // One Tab stop for the group: the checked row, or the first when none is.
-      const tabStopId = siblings.some((variant) => variant.id === state.selectedVariantId) ? state.selectedVariantId : siblings[0].id;
-      const rows = siblings.map((variant) => {
+      const tiers = PanelLogic.tierCandidates(siblings, matches, item.suggestedVariantId);
+      const restOpen = !tiers.folded || state.moreVariantsFor === item.id;
+      const shown = tiers.top.concat(restOpen ? tiers.rest : []);
+      // One Tab stop for the group: the checked row, or the first when none
+      // is, or when the checked one is folded away.
+      const tabStopId = shown.some((variant) => variant.id === state.selectedVariantId) ? state.selectedVariantId : shown[0].id;
+      const drawRow = (variant) => {
         const selected = state.selectedVariantId === variant.id;
         const isSuggested = item.suggestedVariantId === variant.id;
         const score = matches[variant.id] || 0;
-        const cells = propertyNames.map((name) => {
-          const value = (variant.variantProperties || {})[name];
-          return `<span class="variant-cell-text">${escapeHtml(value != null ? value : "—")}</span>`;
+        const cells = columns.map((column) => {
+          const value = (variant.variantProperties || {})[column.key];
+          if (value == null) {
+            return `<span class="compare-cell none"><span class="cell-value">—</span></span>`;
+          }
+          const reference = referenceByKey[column.key];
+          const changed = reference !== undefined && reference !== value;
+          return `<span class="compare-cell ${changed ? "changed" : ""}"><span class="cell-value">${escapeHtml(value)}</span></span>`;
         }).join("");
-        const scoreLabel = totalMissing > 0 ? `${score}/${totalMissing}` : "—";
         // The row's cells have no headers a screen reader can pair them with,
         // so the row is named in full.
         const spoken = [
@@ -2189,48 +2508,117 @@
           isSuggested ? "Suggested" : ""
         ].filter(Boolean).join(". ") + ".";
         return `
-          <button type="button" role="radio" aria-checked="${selected ? "true" : "false"}" aria-label="${escapeHtml(spoken)}" tabindex="${variant.id === tabStopId ? "0" : "-1"}" class="variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}">
+          <button type="button" role="radio" aria-checked="${selected ? "true" : "false"}" aria-label="${escapeHtml(spoken)}" tabindex="${variant.id === tabStopId ? "0" : "-1"}" class="compare-row variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}">
             <span class="variant-radio" aria-hidden="true"></span>
             ${cells}
-            <span class="variant-score">${scoreLabel}${isSuggested ? ` <span class="star" title="${escapeHtml(item.suggestionExplanation || "Suggested match")}">★</span>` : ""}</span>
+            <span class="compare-end">${isSuggested ? `<span class="tag suggested-tag" title="${escapeHtml(item.suggestionExplanation || "Suggested match")}">Suggested</span>` : ""}</span>
           </button>
         `;
-      }).join("");
+      };
+      let rest = "";
+      if (tiers.rest.length > 0) {
+        // A long list keeps its lower tier folded behind one line. A short
+        // one shows it all, under a label that sets the tiers apart.
+        const heading = tiers.folded
+          ? `<button class="more-variants" id="more-variants" type="button" aria-expanded="${restOpen ? "true" : "false"}"><span class="group-caret ${restOpen ? "" : "is-collapsed"}" aria-hidden="true">${chevronIcon()}</span><span>${escapeHtml(moreVariantsLabel(item, tiers))}</span></button>`
+          : `<div class="compare-divider">Other variants</div>`;
+        rest = heading + (restOpen ? tiers.rest.map(drawRow).join("") : "");
+      }
       return `
-        <div class="variant-table" role="radiogroup" aria-label="Replacement variant" style="--variant-cols: ${colTemplate}">
-          <div class="variant-table-header" aria-hidden="true">
-            <span></span>
-            ${headerCells}
-            <span class="variant-score">Match</span>
-          </div>
-          ${rows}
+        <div class="variant-table" role="radiogroup" aria-label="Replacement variant">
+          ${tiers.top.map(drawRow).join("")}
+          ${rest}
         </div>
       `;
     }
 
+    // Says what the folded candidates have in common, when that is known.
+    function moreVariantsLabel(item, tiers) {
+      const count = tiers.rest.length;
+      const current = collectVariantPropertyNames(item.siblingVariants);
+      const kept = missingChipsOf(item).filter((chip) => chip.status === "ok" && current.includes(chip.name)).map((chip) => chip.name);
+      const best = (item.variantMatches || {})[tiers.top[0].id] || 0;
+      // Only when the best candidates keep every surviving property is it
+      // true that each of the others changes at least one of them.
+      if (kept.length > 0 && kept.length <= 3 && best === kept.length) {
+        return `${formatCount(count)} more that change ${listWithOr(kept)}`;
+      }
+      return `${formatCount(count)} more variant${count === 1 ? "" : "s"}`;
+    }
+
+    function listWithOr(names) {
+      if (names.length < 2) {
+        return names.join("");
+      }
+      return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
+    }
+
+    // The swap in words: each value the chosen replacement changes. Null
+    // while nothing is chosen.
+    function swapSummary(item) {
+      const variant = (item.siblingVariants || []).find((candidate) => candidate.id === state.selectedVariantId);
+      if (!variant) {
+        return null;
+      }
+      const changes = [];
+      for (const chip of missingChipsOf(item)) {
+        const next = (variant.variantProperties || {})[chip.name];
+        if (next != null && next !== chip.value) {
+          changes.push({ name: chip.name, from: chip.value, to: next });
+        }
+      }
+      if (changes.length === 0) {
+        return variant.name;
+      }
+      if (changes.length === 1) {
+        return `${changes[0].from} → ${changes[0].to}`;
+      }
+      return changes.map((change) => `${change.name}: ${change.from} → ${change.to}`).join(" · ");
+    }
+
+    function renderDecisionText(item) {
+      const summary = swapSummary(item);
+      const fallback = (item.siblingVariants || []).length === 0 ? "No replacement available" : "Choose a replacement";
+      return `
+        <div class="decision-summary ${summary ? "" : "pending"}" id="decision-summary">${escapeHtml(summary || fallback)}</div>
+        <div class="decision-caption">Swaps this instance only, keeping overrides where Figma can.</div>
+      `;
+    }
+
+    // The footer's buttons. A swap takes two presses: "Swap instance" arms
+    // it, "Confirm swap" applies it. While it is armed the only other choice
+    // is Cancel, so Mark done steps aside.
     function renderConfirmSwapRow(item) {
+      const toggleDone = `<button class="quiet" id="toggle-done" type="button">${iconCheck()}<span>${state.doneById[item.id] ? "Mark not done" : "Mark done"}</span></button>`;
       if (!state.selectedVariantId) {
-        return `<button class="primary" id="repair" disabled>Confirm swap</button>`;
+        return `${toggleDone}<button class="primary swap-button" id="repair" type="button" disabled>Swap instance</button>`;
       }
       const pending = state.pendingSwap
         && state.pendingSwap.nodeId === item.id
         && state.pendingSwap.variantId === state.selectedVariantId;
       if (!pending) {
-        return `<button class="primary" id="repair">Confirm swap</button>`;
+        return `${toggleDone}<button class="primary swap-button" id="repair" type="button">Swap instance</button>`;
       }
-      const variant = (item.siblingVariants || []).find((candidate) => candidate.id === state.selectedVariantId);
-      const variantName = variant ? variant.name : "selected variant";
       if (state.swapRequestId) {
         // Not `disabled`: a disabled button drops keyboard focus, and the
         // answer arrives in a moment. repairActive() ignores presses meanwhile.
-        return `<button class="primary" id="repair" aria-disabled="true">Applying…</button>`;
+        return `<button class="primary swap-button" id="repair" type="button" aria-disabled="true">Applying…</button>`;
       }
       return `
-        <div class="confirm-row">
-          <button class="primary" id="repair">Apply swap to ${escapeHtml(variantName)}</button>
-          <button class="link" id="cancel-swap" type="button">Cancel</button>
-        </div>
+        <button id="cancel-swap" type="button">Cancel</button>
+        <button class="primary swap-button" id="repair" type="button">Confirm swap</button>
       `;
+    }
+
+    // A message about the last thing that happened: the result of a swap, a
+    // background check, or a Go to that failed. Drawn in the details footer,
+    // beside the controls that caused it.
+    function renderNotice() {
+      if (!state.notice) {
+        return "";
+      }
+      const tone = state.notice.tone;
+      return `<div class="notice ${tone}" id="notice">${tone === "info" ? iconCheck() : iconWarning()}<span>${escapeHtml(state.notice.text)}</span></div>`;
     }
 
     function renderDiagnostics() {
@@ -2269,26 +2657,6 @@
           ${nestedNote}
         </div>
       `;
-    }
-
-    function renderMissingVariantRows(item) {
-      const chips = item.missingVariantChips || Object.entries(item.missingVariantProperties || {}).map(([name, value]) => ({
-        name,
-        value,
-        status: "ok",
-        note: ""
-      }));
-      return chips.map((chip) => {
-        const tone = chip.status === "missing-dimension" ? "danger" : chip.status === "missing-value" ? "warning" : "";
-        return `
-          <div class="missing-variant-row ${tone}">
-            <span class="missing-variant-name">${escapeHtml(designerFacingChipName(chip.name))}</span>
-            <span class="missing-variant-value">${escapeHtml(chip.value)}</span>
-            <span class="missing-variant-status ${tone}">${escapeHtml(missingVariantStatusLabel(chip.status))}</span>
-            ${chip.note ? `<span class="missing-variant-note">${escapeHtml(chip.note)}</span>` : ""}
-          </div>
-        `;
-      }).join("");
     }
 
     function missingVariantStatusLabel(status) {
@@ -2340,10 +2708,22 @@
         });
       }
 
-      bind("rail-go-to", () => activate(state.activeId, true));
-      bind("rail-toggle-done", () => toggleDone(state.activeId));
-      bind("rail-previous", () => previousItem());
-      bind("rail-next", () => nextItem());
+      bind("go-to", () => activate(state.activeId, true));
+      bind("toggle-done", () => toggleDone(state.activeId));
+      bind("nav-previous", () => previousItem());
+      bind("nav-next", () => nextItem());
+      // The details header's name is the way back to the active row when the
+      // list has been scrolled or collapsed away from it.
+      bind("reveal-active", () => {
+        expandActiveContainers();
+        render({ revealActive: true });
+      });
+      bind("collapse-all", () => collapseAllGroups());
+      bind("more-variants", () => {
+        const item = activeItem();
+        state.moreVariantsFor = item && state.moreVariantsFor !== item.id ? item.id : null;
+        render();
+      });
       bind("repair", (event) => repairActive(event));
       bind("cancel-swap", () => {
         state.pendingSwap = null;
@@ -2438,20 +2818,18 @@
       }
     }
 
-    // Scrolls the active row into view when it is not already fully visible
-    // below the sticky rail. Call expandActiveContainers() before the redraw,
-    // or the row may not be drawn at all.
+    // Scrolls the active row into view when it is not already fully visible.
+    // Call expandActiveContainers() before the redraw, or the row may not be
+    // drawn at all.
     function revealActiveRow() {
       const results = document.getElementById("results");
       const row = results ? results.querySelector(".result-row.selected") : null;
       if (!row) {
         return;
       }
-      const rail = results.querySelector(".active-rail");
       const view = results.getBoundingClientRect();
-      const top = rail ? rail.getBoundingClientRect().bottom : view.top;
       const rect = row.getBoundingClientRect();
-      if (rect.top < top || rect.bottom > view.bottom) {
+      if (rect.top < view.top || rect.bottom > view.bottom) {
         row.scrollIntoView({ block: "nearest" });
       }
     }
@@ -2537,7 +2915,8 @@
       state.diagnosticsExpanded = false;
       state.loadingTitle = "Loading instances";
       state.loadingDetail = "Checking instances before results appear.";
-      status.textContent = state.loadingDetail;
+      state.notice = null;
+      state.moreVariantsFor = null;
     }
 
     function appendFindings(findings) {
@@ -2565,8 +2944,8 @@
     }
 
     function activate(id, navigate) {
-      // Going back to the occurrence that is already active (its row, or the
-      // rail's "Go to") is navigation, not a new decision: the replacement the
+      // Going back to the occurrence that is already active (its row, or
+      // "Go to layer") is navigation, not a new decision: the replacement the
       // user chose, and an armed swap, stay as they are.
       if (id !== state.activeId) {
         state.activeId = id;
@@ -2582,7 +2961,7 @@
       announceActive();
     }
 
-    // The rail changes without focus moving, so say what it now shows.
+    // The details pane changes without focus moving, so say what it now shows.
     function announceActive() {
       const item = activeItem();
       if (!item) {
@@ -2599,8 +2978,8 @@
 
     // Writes a status message that the Go to requests sent so far will not
     // overwrite when they answer. The next Go to the user asks for will.
-    function holdStatus(text) {
-      reportStatus(text);
+    function holdStatus(text, tone) {
+      reportStatus(text, tone);
       state.statusHeldThroughGoTo = state.goToSeq;
     }
 
@@ -2668,9 +3047,9 @@
           announce(`${item.name} marked done.`);
         }
       } else if (verdict === "broken") {
-        holdStatus(`${item.name} is still broken, but no longer reads as a missing variant. Rescan to see what changed.`);
+        holdStatus(`${item.name} is still broken, but no longer reads as a missing variant. Rescan to see what changed.`, "warning");
       } else if (verdict === "error") {
-        holdStatus(`Could not check ${item.name}: ${payload.error}`);
+        holdStatus(`Could not check ${item.name}: ${payload.error}`, "danger");
       }
     }
 
@@ -2688,12 +3067,12 @@
 
     // How long after arming a swap the panel ignores a press on the armed
     // button. Long enough to cover a double-click, shorter than it takes to
-    // read "Apply swap to ..." and decide.
+    // read "Confirm swap" and decide.
     const ARM_SETTLE_MS = 400;
 
     // Arming a swap and applying it are two decisions. A double-click is one
-    // gesture, and its second click lands on "Apply swap to ..." because that
-    // button is drawn where "Confirm swap" was. So a press that belongs to the
+    // gesture, and its second click lands on "Confirm swap" because that
+    // button is drawn where "Swap instance" was. So a press that belongs to the
     // gesture that armed the swap does not apply it: the second or later click
     // of a multi-click (the browser counts those in `event.detail`), or any
     // press, by mouse or keyboard, in the moment after arming.
@@ -2721,7 +3100,7 @@
       }
       const requestId = String(Date.now());
       // The swap stays armed until the answer arrives. If it fails, the
-      // button still says "Apply swap to ..." and one press retries.
+      // button still says "Confirm swap" and one press retries.
       state.swapRequestId = requestId;
       parent.postMessage({
         pluginMessage: {
@@ -2741,7 +3120,7 @@
       // the answer still updates the list, but it must not move them or the canvas.
       const stillThere = state.activeId === payload.nodeId && currentScreen() === "workspace";
       if (!payload.ok) {
-        reportStatus(`Repair failed: ${payload.error}`);
+        reportStatus(`Repair failed: ${payload.error}`, "danger");
         render();
         return;
       }
@@ -2752,7 +3131,7 @@
       if (payload.unverified) {
         // Applied, but the main thread could not look at it again, so whether
         // it is repaired is unknown. It stays listed for the user to judge.
-        reportStatus("Swap applied, but it could not be re-checked. Rescan to confirm.");
+        reportStatus("Swap applied, but it could not be re-checked. Rescan to confirm.", "warning");
       } else if (!payload.stillMissingVariant) {
         state.doneById[payload.nodeId] = true;
         const nextId = stillThere ? nextUnresolvedIdAfter(payload.nodeId) : null;
@@ -2770,7 +3149,7 @@
         // Held through the Go to above, which the plugin sent by itself.
         holdStatus("Applied. Use Cmd+Z to undo.");
       } else {
-        reportStatus("Swap applied, but this occurrence is still detected.");
+        reportStatus("Swap applied, but this occurrence is still detected.", "warning");
       }
       if (stillThere) {
         expandActiveContainers();
