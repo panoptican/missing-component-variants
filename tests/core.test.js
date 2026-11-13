@@ -4,13 +4,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const {
-  buildMissingVariantChips,
   isComponentSetError,
   isOrphanVariantComponent,
   isVirtualInstanceOverrideNode,
-  mapOrphanVariantParts,
   orphanNameSplits,
   pickOrphanSplit,
+  reconstructMissingVariant,
   scoreClosestVariant,
   sortOccurrences
 } = require("../code.js");
@@ -41,50 +40,159 @@ test("a component published from a library is not an orphaned variant", () => {
   assert.equal(isOrphanVariantComponent({ type: "COMPONENT", parent: null, remote: true, name: "Contact page header/Form" }), false);
 });
 
-test("maps orphan variant parts using variant property definition order", () => {
-  const parsed = orphanNameSplits("Button/.primary/.large/enabled").pop();
-  const mapped = mapOrphanVariantParts(parsed, {
-    type: { type: "VARIANT" },
-    size: { type: "VARIANT" },
-    state: { type: "VARIANT" },
-    label: { type: "TEXT" }
-  });
+// Each chip as "Property=value status", with "?" for a value no property was given.
+function pairing(rawValues, definitions, variants) {
+  return reconstructMissingVariant(rawValues, definitions, variants).chips.map((chip) => `${chip.name || "?"}=${chip.value} ${chip.status}`);
+}
 
-  assert.deepEqual(mapped.variantProperties, {
-    type: ".primary",
-    size: ".large",
-    state: "enabled"
-  });
+const SIZE_TYPE = { Size: { type: "VARIANT" }, Type: { type: "VARIANT" } };
+const BADGES = [
+  variant("a", { Size: "sm", Type: "Badge" }, 0),
+  variant("b", { Size: "md", Type: "Pill" }, 1)
+];
+
+test("when the counts agree, a value stays under the property in its position if that property still has it", () => {
+  const definitions = { Text: { type: "VARIANT" }, Checkbox: { type: "VARIANT" } };
+  const variants = [
+    variant("ff", { Text: "False", Checkbox: "False" }, 0),
+    variant("tf", { Text: "True", Checkbox: "False" }, 1),
+    variant("tt", { Text: "True", Checkbox: "True" }, 2)
+  ];
+
+  // Both properties have False and True; position is what tells them apart.
+  const result = reconstructMissingVariant(["False", "True"], definitions, variants);
+  assert.deepEqual(result.variantProperties, { Text: "False", Checkbox: "True" });
+  assert.equal(result.complete, true);
 });
 
-test("missing variant chips identify unknown dimensions and invalid values", () => {
-  const mapped = mapOrphanVariantParts(
-    {
-      componentSetName: "Badge",
-      rawVariantValues: ["sm", "Pill", "False", "Gray"]
-    },
-    {
-      Size: { type: "VARIANT" },
-      Type: { type: "VARIANT" },
-      Color: { type: "VARIANT" }
-    }
+test("a value deleted from its own property is not moved to another property that happens to have it", () => {
+  // Every Disabled=True variant was deleted, so "True" now exists only under
+  // Has icon. The orphan "False/True" still means Has icon=False, Disabled=True.
+  const result = reconstructMissingVariant(
+    ["False", "True"],
+    { "Has icon": { type: "VARIANT" }, Disabled: { type: "VARIANT" } },
+    [
+      variant("icon", { "Has icon": "True", Disabled: "False" }, 0),
+      variant("plain", { "Has icon": "False", Disabled: "False" }, 1)
+    ]
   );
-  const chips = buildMissingVariantChips(mapped, {
-    Size: { type: "VARIANT" },
-    Type: { type: "VARIANT" },
-    Color: { type: "VARIANT" }
-  }, [
-    variant("a", { Size: "md", Type: "Badge", Color: "Brand" }, 0),
-    variant("b", { Size: "md", Type: "Pill", Color: "Error" }, 1)
-  ]);
 
-  assert.deepEqual(chips.map((chip) => chip.status), [
-    "missing-value",
-    "ok",
-    "missing-value",
-    "missing-dimension"
+  assert.deepEqual(result.chips.map((chip) => `${chip.name}=${chip.value} ${chip.status}`), ["Has icon=False ok", "Disabled=True missing-value"]);
+  assert.deepEqual(result.variantProperties, { "Has icon": "False", Disabled: "True" });
+  assert.equal(result.complete, false);
+});
+
+test("when the counts agree, a value that is gone takes the property in its position as a missing value", () => {
+  const result = reconstructMissingVariant(["lg", "Pill"], SIZE_TYPE, BADGES);
+
+  assert.deepEqual(result.chips.map((chip) => `${chip.name}=${chip.value} ${chip.status}`), ["Size=lg missing-value", "Type=Pill ok"]);
+  assert.deepEqual(result.variantProperties, { Size: "lg", Type: "Pill" });
+  assert.equal(result.complete, false, "a value the set no longer has makes the reconstruction incomplete");
+});
+
+test("values that only fit other properties are paired by value, flagged, and never count as complete", () => {
+  // The orphan name lists Type before Size; the set defines Size first.
+  const result = reconstructMissingVariant(["Pill", "sm"], SIZE_TYPE, BADGES);
+
+  assert.deepEqual(result.chips.map((chip) => `${chip.name}=${chip.value} ${chip.status}`), ["Type=Pill ok", "Size=sm ok"]);
+  assert.deepEqual(result.chips.map((chip) => chip.offPosition), [true, true]);
+  assert.deepEqual(result.chips.map((chip) => chip.note), ["By its position this would be Size.", "By its position this would be Type."]);
+  assert.equal(result.complete, false, "position and value disagree, so this is a best guess");
+});
+
+test("when the counts differ, a value no property has is left unplaced, not pushed onto the next property", () => {
+  // The reference file: three values, and a set that now has two properties.
+  const result = reconstructMissingVariant(
+    ["Text", "md", "Default"],
+    { Type: { type: "VARIANT" }, State: { type: "VARIANT" } },
+    [
+      variant("hover", { Type: "File type icon", State: "Hover/selected" }, 0),
+      variant("default", { Type: "File type icon", State: "Default" }, 1)
+    ]
+  );
+
+  assert.deepEqual(result.chips.map((chip) => `${chip.name || "?"}=${chip.value} ${chip.status}`), [
+    "?=Text not-in-set",
+    "?=md not-in-set",
+    "State=Default ok"
   ]);
-  assert.equal(chips[3].name, "Unknown dimension 4");
+  assert.deepEqual(result.variantProperties, { State: "Default" });
+  assert.equal(result.complete, false);
+});
+
+test("when the counts differ, a value several properties have stays unplaced and names them", () => {
+  const definitions = { Text: { type: "VARIANT" }, Checkbox: { type: "VARIANT" }, State: { type: "VARIANT" } };
+  const variants = [
+    variant("a", { Text: "False", Checkbox: "False", State: "Default" }, 0),
+    variant("b", { Text: "True", Checkbox: "True", State: "Hover" }, 1)
+  ];
+
+  const result = reconstructMissingVariant(["True", "Hover"], definitions, variants);
+  assert.deepEqual(result.chips.map((chip) => `${chip.name || "?"}=${chip.value} ${chip.status}`), ["?=True ambiguous", "State=Hover ok"]);
+  assert.deepEqual(result.chips[0].candidates, ["Text", "Checkbox"]);
+  assert.equal(result.complete, false);
+});
+
+test("two values that want the same property are both left unplaced, whichever comes first", () => {
+  const definitions = { Size: { type: "VARIANT" }, Disabled: { type: "VARIANT" } };
+  const variants = [
+    variant("a", { Size: "md", Disabled: "True" }, 0),
+    variant("b", { Size: "lg", Disabled: "False" }, 1)
+  ];
+
+  assert.deepEqual(pairing(["md", "True", "False"], definitions, variants), ["Size=md ok", "?=True ambiguous", "?=False ambiguous"]);
+  assert.deepEqual(pairing(["md", "False", "True"], definitions, variants), ["Size=md ok", "?=False ambiguous", "?=True ambiguous"]);
+});
+
+test("position never overrides what value matching found", () => {
+  // "sm" belongs to Size by value, so "X" cannot take Size by position.
+  assert.deepEqual(pairing(["X", "sm"], SIZE_TYPE, BADGES), ["?=X not-in-set", "Size=sm ok"]);
+});
+
+test("only variant properties take values", () => {
+  const result = reconstructMissingVariant(
+    [".primary", ".large", "enabled"],
+    { type: { type: "VARIANT" }, size: { type: "VARIANT" }, state: { type: "VARIANT" }, label: { type: "TEXT" } },
+    [variant("a", { type: ".primary", size: ".small", state: "enabled" }, 0), variant("b", { type: ".ghost", size: ".large", state: "hover" }, 1)]
+  );
+
+  assert.deepEqual(result.variantProperties, { type: ".primary", size: ".large", state: "enabled" });
+  assert.equal(result.complete, true);
+});
+
+test("on a set whose properties have not changed, a complete reconstruction is always the deleted variant", () => {
+  // Every way to delete one variant from every possible set of survivors, for
+  // properties that share values (two booleans) next to one that does not.
+  const definitions = { Size: { type: "VARIANT" }, "Has icon": { type: "VARIANT" }, Disabled: { type: "VARIANT" } };
+  const combos = [];
+  for (const size of ["sm", "md"]) {
+    for (const icon of ["True", "False"]) {
+      for (const disabled of ["True", "False"]) {
+        combos.push({ Size: size, "Has icon": icon, Disabled: disabled });
+      }
+    }
+  }
+
+  let complete = 0;
+  for (let mask = 1; mask < 1 << combos.length; mask += 1) {
+    const survivors = combos.filter((combo, index) => mask & (1 << index)).map((combo, index) => variant(String(index), combo, index));
+    combos.forEach((deleted, index) => {
+      if (mask & (1 << index)) {
+        return;
+      }
+      const result = reconstructMissingVariant([deleted.Size, deleted["Has icon"], deleted.Disabled], definitions, survivors);
+      if (result.complete) {
+        complete += 1;
+        assert.deepEqual(result.variantProperties, deleted, `survivors ${mask}, deleted ${JSON.stringify(deleted)}`);
+      }
+      for (const chip of result.chips) {
+        if (chip.name && !chip.offPosition) {
+          assert.equal(chip.value, deleted[chip.name], `survivors ${mask}: ${chip.name} was given another property's value`);
+        }
+      }
+    });
+  }
+  assert.ok(complete > 0, "the enumeration reached complete reconstructions");
 });
 
 test("identifies component-set errors as missing main component diagnostics", () => {
@@ -151,9 +259,9 @@ test("repair workflow UI requires explicit confirmation and handles post-swap re
   assert.match(uiSource, /nextUnresolvedIdAfter/);
 });
 
-test("active occurrence defaults to the suggested replacement without bypassing confirmation", () => {
+test("active occurrence defaults to the suggested replacement only when reconstruction is complete", () => {
   assert.match(uiSource, /function selectSuggestedVariantForActive/);
-  assert.ok(uiSource.includes("state.selectedVariantId = item && item.suggestedVariantId ? item.suggestedVariantId : null;"));
+  assert.match(uiSource, /preselectSuggestion !== false/);
   assert.ok(uiSource.includes("selectSuggestedVariantForActive();"));
   assert.match(uiSource, /state\.pendingSwap = null/);
   assert.match(uiSource, /return `\$\{toggleDone\}<button class="primary swap-button" id="repair" type="button">Swap instance<\/button>`/);
@@ -228,23 +336,24 @@ test("result rows use quieter neutral chips while the details mark only what is 
   assert.match(uiSource, /class="compare-row reference-row"/);
   assert.match(uiSource, /\.tag\.warning/);
   assert.match(uiSource, /\.tag\.danger/);
-  assert.match(uiSource, /chip\.status === "ok"\n\s+\? ""/);
+  assert.match(uiSource, /chip\.status === "ok" && !chip\.offPosition/);
 });
 
-test("unknown dimensions are translated for designer-facing labels", () => {
-  assert.match(uiSource, /designerFacingChipName/);
-  assert.match(uiSource, /Deleted variant/);
-  assert.match(uiSource, /designerFacingChipName\(chip\.name\)/);
+test("unplaced values render under Deleted value columns and ambiguous ones preserve options", () => {
+  assert.match(uiSource, /Deleted value/);
+  assert.match(uiSource, /Not in this set/);
+  assert.match(uiSource, /Best guess/);
+  assert.match(uiSource, /Unclear/);
+  assert.match(uiSource, /not-in-set/);
+  assert.match(uiSource, /missing-value/);
 });
 
-test("results groups are collapsible and missing dimensions are visually called out", () => {
+test("results groups are collapsible and missing values are visually called out", () => {
   assert.match(uiSource, /collapsedGroups/);
   assert.match(uiSource, /data-group-name/);
   assert.match(uiSource, /renderReferenceRow/);
   assert.match(uiSource, /reference-row/);
-  assert.match(uiSource, /Missing property/);
   assert.match(uiSource, /Missing value/);
-  assert.match(uiSource, /missing-dimension/);
   assert.match(uiSource, /missing-value/);
 });
 

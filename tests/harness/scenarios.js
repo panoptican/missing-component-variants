@@ -78,6 +78,44 @@
       return [wip, b.page("Components", [s.badge, s.tableCell, s.cta])];
     },
 
+    // Shaped like two sets in the reference file. "Table cell" lost its Text
+    // variants and a property, so its orphans carry three values for a set
+    // with two properties, and only "Default" still exists. "Table header
+    // cell" has two properties with the same values.
+    reference() {
+      const tableCell = b.componentSet("Table cell", [
+        { Type: "File type icon", State: "Hover/selected" },
+        { Type: "File type icon", State: "Default" }
+      ]);
+      const headerCell = b.componentSet("Table header cell", [
+        { Text: "False", Checkbox: "False" },
+        { Text: "True", Checkbox: "False" },
+        { Text: "True", Checkbox: "True" }
+      ]);
+      // Two properties with the same values, where every Disabled=True
+      // variant has been deleted: "True" now exists only under Has icon.
+      const toggle = b.componentSet("Toggle", [
+        { "Has icon": "True", Disabled: "False" },
+        { "Has icon": "False", Disabled: "False" }
+      ]);
+      // The deleted variant's name lists Kind before Size; the set now
+      // defines Size first.
+      const chip = b.componentSet("Chip", [
+        { Size: "sm", Kind: "Solid" },
+        { Size: "md", Kind: "Outline" },
+        { Size: "md", Kind: "Solid" }
+      ]);
+      const wip = b.page("WIP", [
+        b.frame("Column", [
+          b.instance("Cell", { main: b.orphanVariant("Table cell/Text/md/Default") }),
+          b.instance("Header", { main: b.orphanVariant("Table header cell/False/True") }),
+          b.instance("Switch", { main: b.orphanVariant("Toggle/False/True") }),
+          b.instance("Tag", { main: b.orphanVariant("Chip/Outline/sm") })
+        ])
+      ]);
+      return [wip, b.page("Table", [tableCell, headerCell, toggle, chip])];
+    },
+
     // Seven identical occurrences in one frame, of a set with sixteen
     // variants. Only "Brand Heading" is gone: the Size and Breakpoint the
     // deleted variant had still exist, so two candidates keep both and the
