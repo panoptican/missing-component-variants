@@ -69,8 +69,15 @@ async function clickRow(page, name) {
     return row ? row.dataset.rowId : null;
   }, name);
   assert.ok(id, `row "${name}" is listed`);
+  const asked = await page.host(() => window.figma.__harness.received("check-occurrences").length);
   await page.click(`[data-row-id="${id}"]`);
   await waitForActive(page, name);
+  // Going to a row re-checks it. Wait for that answer, so whatever the test
+  // changes next is not racing it.
+  await page.waitFor((count) => {
+    const harness = window.figma.__harness;
+    return harness.received("check-occurrences").length > count && harness.checksPending() === 0;
+  }, { inHost: true, args: [asked], label: `the re-check of "${name}"` });
 }
 
 // The details header names the active occurrence.
@@ -306,8 +313,7 @@ e2e("a background check that answers after returning to scan options leaves scan
   await page.click("#back");
   await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
   await releaseScan(page);
-  await page.waitFor(() => window.figma.__harness.posted("check-result").length === 1, { inHost: true });
-  await sleep(50);
+  await waitForChecks(page);
 
   assert.ok(await page.ui(() => Boolean(document.getElementById("start-scan"))), "scan options is still showing");
   assert.equal(await page.ui(() => Boolean(document.querySelector(".workspace"))), false, "no workspace was drawn over it");
@@ -1009,12 +1015,23 @@ e2e("the undo guidance stays in the footer after the plugin moves to the next oc
   assert.equal(await statusText(page), "1 of 6 missing variants repaired");
 });
 
-// Presses Next and waits for the background check of the occurrence just left.
-async function nextAndWaitForCheck(page) {
-  const before = await page.host(() => window.figma.__harness.posted("check-result").length);
-  await page.click("#nav-next");
-  await page.waitFor((count) => window.figma.__harness.posted("check-result").length > count, { inHost: true, args: [before], label: "the background check answer" });
+// Waits until every re-check the panel has asked for has been answered. Next
+// re-checks the occurrence it leaves and the one it arrives at; going to a row
+// re-checks that row.
+async function waitForChecks(page) {
+  await page.waitFor(() => {
+    const harness = window.figma.__harness;
+    return harness.received("check-occurrences").length > 0 && harness.checksPending() === 0;
+  }, { inHost: true, label: "the re-checks to be answered" });
   await sleep(50);
+}
+
+// Presses Next and waits for the re-checks it sets off.
+async function nextAndWaitForCheck(page) {
+  const before = await page.host(() => window.figma.__harness.received("check-occurrences").length);
+  await page.click("#nav-next");
+  await page.waitFor((count) => window.figma.__harness.received("check-occurrences").length > count, { inHost: true, args: [before], label: "Next to ask for a re-check" });
+  await waitForChecks(page);
 }
 
 function isRowDone(page, name) {
@@ -1440,9 +1457,9 @@ e2e("a swap that is applied but cannot be re-checked is not reported as failed",
   await page.click("#repair");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
   await sleep(ARM_SETTLE_MS);
-  // The swap goes through, but reading the file again afterwards fails.
+  // The swap goes through, but reading the instance again afterwards fails.
   await page.host(() => {
-    window.figma.__harness.failNextFind = "Simulated Figma failure";
+    window.figma.__harness.failReadAfterNextSwap = "Simulated Figma failure";
   });
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
@@ -1609,7 +1626,6 @@ e2e("a Go to that answers late does not overwrite the background check's message
 
   // Next sends a Go to (held) and the check, which answers first.
   await page.click("#nav-next");
-  await page.waitFor(() => window.figma.__harness.posted("check-result").length === 1, { inHost: true });
   const message = "CTA is still broken, but no longer reads as a missing variant. Rescan to see what changed.";
   await page.waitFor((text) => Boolean(document.getElementById("notice")) && document.getElementById("notice").textContent.trim() === text, { args: [message] });
 
@@ -2119,4 +2135,234 @@ e2e("a rescan lists only what is still missing, and an undone repair comes back 
   assert.deepEqual(await rowNames(page), ["Badge", "Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"]);
   assert.deepEqual(await rowBadges(page, "Badge"), [], "found again, so neither Repaired nor Done");
   assert.equal(await groupProgress(page, "Badge"), "0/2 done");
+});
+
+// #40
+e2e("going to an occurrence that was fixed by hand marks it done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await fixByHand(page, "CTA", "CTA");
+
+  await clickRow(page, "CTA");
+  await waitForChecks(page);
+  assert.equal(await isRowDone(page, "CTA"), true);
+  assert.equal(await groupProgress(page, "CTA"), "1/1 done");
+});
+
+// #40
+e2e("a repair undone on the canvas reopens when you go back to its row", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await swapActive(page);
+  await waitForActive(page, "Loose badge");
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"]);
+
+  await undoSwapOnCanvas(page, "Badge", "Badge/sm/Pill");
+  await clickRow(page, "Badge");
+  await page.waitFor(() => Boolean(document.getElementById("repair")), { label: "the row to reopen" });
+
+  assert.deepEqual(await rowBadges(page, "Badge"), [], "no longer Repaired or Done");
+  assert.equal(await isRowDone(page, "Badge"), false);
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".details-header .done-tag"))), false);
+  assert.equal(await groupProgress(page, "Badge"), "0/2 done");
+  assert.equal(await noticeText(page), "Badge is a missing variant again. Its swap was undone.");
+  assert.equal(await chosenReplacement(page), "Size=md, Type=Pill", "its suggestion is chosen again, ready to confirm");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false, "and nothing is armed");
+});
+
+// #40
+e2e("a swap is refused when the occurrence was already fixed by hand", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
+  // The designer fixes Badge on the canvas, choosing a different variant.
+  await page.host(() => {
+    const harness = window.figma.__harness;
+    harness.layer("Badge").__setMain(harness.componentSet("Badge").children[2]);
+  });
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await sleep(50);
+
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "the hand fix was not overwritten");
+  assert.equal(await noticeText(page), "Badge is no longer a missing variant, so it was not swapped.");
+  assert.equal(await isRowDone(page, "Badge"), true);
+  assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false, "the swap is disarmed");
+});
+
+// #40
+e2e("a swap is refused, and nothing is marked done, when the occurrence broke in another way", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
+  await page.host(() => {
+    window.figma.__harness.componentSet("Badge").name = "Label";
+  });
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await sleep(50);
+
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0);
+  assert.equal(await noticeText(page), "Badge no longer reads as a missing variant, so it was not swapped. Rescan to see what changed.");
+  assert.equal(await isRowDone(page, "Badge"), false);
+});
+
+// #40
+e2e("the results list says it reflects the last scan", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+
+  assert.equal(await page.text(".scan-note"), "This list is from the last scan. Each occurrence is re-checked when you go to it. After other canvas changes, press Rescan.");
+});
+
+function chosenReplacement(page) {
+  return page.ui(() => {
+    const chosen = document.querySelector(".variant-table-row.selected");
+    return chosen ? chosen.getAttribute("title") : null;
+  });
+}
+
+// #40, found in review
+e2e("a done mark set by a re-check is withdrawn when the occurrence is a missing variant again", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await fixByHand(page, "CTA", "CTA");
+  await clickRow(page, "CTA");
+  assert.equal(await isRowDone(page, "CTA"), true, "the re-check ticked it off");
+
+  // The designer undoes the hand fix, then comes back to the row.
+  await undoSwapOnCanvas(page, "CTA", "CTA/Ghost/Large");
+  await clickRow(page, "Cell 1");
+  await clickRow(page, "CTA");
+  assert.equal(await isRowDone(page, "CTA"), false, "the plugin's own mark is gone");
+  assert.equal(await noticeText(page), "CTA is a missing variant again.");
+
+  // A mark the user made is theirs, and a re-check leaves it alone.
+  await clickRow(page, "Cell 1");
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
+  await clickRow(page, "Cell 2");
+  await clickRow(page, "Cell 1");
+  assert.equal(await isRowDone(page, "Cell 1"), true);
+});
+
+// #40, found in review
+e2e("a rescan does not bring back a done mark the plugin set itself", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await fixByHand(page, "CTA", "CTA");
+  await clickRow(page, "CTA");
+  assert.equal(await isRowDone(page, "CTA"), true);
+
+  await undoSwapOnCanvas(page, "CTA", "CTA/Ghost/Large");
+  await rescan(page);
+  assert.equal(await isRowDone(page, "CTA"), false, "found again, so it is open, not Done and Still detected");
+  assert.deepEqual(await rowBadges(page, "CTA"), []);
+});
+
+// #40, found in review
+e2e("Still detected goes away when a re-check finds the occurrence healthy", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
+  await rescan(page);
+  assert.equal(await isRowDone(page, "CTA"), true);
+  assert.deepEqual(await rowBadges(page, "CTA"), ["Still detected"]);
+
+  await fixByHand(page, "CTA", "CTA");
+  await clickRow(page, "CTA");
+  assert.equal(await isRowDone(page, "CTA"), true);
+  assert.deepEqual(await rowBadges(page, "CTA"), []);
+});
+
+// #40, found in review
+e2e("an answer to a re-check sent before a swap does not reopen the repaired row", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  // A re-check of Badge is in flight: its lookup has not come back.
+  await page.host(() => window.figma.__harness.holdLookupsOf("Badge"));
+  await page.click("#go-to");
+  await page.waitFor(() => window.figma.__harness.checksPending() === 1, { inHost: true, label: "a re-check to be in flight" });
+  const pendingId = await page.host(() => {
+    const sent = window.figma.__harness.received("check-occurrences");
+    return sent[sent.length - 1].checks[0].requestId;
+  });
+
+  // The swap's answer arrives first, then the old check's, describing Badge as it was.
+  await page.host((requestId) => {
+    const harness = window.figma.__harness;
+    const badge = harness.layer("Badge");
+    const replacement = harness.componentSet("Badge").children[1];
+    window.figma.ui.postMessage({ type: "repair-result", payload: { requestId: "swap", nodeId: badge.id, componentId: replacement.id, ok: true, stillMissingVariant: false, unverified: false } });
+    window.figma.ui.postMessage({ type: "check-result", payload: { requestId, nodeId: badge.id, ok: true, present: true, stillMissingVariant: true, classification: "missing-variant" } });
+  }, pendingId);
+  await sleep(100);
+
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"]);
+  await page.host(() => window.figma.__harness.releaseLookups());
+});
+
+// #40, found in review
+e2e("re-checking a healthy instance does not index the file's component sets", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await fixByHand(page, "CTA", "CTA");
+  const before = await page.host(() => window.figma.__harness.log.filter((entry) => entry.type === "find" && entry.types.includes("COMPONENT_SET")).length);
+
+  await clickRow(page, "CTA");
+  assert.equal(await isRowDone(page, "CTA"), true);
+  const after = await page.host(() => window.figma.__harness.log.filter((entry) => entry.type === "find" && entry.types.includes("COMPONENT_SET")).length);
+  assert.equal(after - before, 0);
+});
+
+// #40, regression from PR #59 review (checkDoneById vs repairedById order)
+e2e("a repaired row that was earlier resolved by a check still reopens when its swap is undone", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+  await fixByHand(page, "CTA", "CTA");
+  await clickRow(page, "CTA");
+  assert.equal(await isRowDone(page, "CTA"), true);
+
+  // Undo back to missing variant, visit again so it reopens, then repair it.
+  await undoSwapOnCanvas(page, "CTA", "CTA/Ghost/Large");
+  await clickRow(page, "Cell 1");
+  await clickRow(page, "CTA");
+  await swapActive(page);
+  await waitForActive(page, "Cell 1");
+  assert.deepEqual(await rowBadges(page, "CTA"), ["Repaired"]);
+
+  // Undo the swap and return: it should say the swap was undone, not just the earlier check mark.
+  await undoSwapOnCanvas(page, "CTA", "CTA/Ghost/Large");
+  await clickRow(page, "CTA");
+  await page.waitFor(() => Boolean(document.getElementById("repair")), { label: "the repaired row to reopen" });
+  assert.deepEqual(await rowBadges(page, "CTA"), []);
+  assert.equal(await noticeText(page), "CTA is a missing variant again. Its swap was undone.");
+});
+
+// #40, regression from PR #59 review (Still detected cleared on resolved swap refusal)
+e2e("Still detected clears when a swap is refused because the instance was fixed by hand", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
+  await rescan(page);
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Still detected"]);
+
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  await fixByHand(page, "Badge", "Badge");
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await sleep(50);
+
+  assert.equal(await isRowDone(page, "Badge"), true);
+  assert.deepEqual(await rowBadges(page, "Badge"), [], "Still detected cleared on refused healthy swap");
 });
