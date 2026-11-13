@@ -267,15 +267,14 @@ test("active occurrence defaults to the suggested replacement only when reconstr
   assert.match(uiSource, /return `\$\{toggleDone\}<button class="primary swap-button" id="repair" type="button">Swap instance<\/button>`/);
 });
 
-test("queue workflow UI moves immediately and auto-checks the previous occurrence in the background", () => {
-  assert.match(uiSource, /type: "check-occurrence"/);
+test("queue workflow UI answers go-to and check messages and leaves form controls alone", () => {
+  assert.match(uiSource, /type: "check-occurrences"/);
   assert.match(uiSource, /type === "check-result"/);
   assert.match(uiSource, /type === "go-to-result"/);
   // The status bar no longer echoes the navigated row name; it falls back to
   // the active scan summary so users do not see "Selected X" duplication.
   assert.doesNotMatch(uiSource, /Selected \$\{message\.payload\.name\}/);
   assert.match(uiSource, /findingsStatusText\(\)/);
-  assert.ok(uiSource.includes('state.pendingChecks[requestId] = "auto-check";\n      move("next");'));
   assert.match(uiSource, /"INPUT", "TEXTAREA", "SELECT"/);
 });
 
