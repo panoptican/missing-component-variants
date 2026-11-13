@@ -132,6 +132,16 @@ test("a background check resolves an occurrence only when the layer is healthy o
   assert.equal(verdict({ ok: false, error: "Boom" }), "error");
 });
 
+test("the status line counts repairs once there are any, and keeps saying when a scan was canceled", () => {
+  assert.equal(PanelLogic.queueStatus(6, 0, false), "6 missing variants");
+  assert.equal(PanelLogic.queueStatus(1, 0, false), "1 missing variant");
+  assert.equal(PanelLogic.queueStatus(6, 2, false), "2 of 6 missing variants repaired");
+  assert.equal(PanelLogic.queueStatus(1, 1, false), "1 of 1 missing variant repaired");
+  assert.equal(PanelLogic.queueStatus(1687, 0, false), "1,687 missing variants");
+  assert.equal(PanelLogic.queueStatus(5, 0, true), "Scan canceled. 5 missing variants found so far.");
+  assert.equal(PanelLogic.queueStatus(5, 2, true), "Scan canceled. 5 missing variants found so far, 2 repaired.");
+});
+
 function sibling(id) {
   return { id, name: id, variantProperties: {} };
 }

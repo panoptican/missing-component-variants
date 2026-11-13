@@ -884,6 +884,22 @@
       text-wrap: pretty;
     }
 
+    .repaired-panel {
+      display: grid;
+      gap: var(--space-4);
+      padding: 0 var(--space-8);
+    }
+
+    .repaired-panel h3 {
+      font-size: inherit;
+      font-weight: var(--font-weight-bold);
+    }
+
+    .repaired-panel p {
+      color: var(--figma-color-text-secondary);
+      text-wrap: pretty;
+    }
+
     /* The comparison: the missing variant on the first row, the candidates to
        replace it below, all under one set of columns. Without subgrid each
        row lays out its own equal columns, which still line up. */
@@ -1105,6 +1121,10 @@
       border-top: 1px solid var(--figma-color-border);
     }
 
+    .details-footer[hidden] {
+      display: none;
+    }
+
     #notice-slot:empty {
       display: none;
     }
@@ -1276,6 +1296,21 @@
         return Number(value || 0).toLocaleString("en-US");
       }
 
+      // The status line's summary of the queue. Repaired occurrences stay in
+      // the list, so the total is what the scan found and repairs are counted
+      // against it. A canceled scan's list is incomplete; keep saying so, or
+      // the count reads as the whole answer.
+      function queueStatus(total, repairedCount, partial) {
+        const found = `${formatCount(total)} missing variant${total === 1 ? "" : "s"}`;
+        if (partial) {
+          return `Scan canceled. ${found} found so far${repairedCount > 0 ? `, ${formatCount(repairedCount)} repaired` : ""}.`;
+        }
+        if (repairedCount > 0) {
+          return `${formatCount(repairedCount)} of ${found} repaired`;
+        }
+        return found;
+      }
+
       // The frame or section an occurrence sits in. An instance placed
       // directly on a page has the page as its nearest parent, and the page is
       // already shown, so there is nothing more to name.
@@ -1386,6 +1421,7 @@
         formatCount,
         groupFindings,
         parentLabel,
+        queueStatus,
         summarizeExclusions,
         nextUnresolvedAfter,
         stepToUnresolved,
@@ -1439,6 +1475,10 @@
       // Occurrences the user marked not done by hand. The background check
       // does not mark these done again.
       keepNotDoneById: {},
+      // Resolved occurrences: repaired by a swap in this session and
+      // re-inspected clean. They stay in the list as "Repaired", so group
+      // progress reads true. Maps id to what it was swapped to.
+      repairedById: {},
       activeId: null,
       // The occurrence that was active when the current scan started.
       previousActiveId: null,
@@ -1705,6 +1745,10 @@
       const slot = document.getElementById("notice-slot");
       if (slot) {
         slot.innerHTML = renderNotice();
+        const noticeFooter = slot.closest(".details-footer.notice-only");
+        if (noticeFooter) {
+          noticeFooter.hidden = !state.notice;
+        }
       }
     }
 
@@ -1890,13 +1934,14 @@
 
     function renderTopbar() {
       const hasResults = state.findings.length > 0 || state.scanStatus === "complete";
-      const doneCount = state.findings.filter((item) => state.doneById[item.id]).length;
+      const doneCount = state.findings.filter((item) => state.doneById[item.id] && !state.repairedById[item.id]).length;
       // The bar leads with how much is left; the utilities sit to the right.
       status.textContent = hasResults ? findingsStatusText() : "";
       doneCountLabel.textContent = doneCount > 0 ? `${formatCount(doneCount)} marked done` : "";
       // The swap is the next step while there is something to repair, so it
-      // alone is filled. Rescan takes over once the queue is empty.
-      const rescanClass = state.findings.length === 0 ? ` class="primary"` : "";
+      // alone is filled. Rescan takes over once every row is repaired or the
+      // queue is empty.
+      const rescanClass = !activeItem() || Boolean(state.repairedById[state.activeId]) ? ` class="primary"` : "";
       topbarActions.innerHTML = `
         ${hasResults ? `<button class="quiet" id="back" type="button">Scan options</button>` : ""}
         ${state.scanStatus === "complete" ? `<button${rescanClass} id="rescan" type="button">Rescan</button>` : ""}
@@ -1924,7 +1969,19 @@
       }
     }
 
+    // A new scan finds out afresh what is missing. An occurrence the plugin
+    // repaired is either healthy and not found, or found again because the
+    // repair was undone. Either way its "done" was the plugin's, not the
+    // user's note, and must not come back as "Done" and "Still detected".
+    function forgetRepairs() {
+      for (const id of Object.keys(state.repairedById)) {
+        delete state.doneById[id];
+      }
+      state.repairedById = {};
+    }
+
     function clearResults() {
+      forgetRepairs();
       state.findings = [];
       state.diagnostics = [];
       state.activeId = null;
@@ -2176,11 +2233,11 @@
     // How much is left to repair: the top bar's label, and what a finished
     // scan announces.
     function findingsStatusText() {
-      const count = state.findings.length;
-      const text = `${formatCount(count)} missing variant${count === 1 ? "" : "s"}`;
-      // A canceled scan's list is incomplete. Keep saying so, or the count
-      // reads as the whole answer.
-      return state.scanPartial ? `Scan canceled. ${text} found so far.` : text;
+      if (state.scanStatus !== "complete" && state.findings.length === 0) {
+        return status.textContent || "";
+      }
+      const repairedCount = state.findings.filter((item) => state.repairedById[item.id]).length;
+      return PanelLogic.queueStatus(state.findings.length, repairedCount, state.scanPartial);
     }
 
     // Where an occurrence sits: its page and the frame or section around it.
@@ -2412,20 +2469,25 @@
     }
 
     function renderResultRow(item, groupItems, positions, metaIsShared) {
+      const isRepaired = Boolean(state.repairedById[item.id]);
       const isDone = Boolean(state.doneById[item.id]);
       const isActive = item.id === state.activeId;
-      const distinguishing = distinguishingMissingChips(item, groupItems);
+      // The chips say what is missing, which no longer applies once repaired.
+      const distinguishing = isRepaired ? null : distinguishingMissingChips(item, groupItems);
       const chipsLine = distinguishing
         ? `<span class="row-chips">${distinguishing.map((chip) => `<span class="row-chip ${chip.status === "not-in-set" ? "danger" : "warning"}">${escapeHtml(chipLabel(chip))}</span>`).join("")}</span>`
         : "";
+      const badge = isRepaired
+        ? `<span class="badge">Repaired</span>`
+        : item.stillDetected && isDone ? `<span class="badge warning">Still detected</span>` : "";
       return `
         <button class="result-row ${isActive ? "selected" : ""} ${isDone ? "done" : ""}" type="button" data-row-id="${escapeHtml(item.id)}"${isActive ? ` aria-current="true"` : ""}>
           <span class="row-index" aria-hidden="true">${isDone ? iconCheck() : formatCount(positions[item.id])}</span>
           <span class="row-title">${escapeHtml(item.name)}</span>
-          ${isDone ? `<span class="visually-hidden">Done</span>` : ""}
+          ${isDone ? `<span class="visually-hidden">${isRepaired ? "Repaired" : "Done"}</span>` : ""}
           ${metaIsShared ? "" : `<span class="row-meta">${escapeHtml(rowMeta(item))}</span>`}
           ${chipsLine}
-          ${item.stillDetected && isDone ? `<span class="badge warning">Still detected</span>` : ""}
+          ${badge}
         </button>
       `;
     }
@@ -2439,6 +2501,28 @@
           <div class="details-empty">
             <h2>Nothing left to repair</h2>
             <p>${listed ? "Every occurrence still listed is marked done. Rescan to check the file again." : "Rescan to check the file again, or go back to scan options to scan somewhere else."}</p>
+            <div id="notice-slot">${renderNotice()}</div>
+          </div>
+        `;
+      }
+
+      const repaired = state.repairedById[item.id];
+      if (repaired) {
+        // Nothing left to decide: say what was done and how to take it back.
+        return `
+          ${renderDetailsHeader(item)}
+          <div class="details-body" data-item-id="${escapeHtml(item.id)}">
+            <div class="repaired-panel">
+              <h3>Repaired</h3>
+              <div class="repaired-summary">Swapped to <strong>${escapeHtml(repaired.variantName)}</strong>.</div>
+              <p>To take it back, press Cmd+Z on the canvas.</p>
+            </div>
+            <details class="raw-orphan" ${state.rawOrphanOpen ? "open" : ""}>
+              <summary>Raw orphan component name</summary>
+              <code>${escapeHtml(item.rawOrphanName)}</code>
+            </details>
+          </div>
+          <div class="details-footer notice-only"${state.notice ? "" : " hidden"}>
             <div id="notice-slot">${renderNotice()}</div>
           </div>
         `;
@@ -2470,11 +2554,15 @@
     function renderDetailsHeader(item) {
       const position = state.findings.findIndex((finding) => finding.id === item.id) + 1;
       const trail = (item.breadcrumb || []).map((part) => part.name).join(" / ");
+      const isRepaired = Boolean(state.repairedById[item.id]);
+      const statusTag = isRepaired
+        ? `<span class="tag done-tag">Repaired</span>`
+        : state.doneById[item.id] ? `<span class="tag done-tag">Done</span>` : "";
       return `
         <div class="details-header">
           <div class="details-heading">
             <h2 class="details-title"><button class="title-button" id="reveal-active" type="button" title="Show in the list">${escapeHtml(item.name)}</button></h2>
-            ${state.doneById[item.id] ? `<span class="tag done-tag">Done</span>` : ""}
+            ${statusTag}
             <span class="details-position">${formatCount(position)} of ${formatCount(state.findings.length)}</span>
             <span class="details-nav">
               <button class="icon-button" id="nav-previous" type="button" aria-label="Previous occurrence" title="Previous (P)">${iconChevronLeft()}</button>
@@ -3082,6 +3170,7 @@
       state.scanStatus = "scanning";
       state.cancelRequested = false;
       state.scanPartial = false;
+      forgetRepairs();
       state.findings = [];
       state.diagnostics = [];
       state.previousActiveId = state.activeId;
@@ -3175,7 +3264,7 @@
     }
 
     function toggleDone(id) {
-      if (!id) {
+      if (!id || state.repairedById[id]) {
         return;
       }
       const nowDone = !state.doneById[id];
@@ -3315,18 +3404,24 @@
         // it is repaired is unknown. It stays listed for the user to judge.
         reportStatus("Swap applied, but it could not be re-checked. Rescan to confirm.", "warning");
       } else if (!payload.stillMissingVariant) {
-        state.doneById[payload.nodeId] = true;
+        // The occurrence stays in the list as "Repaired", so its group's
+        // progress counts it and a finished queue does not read as empty.
+        const repaired = state.findings.find((item) => item.id === payload.nodeId);
+        if (repaired) {
+          const variant = (repaired.siblingVariants || []).find((candidate) => candidate.id === payload.componentId);
+          state.repairedById[repaired.id] = { variantName: variant ? variant.name : "the chosen variant" };
+          state.doneById[repaired.id] = true;
+          delete state.keepNotDoneById[repaired.id];
+        }
+        // Move on to the next unresolved occurrence. With none left, stay on
+        // the repaired one, which now shows what it was swapped to.
         const nextId = stillThere ? nextUnresolvedIdAfter(payload.nodeId) : null;
-        const index = state.findings.findIndex((item) => item.id === payload.nodeId);
-        if (index >= 0) {
-          state.findings.splice(index, 1);
+        if (nextId) {
+          state.activeId = nextId;
+          requestGoTo(nextId);
         }
         if (stillThere) {
-          state.activeId = nextId;
           selectSuggestedVariantForActive();
-          if (nextId) {
-            requestGoTo(nextId);
-          }
         }
         // Held through the Go to above, which the plugin sent by itself.
         holdStatus("Applied. Use Cmd+Z to undo.");

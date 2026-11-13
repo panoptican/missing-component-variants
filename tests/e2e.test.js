@@ -1000,13 +1000,13 @@ e2e("the undo guidance stays in the footer after the plugin moves to the next oc
   await waitForGoTo(page, "Cell 1");
   await sleep(50);
   assert.equal(await noticeText(page), "Applied. Use Cmd+Z to undo.");
-  assert.equal(await statusText(page), "5 missing variants", "the top bar keeps the count");
+  assert.equal(await statusText(page), "1 of 6 missing variants repaired", "the top bar counts the repair");
   await screenshot(page, "undo-guidance-after-swap");
 
   // A Go to the user asks for clears it.
   await page.click("#go-to");
   await page.waitFor(() => !document.getElementById("notice"));
-  assert.equal(await statusText(page), "5 missing variants");
+  assert.equal(await statusText(page), "1 of 6 missing variants repaired");
 });
 
 // Presses Next and waits for the background check of the occurrence just left.
@@ -1592,7 +1592,7 @@ e2e("a swap answer that arrives after the user moved on leaves them where they a
   assert.equal(await activeName(page), "Cell 2", "the user's occurrence is still active");
   assert.equal(await page.ui(() => document.querySelector(".variant-table-row.selected").dataset.variantId), chosen, "and so is their replacement choice");
   assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Cell 2"], "the canvas did not move");
-  assert.deepEqual(await rowNames(page), ["Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"], "the repaired occurrence left the list");
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"], "the answer still marked the occurrence repaired");
 });
 
 // Found in review: the check's message must outlive a Go to already under way.
@@ -1845,10 +1845,10 @@ e2e("one button is filled at a time: the swap while there is work, Rescan once t
   assert.deepEqual(await filled(), ["repair"]);
 
   await swapActive(page);
-  await page.waitFor(() => document.querySelectorAll(".result-row").length === 0, { label: "the repaired occurrence to leave the list" });
+  await page.waitFor(() => Boolean(document.querySelector(".repaired-summary")), { label: "the repaired summary to appear" });
   assert.deepEqual(await filled(), ["rescan"]);
-  assert.equal(await statusText(page), "0 missing variants");
-  assert.equal(await page.text(".details-empty h2"), "Nothing left to repair");
+  assert.equal(await statusText(page), "1 of 1 missing variant repaired");
+  assert.equal(await page.text(".repaired-summary"), "Swapped to Kind=Primary, Size=Large.");
   assert.equal(await noticeText(page), "Applied. Use Cmd+Z to undo.", "the undo guidance is still on screen");
   await screenshot(page, "queue-empty-after-swap");
 });
@@ -2026,4 +2026,97 @@ e2e("the Cancel button stays put on the loading screen whatever the progress tex
   assert.deepEqual(lines, { placeIsOneLine: true, placeIsCutShort: true, blockIsCentered: true });
   await screenshot(page, "loading-screen-long-name");
   await releaseScan(page);
+});
+
+function rowBadges(page, name) {
+  return page.ui((title) => {
+    const row = Array.from(document.querySelectorAll(".result-row")).find((candidate) => candidate.querySelector(".row-title").textContent.trim() === title);
+    return row ? Array.from(row.querySelectorAll(".badge")).map((badge) => badge.textContent.trim()) : null;
+  }, name);
+}
+
+function groupProgress(page, groupName) {
+  return page.ui((name) => {
+    const header = Array.from(document.querySelectorAll(".group-header")).find((candidate) => candidate.dataset.groupName === name);
+    return header ? header.querySelector(".progress").textContent.trim() : null;
+  }, groupName);
+}
+
+// Puts an instance back on the deleted variant it pointed at, as Cmd+Z would.
+function undoSwapOnCanvas(page, layerName, orphanName) {
+  return page.host((layer, orphan) => {
+    const harness = window.figma.__harness;
+    harness.layer(layer).__setMain(harness.find(orphan));
+  }, layerName, orphanName);
+}
+
+// #39
+e2e("a repaired occurrence stays in the list as Repaired and counts toward its group's progress", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await swapActive(page);
+  await waitForActive(page, "Loose badge");
+
+  assert.deepEqual(await rowNames(page), ["Badge", "Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"], "the repaired row is still listed");
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"]);
+  assert.equal(await isRowDone(page, "Badge"), true, "and dimmed like a done row");
+  assert.equal(await groupProgress(page, "Badge"), "1/2 done");
+  await screenshot(page, "repaired-row-kept");
+
+  // Previous from the second row wraps to the last one: the repaired row is skipped.
+  await page.click("#nav-previous");
+  await waitForActive(page, "Cell 3");
+  await page.click("#go-to");
+  await page.waitFor(() => !document.getElementById("notice"), { label: "the undo notice to clear" });
+  assert.equal(await statusText(page), "1 of 6 missing variants repaired");
+
+  // The repaired row can still be opened. It shows what it was swapped to,
+  // and offers neither another swap nor a done toggle.
+  await clickRow(page, "Badge");
+  assert.equal(await page.text(".details-header .done-tag"), "Repaired");
+  assert.equal(await page.text(".repaired-summary"), "Swapped to Size=md, Type=Pill.");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("repair"))), false, "no swap button");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("toggle-done"))), false, "no done toggle");
+  await page.focusPanel();
+  await page.key("Space");
+  await sleep(50);
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"], "Space does not un-mark a repaired row");
+  await screenshot(page, "repaired-row-details");
+});
+
+// #39
+e2e("when every occurrence is repaired the list keeps them, instead of reading as a scan that found nothing", async () => {
+  const page = await openPanel("basic", { select: ["Loose badge"] });
+  await scan(page);
+  assert.equal(await statusText(page), "1 missing variant");
+  await swapActive(page);
+
+  assert.deepEqual(await rowNames(page), ["Loose badge"]);
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".details-empty"))), false, "no \"Nothing left to repair\" message");
+  assert.equal(await groupProgress(page, "Badge"), "1/1 done");
+  assert.equal(await activeName(page), "Loose badge", "with nothing left to move to, the repaired row stays selected");
+  assert.equal(await page.text(".repaired-summary"), "Swapped to Size=md, Type=Pill.");
+  assert.equal(await noticeText(page), "Applied. Use Cmd+Z to undo.");
+
+  await page.click("#go-to");
+  await page.waitFor(() => !document.getElementById("notice"), { label: "the Go to answer" });
+  assert.equal(await statusText(page), "1 of 1 missing variant repaired");
+});
+
+// #39
+e2e("a rescan lists only what is still missing, and an undone repair comes back as an open row", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await swapActive(page);
+  await waitForActive(page, "Loose badge");
+
+  await rescan(page);
+  assert.deepEqual(await rowNames(page), ["Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"], "the repaired occurrence is healthy, so it is not found");
+  assert.equal(await statusText(page), "5 missing variants");
+
+  await undoSwapOnCanvas(page, "Badge", "Badge/sm/Pill");
+  await rescan(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"]);
+  assert.deepEqual(await rowBadges(page, "Badge"), [], "found again, so neither Repaired nor Done");
+  assert.equal(await groupProgress(page, "Badge"), "0/2 done");
 });
