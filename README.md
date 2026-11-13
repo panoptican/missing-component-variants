@@ -2,16 +2,16 @@
 
 Missing Component Variants is a Figma plugin for finding and carefully repairing component instances whose component set still exists, but whose selected variant has been deleted.
 
-The plugin is built for design-system cleanup work. It scans a selection, the current page, or selected pages in a file; groups missing variant occurrences by component set; helps you navigate through each occurrence; and lets you swap one occurrence at a time to an existing sibling variant after explicit confirmation.
+The plugin is built for design-system cleanup work. It scans a selection, the current page, or selected pages in a file; groups missing variant occurrences by component set; helps you navigate through each occurrence; and lets you swap one occurrence at a time or swap all unresolved matching occurrences within the same bulk swap set after explicit confirmation.
 
 ## What it does
 
 - Finds high-confidence missing variant occurrences.
 - Excludes missing main components from the repair queue.
-- Shows grouped results with page and parent context.
+- Shows grouped results with page and parent context, plus differing property chips when a group contains multiple bulk swap sets.
 - Provides a queue workflow with done state, next/previous navigation, rescan, keyboard shortcuts, and Figma viewport navigation.
 - Suggests the closest valid sibling variant using simple property matching.
-- Applies one confirmed repair at a time using Figma's native `swapComponent()` behavior.
+- Applies confirmed single (`Swap this one` / `Swap instance`) or matching-set bulk (`Swap all N`) repairs using Figma's native `swapComponent()` behavior.
 - Shows Cmd+Z guidance after repair instead of implementing a custom undo system.
 
 ## What it does not do
@@ -19,7 +19,7 @@ The plugin is built for design-system cleanup work. It scans a selection, the cu
 - It does not repair missing main components.
 - It does not detach instances.
 - It does not promise perfect override preservation for every component architecture.
-- It does not perform broad "fix everything" automation in the Community v1 release.
+- It does not perform global or cross-component-set "fix everything" automation.
 - It does not send data to any external service.
 
 ## Local development
@@ -52,7 +52,7 @@ To click through the panel in a browser without Figma, serve the repo root and o
 python3 -m http.server 8123
 ```
 
-Then open `http://localhost:8123/tests/harness/index.html?scenario=basic`. Other scenarios are `large`, `manyPages`, `manyVariants` and `slash`; add `&select=Card|Label` to start with layers selected.
+Then open `http://localhost:8123/tests/harness/index.html?scenario=basic`. Other scenarios are `bulkSets`, `large`, `manyPages`, `manyVariants` and `slash`; add `&select=Card|Label` to start with layers selected.
 
 To save a screenshot of each end-to-end test's final state into the ignored `qa/` folder:
 

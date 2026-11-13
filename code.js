@@ -69,6 +69,11 @@ if (typeof figma !== "undefined") {
       await repairOccurrence(message.requestId, message.nodeId, message.componentId);
       return;
     }
+
+    if (message.type === "repair-occurrences") {
+      await repairOccurrences(message.requestId, message.nodeIds, message.componentId);
+      return;
+    }
   };
 }
 
@@ -1058,50 +1063,78 @@ function isRepairableMissingVariant(classification) {
   return classification.classification === "missing-variant" && Boolean(classification.repairable);
 }
 
-async function repairOccurrence(requestId, nodeId, componentId) {
+async function getReplacementComponent(componentId) {
+  const component = await figma.getNodeByIdAsync(componentId);
+  if (!component || component.type !== "COMPONENT") {
+    throw new Error("Replacement variant is no longer available.");
+  }
+  return component;
+}
+
+function figmaRepairDeps(lookup) {
+  return {
+    getNodeByIdAsync: (nodeId) => figma.getNodeByIdAsync(nodeId),
+    classify: (node) => classifyInstance(node, lookup),
+    swap: (node, component) => node.swapComponent(component),
+    commitUndo: commitUndoStep,
+    reportProgress: (payload) => {
+      figma.ui.postMessage({
+        type: "repair-progress",
+        payload
+      });
+    },
+    yieldToUi: () => waitForUi(0)
+  };
+}
+
+// Reused by both single-occurrence repair and bulk repair so both enforce the
+// exact same pre-swap refusal and post-swap verification rules.
+async function repairInstanceWithComponent(nodeId, component, deps, options) {
+  const opts = options || {};
   try {
-    const node = await figma.getNodeByIdAsync(nodeId);
-    const component = await figma.getNodeByIdAsync(componentId);
-
+    const node = await deps.getNodeByIdAsync(nodeId);
     if (!node || node.type !== "INSTANCE") {
-      throw new Error("Target node is no longer an instance.");
-    }
-
-    if (!component || component.type !== "COMPONENT") {
-      throw new Error("Replacement variant is no longer available.");
+      return {
+        nodeId,
+        ok: false,
+        error: "Target node is no longer an instance."
+      };
     }
 
     // Look again before changing anything. The list is a snapshot of the last
     // scan: the instance may have been fixed by hand since, and a swap would
     // overwrite that fix without warning. A swap only ever repairs something
     // that is a missing variant right now.
-    const lookup = createLookupContext();
-    const before = await classifyInstance(node, lookup);
+    const before = await deps.classify(node);
     if (!isRepairableMissingVariant(before)) {
-      figma.ui.postMessage({
-        type: "repair-result",
-        payload: {
-          requestId,
-          nodeId,
-          ok: false,
-          refused: true,
-          present: true,
-          stillMissingVariant: false,
-          classification: before.classification
-        }
-      });
-      return;
+      return {
+        nodeId,
+        ok: false,
+        refused: true,
+        present: true,
+        stillMissingVariant: false,
+        classification: before.classification
+      };
     }
 
-    node.swapComponent(component);
-    commitUndoStep();
+    if (typeof opts.beforeSwap === "function") {
+      opts.beforeSwap();
+    }
+    deps.swap(node, component);
+    if (typeof opts.afterSwap === "function") {
+      opts.afterSwap();
+    }
+    if (opts.commitAfterEach && typeof deps.commitUndo === "function") {
+      deps.commitUndo();
+    }
+
     // The swap is done. Anything that goes wrong from here is a failure to
     // re-check it, not a failure to repair. Reporting "failed" would invite a
     // retry on an occurrence that is already swapped.
     let stillMissingVariant = false;
     let unverified = false;
     try {
-      const after = await classifyInstance(node, lookup);
+      const after = await deps.classify(node);
       stillMissingVariant = isRepairableMissingVariant(after);
       // Repaired means it reads as healthy now. An instance that cannot be
       // read, or reads as something else, has not been shown to be repaired.
@@ -1109,6 +1142,136 @@ async function repairOccurrence(requestId, nodeId, componentId) {
     } catch (error) {
       unverified = true;
     }
+
+    return {
+      nodeId,
+      ok: true,
+      swapped: true,
+      stillMissingVariant,
+      unverified
+    };
+  } catch (error) {
+    return {
+      nodeId,
+      ok: false,
+      error: formatError(error)
+    };
+  }
+}
+
+async function runBulkRepair(nodeIds, component, deps) {
+  const ids = Array.isArray(nodeIds) ? nodeIds : [];
+  const results = [];
+  let preSwapCommitted = false;
+  let swappedCount = 0;
+
+  for (let index = 0; index < ids.length; index += 1) {
+    const nodeId = ids[index];
+    if (typeof deps.reportProgress === "function") {
+      deps.reportProgress({
+        nodeId,
+        current: index + 1,
+        total: ids.length
+      });
+    }
+    if (typeof deps.yieldToUi === "function") {
+      await deps.yieldToUi();
+    }
+
+    // Commit before the first swap so any prior user or plugin edits stay in
+    // their own undo step, and commit once after the batch completes so one
+    // Cmd+Z undoes the entire bulk swap run without emitting empty undo steps
+    // when nothing actually swaps.
+    const result = await repairInstanceWithComponent(nodeId, component, deps, {
+      commitAfterEach: false,
+      beforeSwap: () => {
+        if (!preSwapCommitted) {
+          preSwapCommitted = true;
+          if (typeof deps.commitUndo === "function") {
+            deps.commitUndo();
+          }
+        }
+      },
+      afterSwap: () => {
+        swappedCount += 1;
+      }
+    });
+    results.push(result);
+  }
+
+  if (swappedCount > 0 && typeof deps.commitUndo === "function") {
+    deps.commitUndo();
+  }
+
+  return results;
+}
+
+function summarizeRepairResults(results) {
+  const list = Array.isArray(results) ? results : [];
+  let resolvedCount = 0;
+  let refusedHealthyCount = 0;
+  let stillMissingCount = 0;
+  let unverifiedCount = 0;
+  let errorCount = 0;
+
+  for (let index = 0; index < list.length; index += 1) {
+    const result = list[index];
+    if (result.ok) {
+      if (result.stillMissingVariant) {
+        stillMissingCount += 1;
+      } else if (result.unverified) {
+        unverifiedCount += 1;
+      } else {
+        resolvedCount += 1;
+      }
+      continue;
+    }
+
+    if (result.refused && result.classification === "healthy-or-nonvariant-instance") {
+      refusedHealthyCount += 1;
+    } else {
+      errorCount += 1;
+    }
+  }
+
+  return {
+    total: list.length,
+    resolvedCount,
+    refusedHealthyCount,
+    stillMissingCount,
+    unverifiedCount,
+    errorCount
+  };
+}
+
+async function repairOccurrence(requestId, nodeId, componentId) {
+  try {
+    const component = await getReplacementComponent(componentId);
+    const lookup = createLookupContext();
+    const deps = figmaRepairDeps(lookup);
+    const result = await repairInstanceWithComponent(nodeId, component, deps, {
+      commitAfterEach: true
+    });
+
+    if (!result.ok) {
+      if (result.refused) {
+        figma.ui.postMessage({
+          type: "repair-result",
+          payload: {
+            requestId,
+            nodeId,
+            ok: false,
+            refused: true,
+            present: true,
+            stillMissingVariant: false,
+            classification: result.classification
+          }
+        });
+        return;
+      }
+      throw new Error(result.error);
+    }
+
     figma.ui.postMessage({
       type: "repair-result",
       payload: {
@@ -1117,8 +1280,8 @@ async function repairOccurrence(requestId, nodeId, componentId) {
         // Echoed so the panel can say what the occurrence was swapped to.
         componentId,
         ok: true,
-        stillMissingVariant,
-        unverified
+        stillMissingVariant: result.stillMissingVariant,
+        unverified: result.unverified
       }
     });
   } catch (error) {
@@ -1134,11 +1297,56 @@ async function repairOccurrence(requestId, nodeId, componentId) {
   }
 }
 
+async function repairOccurrences(requestId, nodeIds, componentId) {
+  try {
+    const ids = Array.isArray(nodeIds) ? nodeIds : [];
+    const component = await getReplacementComponent(componentId);
+    const lookup = createLookupContext();
+    const deps = figmaRepairDeps(lookup);
+    deps.reportProgress = (progress) => {
+      figma.ui.postMessage({
+        type: "repair-progress",
+        payload: {
+          requestId,
+          nodeId: progress.nodeId,
+          current: progress.current,
+          total: progress.total
+        }
+      });
+    };
+
+    const results = await runBulkRepair(ids, component, deps);
+    const summary = summarizeRepairResults(results);
+
+    figma.ui.postMessage({
+      type: "repair-occurrences-result",
+      payload: {
+        requestId,
+        componentId,
+        ok: true,
+        results,
+        summary
+      }
+    });
+  } catch (error) {
+    figma.ui.postMessage({
+      type: "repair-occurrences-result",
+      payload: {
+        requestId,
+        componentId,
+        ok: false,
+        error: formatError(error)
+      }
+    });
+  }
+}
+
 // Figma does not commit a plugin's changes to undo history by default: its
 // documentation shows one undo taking back two uncommitted plugin actions.
-// Committing after each swap makes each swap its own undo step, which is what
-// "Use Cmd+Z to undo" promises. This follows the documentation; how Cmd+Z
-// behaves in a real file has not been checked by hand.
+// Committing after each swap (or once around a bulk swap batch) makes that
+// action its own undo step, which is what "Use Cmd+Z to undo" promises. This
+// follows the documentation; how Cmd+Z behaves in a real file has not been
+// checked by hand.
 function commitUndoStep() {
   if (typeof figma.commitUndo === "function") {
     figma.commitUndo();
@@ -1222,7 +1430,10 @@ if (typeof module !== "undefined") {
     orphanNameSplits,
     pickOrphanSplit,
     reconstructMissingVariant,
+    repairInstanceWithComponent,
+    runBulkRepair,
     scoreClosestVariant,
-    sortOccurrences
+    sortOccurrences,
+    summarizeRepairResults
   };
 }

@@ -146,3 +146,13 @@ Approximate change shape. Implementation may diverge if the code suggests a simp
 - Whether to add a left-pane count badge for bulk swap sets after the footer behavior ships.
 - Whether to stream detailed per-node progress or keep progress coarse.
 - Whether one Cmd+Z undoes the whole bulk run as one Figma transaction or steps through each swap; this needs live Figma verification.
+
+## UI3 port notes (issue 61)
+
+Ported onto the UI3 workspace redesign with the following concrete behavior:
+
+- **Footer controls**: When 2 or more unresolved occurrences belong to the active bulk swap set (same component set, reconstructed chips, and raw orphan name, excluding rows marked done), the decision footer renders `Mark done`, secondary `Swap this one`, and primary `Swap all N`. Arming `Swap all N` shifts to `Cancel` and `Confirm swap of N`; arming `Swap this one` shifts to `Cancel` and `Confirm swap`. Singletons keep `Mark done` and primary `Swap instance`.
+- **Queue row disambiguation**: When a component-set group contains 2 or more distinct bulk swap sets, queue rows show differing property chips using neutral `.row-chip` dots for surviving properties (and `.warning` / `.danger` for missing values) so rows from separate bulk sets stay distinguishable at a glance.
+- **Kept Repaired rows and pre-swap refusal**: Reusing `repairInstanceWithComponent()` keeps pre-swap refusal (issue 40) and post-swap classification identical between single and bulk paths. Clean swaps mark occurrences `Repaired` and `Done` while leaving them visible in the queue (issue 39); pre-swap healthy refusals tick rows off as `Done`; failures, unverified swaps, and still-missing swaps stay unresolved and advance focus to the first item needing review.
+- **Undo framing**: `runBulkRepair()` commits an undo step before the first swap executes and once after the batch finishes if at least one swap ran, so one `Cmd+Z` in Figma is framed to undo the entire batch.
+- **In-flight lock and progress**: During an active bulk swap, the button reads `Applying k of N…`, navigation, row selection, variant selection, `toggle-done`, `go-to`, and `rescan` are disabled, and late responses after leaving the workspace or rescanning are ignored.

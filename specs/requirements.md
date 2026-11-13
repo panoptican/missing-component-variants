@@ -213,7 +213,7 @@ The first full plugin should be primarily a navigator/checklist, with a one-at-a
 
 Repair should be one occurrence at a time in v1.
 
-No group-level bulk repair should ship in v1. The probe verified one real missing-variant fixture, but not enough override/property combinations to make bulk repair safe.
+Scoped bulk swap (`Swap all N` when 2 or more unresolved occurrences share the same component set, missing property reconstruction, and broken variant) is supported alongside single-occurrence swap (`Swap this one`), while broad cross-set or unconfirmed automation remains out of scope.
 
 The deleted variant and replacement candidates share one unified comparison table with a column for each current variant property (plus `Deleted value` columns for unplaced values). The reference row marks only gone, missing, guessed (`Best guess`), or ambiguous (`Unclear`) values; each candidate row highlights changed values, carries its raw variant name as tooltip, and marks the top match with `Suggested`. Lower-tier candidates are folded behind an expander when more than 6 variants exist.
 
@@ -301,3 +301,4 @@ Decided across May and November 2026:
 - **Deleted values are no longer paired with properties by position alone** (issue 26). Position comes first when the counts agree, then unique unambiguous value matching (`Best guess`), leaving unmatched values under `Deleted value`. When values are gone, unplaced, or paired against position, the top variant is marked `Suggested` as a hint without preselecting it.
 - **Repaired occurrences stay in the list** (issue 39), so group progress counts them and a finished queue does not read as empty.
 - **The panel re-inspects an occurrence when the user goes to it and before a swap** (issue 40), and does not listen for document changes. After a swap the canvas still moves to the next occurrence.
+- **Scoped bulk swap ported onto the UI3 workspace** (issue 61). When 2 or more unresolved occurrences belong to the exact same bulk swap set, the footer offers secondary `Swap this one` and primary `Swap all N` (`Confirm swap of N`) while showing progress (`Applying k of N…`), locking mid-run navigation and edits, framing the entire batch in one `Cmd+Z` undo step, skipping rows marked done or already healthy, continuing past failures, and surfacing differing property chips on queue rows whenever a component-set group contains 2 or more bulk sets.

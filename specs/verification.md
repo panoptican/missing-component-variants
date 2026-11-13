@@ -415,3 +415,25 @@ Screenshots: `qa/scan-options/before/` and `qa/scan-options/after/`.
 Not verified:
 
 - Not yet run in Figma Desktop with these changes. In particular, whether Figma's `isPageDivider` is true for a page named with hyphens was not checked in a real file; the name check covers it either way.
+
+## 2026-11-13 bulk instance swap on UI3 workspace (issue 61)
+
+Ported scoped bulk instance swap onto the UI3 redesigned workspace in `code.js` and `ui.html`.
+
+What changed:
+
+- Added `repair-occurrences` and `repair-progress` messaging backed by shared `repairInstanceWithComponent()`, `runBulkRepair()`, and `summarizeRepairResults()` helpers in `code.js`. Pre-swap refusal (issue 40) and post-swap classification are identical between single and bulk paths.
+- Framed bulk swaps in a single undo batch by calling `commitUndoStep()` once before the first swap executes and once after the batch finishes when at least one swap ran, omitting undo calls when zero swaps run.
+- Added `Swap this one` and primary `Swap all N` footer controls (with separate `Confirm swap` and `Confirm swap of N` states and double-click guard) when 2 or more unresolved occurrences match the active bulk swap set; singleton occurrences keep `Swap instance`.
+- Locked navigation, row selection, variant picking, `mark done`, `go to`, and `rescan` with live `Applying k of N…` progress while a bulk run is active, and ignored late responses if the user returns to scan options or starts another scan.
+- Surfaced differing property chips on queue rows using neutral `.row-chip` dots (even for surviving properties) whenever a component-set group contains 2 or more distinct bulk swap sets.
+- Kept clean swaps visible in the queue as `Repaired` (issue 39), ticked off pre-swap healthy refusals as `Done`, left failures and still-missing or unverified rows unresolved, and focused the first item needing review.
+
+Automated checks:
+
+- `npm test` passed with 179 tests, 0 failures, and 0 skipped tests in headless Chrome and Node. Sixteen new unit and end-to-end tests cover `runBulkRepair` undo batching, failure continuation, `PanelLogic` bulk signatures/row chips/result reconciliation, footer button hierarchy, done-row exclusion, double-click safety, live progress and control freezing, late-answer isolation, queue row disambiguation (`bulkSets` scenario), and `520 by 360` minimum layout overflow checks.
+- `node --check code.js`, `node --check tests/core.test.js`, `node --check tests/e2e.test.js`, extracted `<script>` parsing via `vm.Script` on `ui.html`, and `git diff --check` all passed.
+
+Not verified:
+
+- Not yet run in live Figma Desktop with these changes. In particular, confirming that one `Cmd+Z` undoes an entire `Swap all N` batch cleanly in Figma's native undo history and checking override preservation on multi-instance production sets still require manual Figma Desktop QA.
