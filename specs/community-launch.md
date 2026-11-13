@@ -4,7 +4,7 @@
 
 Launch `Missing Component Variants` as a free v1 Figma Community plugin.
 
-The plugin is a focused design-system maintenance utility: it helps designers and design-system maintainers find component instances whose selected variant was deleted, review each occurrence, choose a valid sibling variant, and confirm one repair at a time.
+The plugin is a focused design-system maintenance utility: it helps designers and design-system maintainers find component instances whose selected variant was deleted, review each occurrence, choose a valid sibling variant, and confirm either a single swap or a scoped bulk swap across unresolved matching occurrences in that set.
 
 GitHub issues are the formal support path. Figma Community comments should still be monitored because many designers will naturally report feedback there first.
 
@@ -32,7 +32,7 @@ GitHub issues are the formal support path. Figma Community comments should still
   - Selection, Current page, and Whole file scans
   - loading/progress states in a large file
   - result grouping, row navigation, Go to, rescan, done state, keyboard shortcuts, resize, splitter, and collapse controls
-  - one-at-a-time repair, Cmd+Z undo, and post-swap reinspection
+  - one-at-a-time repair, scoped bulk swap (`Swap all N`), single-batch Cmd+Z undo, and post-swap reinspection
   - missing-main-component and unknown cases remaining excluded from repair
 
 ## Listing copy
@@ -57,11 +57,11 @@ Design systems change. Variant combinations get renamed or deleted. Missing Comp
 
 Missing Component Variants scans your selection, current page, or selected pages in a Figma file for component instances whose component set still exists but whose selected variant no longer does.
 
-The plugin groups findings by component set, shows page and parent context, lets you move through the queue with next/previous controls, and navigates Figma to the selected occurrence. For repairable missing variants, it shows existing sibling variants, suggests the closest match, and requires explicit confirmation before applying a one-at-a-time swap.
+The plugin groups findings by component set, shows page and parent context, lets you move through the queue with next/previous controls, and navigates Figma to the selected occurrence. For repairable missing variants, it shows existing sibling variants, suggests the closest match, and requires explicit confirmation before swapping a single occurrence or all unresolved occurrences of that same missing variant in the set.
 
 The repair path uses Figma's native instance swap behavior so normal override preservation can apply. After a repair, the plugin re-checks the occurrence and reminds you that Cmd+Z can undo the change.
 
-This v1 intentionally does not repair missing main components, detach instances, or run broad bulk fixes. It is built for careful review-first cleanup, not blind automation.
+This v1 intentionally does not repair missing main components, detach instances, or run cross-set or unconfirmed automation. It is built for careful review-first cleanup, not blind automation.
 
 ### Support copy
 
