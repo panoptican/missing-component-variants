@@ -793,19 +793,133 @@ e2e("Still detected goes away when the occurrence is marked not done", async () 
   assert.equal(await page.ui(() => document.querySelectorAll(".result-row .badge.warning").length), 0);
 });
 
-// #49
-e2e("the match score leaves out deleted values that no current property can match", async () => {
+function missingVariantRows(page) {
+  return page.ui(() => Array.from(document.querySelectorAll(".reference-row [data-property]")).map((cell) => [
+    cell.dataset.property,
+    cell.querySelector(".cell-value").textContent.trim(),
+    cell.querySelector(".tag") ? cell.querySelector(".tag").textContent.trim() : "Available"
+  ]));
+}
+
+function candidateSummaries(page) {
+  return page.ui(() => Array.from(document.querySelectorAll(".variant-table-row")).map((row) => ({
+    title: row.getAttribute("title"),
+    suggested: Boolean(row.querySelector(".suggested-tag")),
+    selected: row.classList.contains("selected")
+  })));
+}
+
+// #49, #26
+e2e("values that no current property has are shown unplaced and left out of the match score", async () => {
   const page = await openPanel("basic");
   await scan(page);
   await clickRow(page, "CTA");
 
-  // CTA's deleted variant was "Ghost/Large", and the set now has one property.
-  assert.deepEqual((await missingVariantValues(page)).map((pair) => pair.join("=")), ["Style=Ghost", "Deleted variant=Large"]);
-  // The score is spoken, not drawn: the list's order and tiers show it.
+  // CTA's deleted variant was "Ghost/Large", and the set now has one property
+  // with neither value: two values, one property, so nothing can be placed.
+  assert.deepEqual(await missingVariantRows(page), [
+    ["Deleted value", "Ghost", "Not in this set"],
+    ["Deleted value", "Large", "Not in this set"]
+  ]);
+  // The score is spoken, not drawn: with both values unplaced nothing is matched.
   assert.deepEqual(
     await page.ui(() => Array.from(document.querySelectorAll(".variant-table-row")).map((row) => row.getAttribute("aria-label"))),
-    ["Style Primary. 0 of 1 properties match.", "Style Secondary. 0 of 1 properties match."]
+    ["Style Primary.", "Style Secondary."]
   );
+});
+
+// #26
+e2e("a deleted variant's values are paired by value, and the closest variant is only a hint when some are gone", async () => {
+  const page = await openPanel("reference");
+  await scan(page);
+  await clickRow(page, "Cell");
+
+  // "Table cell/Text/md/Default": only "Default" still exists, under State.
+  // Both unplaced values must keep their own Deleted value columns.
+  assert.deepEqual(await missingVariantRows(page), [
+    ["State", "Default", "Available"],
+    ["Deleted value", "Text", "Not in this set"],
+    ["Deleted value", "md", "Not in this set"]
+  ]);
+  assert.deepEqual(
+    await page.ui(() => Array.from(document.querySelectorAll(".compare-head span")).map((span) => span.textContent.trim())),
+    ["", "Type", "State", "Deleted value", "Deleted value", ""]
+  );
+  // The closest variant leads the table with a Suggested tag, without preselecting it.
+  assert.deepEqual(await candidateSummaries(page), [
+    { title: "Type=File type icon, State=Default", suggested: true, selected: false },
+    { title: "Type=File type icon, State=Hover/selected", suggested: false, selected: false }
+  ]);
+  assert.equal(await page.ui(() => document.getElementById("repair").disabled), true, "Swap instance waits for a choice");
+  assert.equal(await page.text(".suggestion-note"), '"Text" and "md" are no longer in this set. The suggested variant is the closest that is left.');
+  await screenshot(page, "values-gone-suggested-without-preselect");
+
+  await page.click(".variant-table-row .suggested-tag");
+  await page.waitFor(() => !document.getElementById("repair").disabled, { label: "Swap instance to be enabled" });
+});
+
+// #26, found in review: matching by value alone moved "True" to Has icon and
+// preselected the opposite variant at a full score.
+e2e("a value deleted from its own property is shown as missing there, and nothing is preselected", async () => {
+  const page = await openPanel("reference");
+  await scan(page);
+  await clickRow(page, "Switch");
+
+  // "Toggle/False/True" is Has icon=False, Disabled=True. No Disabled=True
+  // variant is left, though "True" still exists under Has icon.
+  assert.deepEqual(await missingVariantRows(page), [
+    ["Has icon", "False", "Available"],
+    ["Disabled", "True", "Missing value"]
+  ]);
+  assert.deepEqual(await candidateSummaries(page), [
+    { title: "Has icon=False, Disabled=False", suggested: true, selected: false },
+    { title: "Has icon=True, Disabled=False", suggested: false, selected: false }
+  ]);
+  assert.equal(await page.ui(() => document.getElementById("repair").disabled), true, "Swap instance waits for a choice");
+  assert.equal(await page.text(".suggestion-note"), "No current variant has Disabled=True. The suggested variant is the closest that is left.");
+});
+
+// #26
+e2e("values paired against their position in the name are labelled a best guess and not preselected", async () => {
+  const page = await openPanel("reference");
+  await scan(page);
+  await clickRow(page, "Tag");
+
+  // "Chip/Outline/sm": Size has no "Outline" and Kind has no "sm", so each
+  // value is paired with the other property.
+  assert.deepEqual(await missingVariantRows(page), [
+    ["Size", "sm", "Best guess"],
+    ["Kind", "Outline", "Best guess"]
+  ]);
+  assert.deepEqual(await candidateSummaries(page), [
+    { title: "Size=sm, Kind=Solid", suggested: true, selected: false },
+    { title: "Size=md, Kind=Outline", suggested: false, selected: false },
+    { title: "Size=md, Kind=Solid", suggested: false, selected: false }
+  ]);
+  assert.equal(await page.ui(() => document.getElementById("repair").disabled), true, "Swap instance waits for a choice");
+  assert.equal(
+    await page.text(".suggestion-note"),
+    "Some values fit a different property than their position in the name suggests, so the pairing above is a best guess. The suggested variant is the closest that is left."
+  );
+});
+
+// #26
+e2e("position places values two properties share when the counts agree, and the suggestion is preselected", async () => {
+  const page = await openPanel("reference");
+  await scan(page);
+  await clickRow(page, "Header");
+
+  // "Table header cell/False/True": both properties have False and True.
+  assert.deepEqual(await missingVariantRows(page), [
+    ["Text", "False", "Available"],
+    ["Checkbox", "True", "Available"]
+  ]);
+  assert.deepEqual(await candidateSummaries(page), [
+    { title: "Text=False, Checkbox=False", suggested: true, selected: true },
+    { title: "Text=True, Checkbox=True", suggested: false, selected: false },
+    { title: "Text=True, Checkbox=False", suggested: false, selected: false }
+  ]);
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".suggestion-note"))), false, "nothing to warn about");
 });
 
 // Some occurrences have no suggested replacement, because nothing in their
@@ -856,20 +970,20 @@ e2e("when no variant matches the deleted one, nothing is suggested or preselecte
   assert.equal(await page.ui(() => document.getElementById("repair").disabled), true, "Swap instance waits for a choice");
   assert.equal(await page.text("#decision-summary"), "Choose a replacement");
   assert.equal(
-    await page.text(".no-match-note"),
-    "No variant in this set matches the deleted one, so none is suggested. Choose one only if it is a true replacement."
+    await page.text(".suggestion-note"),
+    '"Ghost" and "Large" are no longer in this set. No variant is suggested. Choose one only if it is a true replacement.'
   );
   await screenshot(page, "no-matching-variant");
 
   // Choosing one by hand still works.
   await page.click(".variant-table-row");
   await page.waitFor(() => !document.getElementById("repair").disabled, { label: "Swap instance to be enabled" });
-  assert.equal(await page.text("#decision-summary"), "Ghost → Primary", "the footer says what the swap will change");
+  assert.equal(await page.text("#decision-summary"), "Style=Primary", "the footer says what was chosen");
 
   // An occurrence with a partial match is still suggested and preselected.
   await clickRow(page, "Badge");
   assert.equal(await page.ui(() => document.querySelectorAll(".variant-table-row.selected .suggested-tag").length), 1);
-  assert.equal(await page.ui(() => Boolean(document.querySelector(".no-match-note"))), false);
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".suggestion-note"))), false);
 });
 
 // #34
@@ -1669,9 +1783,13 @@ e2e("a long list of replacements shows the best matches and folds the rest", asy
   assert.equal(await page.ui(() => document.querySelectorAll(".reference-row .tag").length), 1);
 
   // The two variants that keep the surviving Size and Breakpoint come first.
+  // Because Type=Brand Heading is missing, the closest match is hinted rather than preselected.
   assert.deepEqual(await candidates(), ["Type=Heading, Size=sm, Breakpoint=Desktop", "Type=Paragraph, Size=sm, Breakpoint=Desktop"]);
-  assert.equal(await page.text(".variant-table-row.selected .suggested-tag"), "Suggested");
+  assert.equal(await page.text(".variant-table-row .suggested-tag"), "Suggested");
   assert.equal(await page.text("#more-variants"), "14 more that change Size or Breakpoint");
+  assert.equal(await page.text("#decision-summary"), "Choose a replacement");
+  await page.click(".variant-table-row");
+  await page.waitFor(() => Boolean(document.querySelector(".variant-table-row.selected")));
   assert.equal(await page.text("#decision-summary"), "Brand Heading → Heading");
   await screenshot(page, "many-variants-folded");
 
