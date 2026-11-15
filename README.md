@@ -10,7 +10,7 @@ The plugin is built for design-system cleanup work. It scans a selection, the cu
 - Excludes missing main components from the repair queue.
 - Shows grouped results with page and parent context, plus differing property chips when a group contains multiple bulk swap sets.
 - Provides a queue workflow with done state, next/previous navigation, rescan (including automatic rescanning when switching pages during a `Current page` scan), keyboard shortcuts, and Figma viewport navigation.
-- Suggests the closest valid sibling variant using simple property matching.
+- Suggests the closest valid sibling variant using simple property matching, and renders an offline visual preview of the selected replacement variant below the comparison table.
 - Applies confirmed single (`Swap this one` / `Swap instance`) or matching-set bulk (`Swap all N`) repairs using Figma's native `swapComponent()` behavior.
 - Shows Cmd+Z guidance after repair instead of implementing a custom undo system.
 

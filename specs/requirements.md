@@ -1,6 +1,6 @@
 # Missing Component Variants plugin requirements
 
-Last brought in line with the plugin as built on 15 November 2026 (including the redesigned workspace, scoped bulk swap, and automatic page-switch rescanning for Current page scope). Where the plugin deliberately departs from the first version of this document, the text below describes the plugin, and [Decisions since the first version](#decisions-since-the-first-version) says what changed and when.
+Last brought in line with the plugin as built on 15 November 2026 (including the redesigned workspace, scoped bulk swap, automatic page-switch rescanning for Current page scope, and selected replacement variant preview). Where the plugin deliberately departs from the first version of this document, the text below describes the plugin, and [Decisions since the first version](#decisions-since-the-first-version) says what changed and when.
 
 ## Purpose
 
@@ -219,6 +219,8 @@ Scoped bulk swap (`Swap all N` when 2 or more unresolved occurrences share the s
 
 The deleted variant and replacement candidates share one unified comparison table with a column for each current variant property (plus `Deleted value` columns for unplaced values). The reference row marks only gone, missing, guessed (`Best guess`), or ambiguous (`Unclear`) values; each candidate row highlights changed values, carries its raw variant name as tooltip, and marks the top match with `Suggested`. Lower-tier candidates are folded behind an expander when more than 6 variants exist.
 
+Below the `Replace with` table inside `.details-body`, a compact `Preview` stage lazily exports and renders a `@2x` PNG visual preview of the currently selected replacement variant component (clamped to an `800px` max edge for oversized components, cached per `componentId` via `Blob` object URLs with zero network access, and updated in place so keyboard focus, scroll position, and armed swap states remain intact).
+
 The plugin can suggest a closest valid variant, but must require explicit confirmation before applying it (`Swap instance`, then `Confirm swap` or `Cancel`).
 
 - A variant that matches none of the deleted variant's values is not suggested.
@@ -305,3 +307,4 @@ Decided across May and November 2026:
 - **The panel re-inspects an occurrence when the user goes to it and before a swap** (issue 40), and does not listen for document changes. After a swap the canvas still moves to the next occurrence.
 - **Scoped bulk swap ported onto the UI3 workspace** (issue 61). When 2 or more unresolved occurrences belong to the exact same bulk swap set, the footer offers secondary `Swap this one` and primary `Swap all N` (`Confirm swap of N`) while showing progress (`Applying k of N…`), locking mid-run navigation and edits, framing the entire batch in one `Cmd+Z` undo step, skipping rows marked done or already healthy, continuing past failures, and surfacing differing property chips on queue rows whenever a component-set group contains 2 or more bulk sets.
 - **Automatic rescan when switching pages after a Current page scan** (issue 64). While a `Current page` scan or workspace is open, switching pages in Figma automatically cancels any superseded scan of the previous page (or waits for an in-flight swap to finish without pulling the canvas back) and scans the newly active page, while `Selection` and `Whole file` scopes remain pinned to their chosen targets.
+- **Visual preview for the selected replacement variant** (issue 65). Below the `Replace with` table in `.details-body`, the panel renders a lazy offline `@2x` PNG preview (bounded at `800px` max edge for oversized components) of whichever replacement variant is currently selected, showing component `W × H` dimensions over a theme-aware transparency stage, caching per `componentId` with `URL.revokeObjectURL` cleanup across scans, and updating `#variant-preview-slot` in place so focus, scroll, and armed swaps are never disrupted.
