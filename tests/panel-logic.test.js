@@ -57,8 +57,8 @@ test("after a repair the queue advances to the next unresolved occurrence, never
   assert.equal(PanelLogic.nextUnresolvedAfter(findings, { b: true, c: true }, "a"), null);
 });
 
-test("an occurrence marked done that a scan finds again is flagged still detected", () => {
-  assert.equal(PanelLogic.withStillDetected(finding("a"), { a: true }).stillDetected, true);
+test("skipped occurrences stay skipped across rescans without still-detected warnings", () => {
+  assert.equal(PanelLogic.withStillDetected(finding("a"), { a: true }).stillDetected, false);
   assert.equal(PanelLogic.withStillDetected(finding("b"), { a: true }).stillDetected, false);
 });
 
@@ -132,14 +132,20 @@ test("a background check resolves an occurrence only when the layer is healthy o
   assert.equal(verdict({ ok: false, error: "Boom" }), "error");
 });
 
-test("the status line counts repairs once there are any, and keeps saying when a scan was canceled", () => {
+test("the status line reports unified remaining counts once any item is handled, and keeps saying when a scan was canceled", () => {
   assert.equal(PanelLogic.queueStatus(6, 0, false), "6 missing variants");
   assert.equal(PanelLogic.queueStatus(1, 0, false), "1 missing variant");
-  assert.equal(PanelLogic.queueStatus(6, 2, false), "2 of 6 missing variants repaired");
-  assert.equal(PanelLogic.queueStatus(1, 1, false), "1 of 1 missing variant repaired");
+  assert.equal(PanelLogic.queueStatus(6, 2, false), "4 of 6 remaining");
+  assert.equal(PanelLogic.queueStatus(1, 1, false), "0 of 1 remaining");
   assert.equal(PanelLogic.queueStatus(1687, 0, false), "1,687 missing variants");
   assert.equal(PanelLogic.queueStatus(5, 0, true), "Scan canceled. 5 missing variants found so far.");
-  assert.equal(PanelLogic.queueStatus(5, 2, true), "Scan canceled. 5 missing variants found so far, 2 repaired.");
+  assert.equal(PanelLogic.queueStatus(5, 2, true), "Scan canceled. 5 missing variants found so far, 3 remaining.");
+});
+
+test("remainingCountLabel counts down from total to K/N to empty when 0 remain", () => {
+  assert.equal(PanelLogic.remainingCountLabel(7, 0), "7");
+  assert.equal(PanelLogic.remainingCountLabel(7, 3), "4/7");
+  assert.equal(PanelLogic.remainingCountLabel(7, 7), "");
 });
 
 function sibling(id) {
@@ -290,5 +296,130 @@ test("applyBulkRepairResults keeps repaired rows, ticks off healthy refusals, an
     stillMissingCount: 1,
     unverifiedCount: 0,
     errorCount: 1
+  });
+});
+
+test("buildSubgroups splits 2+ bulk swap sets expanded up to 40 items, and chunks >40 single-signature sets collapsed", () => {
+  const sm1 = bulkFinding("sm1", "Text blocks", "Brand Heading/sm/Desktop", [
+    { name: "Type", value: "Brand Heading", status: "missing-value" },
+    { name: "Size", value: "sm", status: "ok" },
+    { name: "Breakpoint", value: "Desktop", status: "ok" }
+  ]);
+  const sm2 = bulkFinding("sm2", "Text blocks", "Brand Heading/sm/Desktop", [
+    { name: "Type", value: "Brand Heading", status: "missing-value" },
+    { name: "Size", value: "sm", status: "ok" },
+    { name: "Breakpoint", value: "Desktop", status: "ok" }
+  ]);
+  const md1 = bulkFinding("md1", "Text blocks", "Brand Heading/md/Desktop", [
+    { name: "Type", value: "Brand Heading", status: "missing-value" },
+    { name: "Size", value: "md", status: "ok" },
+    { name: "Breakpoint", value: "Desktop", status: "ok" }
+  ]);
+
+  // Single bulk signature <= 40 items: no subgroups.
+  assert.equal(PanelLogic.buildSubgroups({ name: "Text blocks", items: [sm1, sm2] }, {}, "sm1"), null);
+
+  // Two bulk signatures <= 40 items: expanded bulk subgroups with reconstructed labels.
+  const bulkGroups = plain(PanelLogic.buildSubgroups({ name: "Text blocks", items: [sm1, sm2, md1] }, { sm1: true }, "md1"));
+  assert.deepEqual(bulkGroups.map((g) => ({ label: g.label, kind: g.kind, defaultCollapsed: g.defaultCollapsed, count: g.items.length, doneCount: g.doneCount, active: g.active })), [
+    { label: "Brand Heading · sm · Desktop", kind: "bulk", defaultCollapsed: false, count: 2, doneCount: 1, active: false },
+    { label: "Brand Heading · md · Desktop", kind: "bulk", defaultCollapsed: false, count: 1, doneCount: 0, active: true }
+  ]);
+
+  // Single bulk signature > 40 items: collapsed chunk subgroup by parent context.
+  const many = Array.from({ length: 42 }, (_, index) => Object.assign({}, bulkFinding(`c${index + 1}`, "Table cell", "Cell/Deleted", [
+    { name: "Kind", value: "Deleted", status: "missing-value" }
+  ]), { parentContext: { id: "col:1", name: "Column", type: "FRAME" } }));
+  const chunkGroups = plain(PanelLogic.buildSubgroups({ name: "Table cell", items: many }, {}, "c1"));
+  assert.equal(chunkGroups.length, 1);
+  assert.equal(chunkGroups[0].kind, "chunk");
+  assert.equal(chunkGroups[0].label, "Column");
+  assert.equal(chunkGroups[0].defaultCollapsed, true);
+});
+
+test("rowDisplayParts deduplicates unrenamed instances, standardizes slash paths, and extracts deeper sub-paths", () => {
+  const renamed = {
+    id: "1",
+    name: "Hero title",
+    pageId: "p1",
+    pageName: "WIP",
+    parentContext: { id: "f1", name: "Hero", type: "FRAME" },
+    breadcrumb: [
+      { id: "doc", name: "Document", type: "DOCUMENT" },
+      { id: "p1", name: "WIP", type: "PAGE" },
+      { id: "f1", name: "Hero", type: "FRAME" },
+      { id: "1", name: "Hero title", type: "INSTANCE" }
+    ]
+  };
+  assert.deepEqual(plain(PanelLogic.rowDisplayParts(renamed, "Text blocks", [renamed], false)), {
+    title: "Hero title",
+    metaText: "WIP / Hero",
+    toolbarSubpath: ""
+  });
+  assert.deepEqual(plain(PanelLogic.rowDisplayParts(renamed, "Text blocks", [renamed], true)), {
+    title: "Hero title",
+    metaText: "",
+    toolbarSubpath: ""
+  });
+
+  // Unrenamed singleton: shows Page / Frame instead of repeating component-set name.
+  const unrenamedSingleton = Object.assign({}, renamed, {
+    id: "2",
+    name: "Text blocks",
+    breadcrumb: renamed.breadcrumb.slice(0, -1).concat([{ id: "2", name: "Text blocks", type: "INSTANCE" }])
+  });
+  assert.deepEqual(plain(PanelLogic.rowDisplayParts(unrenamedSingleton, "Text blocks", [unrenamedSingleton], false)), {
+    title: "WIP / Hero",
+    metaText: "",
+    toolbarSubpath: ""
+  });
+
+  // Unrenamed siblings sharing the hoisted Page / Frame: queue index alone (empty title).
+  const unrenamedPeer = Object.assign({}, unrenamedSingleton, {
+    id: "3",
+    breadcrumb: renamed.breadcrumb.slice(0, -1).concat([{ id: "3", name: "Text blocks", type: "INSTANCE" }])
+  });
+  assert.deepEqual(plain(PanelLogic.rowDisplayParts(unrenamedSingleton, "Text blocks", [unrenamedSingleton, unrenamedPeer], true)), {
+    title: "",
+    metaText: "",
+    toolbarSubpath: ""
+  });
+
+  // Nested container deeper than Page / Frame surfaces as toolbarSubpath when shared,
+  // or as row title when siblings sit in different nested containers.
+  const nestedA = {
+    id: "4",
+    name: "Badge",
+    pageId: "p1",
+    pageName: "WIP",
+    parentContext: { id: "f1", name: "Panel", type: "FRAME" },
+    breadcrumb: [
+      { id: "doc", name: "Document", type: "DOCUMENT" },
+      { id: "p1", name: "WIP", type: "PAGE" },
+      { id: "f1", name: "Panel", type: "FRAME" },
+      { id: "o1", name: "Outer", type: "INSTANCE" },
+      { id: "4", name: "Badge", type: "INSTANCE" }
+    ]
+  };
+  const nestedB = Object.assign({}, nestedA, {
+    id: "5",
+    breadcrumb: [
+      { id: "doc", name: "Document", type: "DOCUMENT" },
+      { id: "p1", name: "WIP", type: "PAGE" },
+      { id: "f1", name: "Panel", type: "FRAME" },
+      { id: "o2", name: "Sidebar", type: "INSTANCE" },
+      { id: "5", name: "Badge", type: "INSTANCE" }
+    ]
+  });
+  assert.equal(PanelLogic.deeperSubpath(nestedA), "Outer");
+  assert.deepEqual(plain(PanelLogic.rowDisplayParts(nestedA, "Badge", [nestedA], false)), {
+    title: "WIP / Panel",
+    metaText: "",
+    toolbarSubpath: "Outer"
+  });
+  assert.deepEqual(plain(PanelLogic.rowDisplayParts(nestedA, "Badge", [nestedA, nestedB], true)), {
+    title: "Outer",
+    metaText: "",
+    toolbarSubpath: ""
   });
 });

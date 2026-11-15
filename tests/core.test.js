@@ -267,7 +267,7 @@ test("active occurrence defaults to the suggested replacement only when reconstr
   assert.match(uiSource, /preselectSuggestion !== false/);
   assert.ok(uiSource.includes("selectSuggestedVariantForActive();"));
   assert.match(uiSource, /state\.pendingSwap = null/);
-  assert.match(uiSource, /return `\$\{toggleDone\}<button class="primary swap-button" id="repair" type="button">Swap instance<\/button>`/);
+  assert.match(uiSource, /return `<button class="primary swap-button" id="repair" type="button">Swap instance<\/button>`/);
 });
 
 test("queue workflow UI answers go-to and check messages and leaves form controls alone", () => {
@@ -288,12 +288,11 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
   assert.doesNotMatch(uiSource, /class="skip-note"/);
 });
 
-test("the active occurrence is described once, in the details pane, with its actions", () => {
-  // The details pane does not scroll with the list, so its header keeps the
-  // active occurrence in view. The list no longer repeats it in a rail.
+test("the inspector uses a single-line toolbar without repeating queue labels or Go to layer", () => {
   assert.doesNotMatch(uiSource, /active-rail/);
-  assert.match(uiSource, /<div class="details-header">/);
-  assert.match(uiSource, /id="go-to"/);
+  assert.doesNotMatch(uiSource, /id="go-to"/);
+  assert.match(uiSource, /<div class="details-toolbar">/);
+  assert.match(uiSource, /class="row-target"/);
   assert.match(uiSource, /id="nav-previous"/);
   assert.match(uiSource, /id="nav-next"/);
   assert.match(uiSource, /id="toggle-done"/);
@@ -301,8 +300,9 @@ test("the active occurrence is described once, in the details pane, with its act
   assert.match(uiSource, /aria-live="polite"/);
 });
 
-test("large result groups are chunked by missing signature or parent context", () => {
+test("result groups sub-group by bulk swap sets or chunk >40 occurrences", () => {
   assert.match(uiSource, /buildSubgroups/);
+  assert.match(uiSource, /bulkMap\.size >= 2/);
   assert.match(uiSource, /group\.items\.length <= 40/);
   assert.match(uiSource, /missingSignature/);
   assert.match(uiSource, /collapsedSubgroups/);
@@ -310,8 +310,8 @@ test("large result groups are chunked by missing signature or parent context", (
   assert.match(uiSource, /collapseAllGroups/);
 });
 
-test("active details use a header, a scrolling body, and a footer for the decision", () => {
-  assert.match(uiSource, /renderDetailsHeader\(item\)/);
+test("active details use a compact toolbar, a scrolling body, and a single-row footer", () => {
+  assert.match(uiSource, /renderDetailsToolbar\(item\)/);
   assert.match(uiSource, /details-body/);
   assert.match(uiSource, /details-footer/);
   assert.match(uiSource, /renderConfirmSwapRow\(item\)/);
