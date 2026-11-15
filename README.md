@@ -2,7 +2,7 @@
 
 Missing Component Variants is a Figma plugin for finding and carefully repairing component instances whose component set still exists, but whose selected variant has been deleted.
 
-The plugin is built for design-system cleanup work. It scans a selection, the current page, or selected pages in a file; groups missing variant occurrences by component set; helps you navigate through each occurrence; and lets you swap one occurrence at a time or swap all unresolved matching occurrences within the same bulk swap set after explicit confirmation.
+The plugin is built for design-system cleanup work. It scans a selection, the current page, or selected pages in a file; groups missing variant occurrences by component set; helps you navigate through each occurrence; and lets you swap one occurrence immediately on click or swap all unresolved matching occurrences within the same bulk swap set after two-click confirmation.
 
 ## What it does
 
@@ -11,7 +11,7 @@ The plugin is built for design-system cleanup work. It scans a selection, the cu
 - Shows grouped results with page and parent context, plus differing property chips when a group contains multiple bulk swap sets.
 - Provides a queue workflow with done state, next/previous navigation, rescan (including automatic rescanning when switching pages during a `Current page` scan), keyboard shortcuts, and Figma viewport navigation.
 - Suggests the closest valid sibling variant using simple property matching, and renders an offline visual preview of the selected replacement variant below the comparison table.
-- Applies confirmed single (`Swap this one` / `Swap instance`) or matching-set bulk (`Swap all N`) repairs using Figma's native `swapComponent()` behavior.
+- Applies single-click single repairs (`Swap this one` / `Swap instance`) or two-click confirmed matching-set bulk repairs (`Swap all N` -> `Confirm swap of N`) using Figma's native `swapComponent()` behavior.
 - Shows Cmd+Z guidance after repair instead of implementing a custom undo system.
 
 ## What it does not do

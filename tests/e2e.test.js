@@ -676,15 +676,15 @@ e2e("clicking a row, marking done, choosing a replacement, and arming keep the l
   assert.equal(await resultsScrollTop(page), scrolledTo, "choosing a replacement does not scroll the list");
   assert.equal(await page.ui(() => document.activeElement.classList.contains("variant-table-row") && document.activeElement.classList.contains("selected")), true, "the chosen replacement keeps focus");
 
-  await page.click("#repair");
+  await page.click("#repair-bulk");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
-  assert.equal(await resultsScrollTop(page), scrolledTo, "arming does not scroll the list");
-  assert.equal(await focusedControl(page), "repair", "the swap button keeps focus, so Enter can confirm");
+  assert.equal(await resultsScrollTop(page), scrolledTo, "arming bulk swap does not scroll the list");
+  assert.equal(await focusedControl(page), "repair-bulk", "the bulk swap button keeps focus, so Enter can confirm");
 
   await page.click("#cancel-swap");
   await page.waitFor(() => !document.getElementById("cancel-swap"));
   assert.equal(await resultsScrollTop(page), scrolledTo, "Cancel does not scroll the list");
-  assert.equal(await focusedControl(page), "repair", "focus falls back to the swap button when Cancel goes away");
+  assert.equal(await focusedControl(page), "repair-bulk", "focus falls back to the bulk swap button when Cancel goes away");
 });
 
 // #32
@@ -939,15 +939,10 @@ async function chooseReplacementIfNone(page) {
   }
 }
 
-// Arms and applies the swap for the active occurrence, and waits for the answer.
+// Applies the swap for the active occurrence in one click, and waits for the answer.
 async function swapActive(page) {
   await chooseReplacementIfNone(page);
   const before = await page.host(() => window.figma.__harness.posted("repair-result").length);
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
-  // Applying is a separate decision: the panel ignores a press that comes
-  // straight after arming.
-  await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor((count) => window.figma.__harness.posted("repair-result").length > count, { inHost: true, args: [before], label: "the swap answer" });
 }
@@ -1108,8 +1103,8 @@ e2e("a background check that fails says so instead of staying silent", async () 
   assert.equal(await noticeText(page), "Could not check CTA: Simulated lookup failure");
 });
 
-// #41
-e2e("after a failed swap the button is still armed, and one press retries", async () => {
+// #41, #68
+e2e("after a failed single swap the button stays ready, and one press retries", async () => {
   const page = await openPanel("basic");
   await scan(page);
   await clickRow(page, "CTA");
@@ -1120,7 +1115,8 @@ e2e("after a failed swap the button is still armed, and one press retries", asyn
   await page.waitFor(() => Boolean(document.getElementById("notice")) && document.getElementById("notice").textContent.trim().startsWith("Repair failed"));
 
   assert.equal(await noticeText(page), "Repair failed: Simulated swap failure");
-  assert.equal(await page.text("#repair"), "Confirm swap", "the label still says what one press will do");
+  assert.equal(await page.text("#repair"), "Swap instance", "the label still says what one press will do");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false, "single swap never enters an armed state");
   assert.equal(await activeName(page), "CTA", "the failed occurrence is still active");
 
   await page.click("#repair");
@@ -1244,7 +1240,7 @@ e2e("the replacement variants are a radio group that the arrow keys move through
   assert.equal(initial[0].label, "Size md, Type Pill. 1 of 2 properties match. Suggested.");
   assert.equal(initial[2].label, "Size md, Type Badge. 0 of 2 properties match.", "the weakest match is last");
 
-  await page.click("#repair");
+  await page.click("#repair-bulk");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
   await focusControl(page, '[role="radio"][aria-checked="true"]');
   await page.key("ArrowDown");
@@ -1296,7 +1292,7 @@ e2e("Go to and re-clicking the active row keep the chosen replacement and the ar
   assert.equal(await chosenVariantLabel(page), "Size=md, Type=Pill", "the suggestion is chosen to begin with");
 
   await page.click('[role="radio"][title="Size=sm, Type=Badge"]');
-  await page.click("#repair");
+  await page.click("#repair-bulk");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
 
   await page.click("#go-to");
@@ -1552,10 +1548,6 @@ e2e("switching pages mid-scan supersedes the old Current page scan, and switchin
 
   await clickRow(page, "Badge");
   await chooseReplacementIfNone(page);
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
-  await sleep(ARM_SETTLE_MS);
-
   await page.host(() => {
     window.figma.__harness.holdLookupsOf("Badge");
     return true;
@@ -1594,10 +1586,6 @@ e2e("a single swap that fails after the user switched pages still reports the fa
   await scan(page);
   await clickRow(page, "Badge");
   await chooseReplacementIfNone(page);
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
-  await sleep(ARM_SETTLE_MS);
-
   await page.host(() => {
     window.figma.__harness.holdLookupsOf("Badge");
     window.figma.__harness.failNextSwap = "Simulated swap failure";
@@ -1711,9 +1699,6 @@ e2e("a swap that is applied but cannot be re-checked is not reported as failed",
   await scan(page);
   await clickRow(page, "CTA");
   await chooseReplacementIfNone(page);
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
-  await sleep(ARM_SETTLE_MS);
   // The swap goes through, but reading the instance again afterwards fails.
   await page.host(() => {
     window.figma.__harness.failReadAfterNextSwap = "Simulated Figma failure";
@@ -1724,7 +1709,7 @@ e2e("a swap that is applied but cannot be re-checked is not reported as failed",
 
   assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "the swap was applied");
   assert.equal(await noticeText(page), "Swap applied, but it could not be re-checked. Rescan to confirm.");
-  assert.equal(await page.text("#repair"), "Swap instance", "the swap is not left armed for a retry");
+  assert.equal(await page.text("#repair"), "Swap instance", "the swap button stays ready without entering an armed state");
   assert.equal(await activeName(page), "CTA", "the occurrence stays listed for the user to judge");
 });
 
@@ -1745,49 +1730,144 @@ e2e("status messages that matter are spoken through the announcer, once", async 
   await page.waitFor(() => Boolean(document.getElementById("notice")) && document.getElementById("notice").textContent.trim().startsWith("Repair failed"));
   assert.equal(await announced(page), "Repair failed: Simulated swap failure");
 
-  await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the retry to swap" });
   await page.waitFor(() => Boolean(document.getElementById("notice")) && document.getElementById("notice").textContent.trim() === "Applied. Use Cmd+Z to undo.");
   assert.equal(await announced(page), "Applied. Use Cmd+Z to undo.");
 });
 
-// Found in review, and the same on main. "Confirm swap" is drawn where
-// "Swap instance" was, so the second click of a double-click lands on it.
-e2e("a double-click on Swap instance arms it and does not apply the swap", async () => {
-  const page = await openPanel("slash");
+// #68: A double-click on a single-occurrence swap swaps only the active
+// instance (ignoring the trailing click so the newly active row is untouched),
+// whereas a double-click on Swap all N only arms confirmation without swapping.
+e2e("double-clicking single swap swaps once without spillover, while double-clicking Swap all arms without applying", async () => {
+  const page = await openPanel("basic");
   await scan(page);
   await chooseReplacementIfNone(page);
   await page.ui(() => {
-    window.clicksOnSwapButton = [];
+    window.clicksOnBulkButton = [];
+    window.clicksOnSingleButton = [];
     document.addEventListener("click", (event) => {
+      if (event.target.closest("#repair-bulk")) {
+        window.clicksOnBulkButton.push(event.detail);
+      }
       if (event.target.closest("#repair")) {
-        window.clicksOnSwapButton.push(event.detail);
+        window.clicksOnSingleButton.push(event.detail);
       }
     }, true);
     return true;
   });
 
-  await page.doubleClick("#repair", { fromLeft: 40 });
+  await page.doubleClick("#repair-bulk", { fromLeft: 24 });
   await sleep(150);
-  assert.deepEqual(await page.ui(() => window.clicksOnSwapButton), [1, 2], "both clicks of the gesture reached the swap button");
-  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "a double-click is one gesture, not a confirmation");
-  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "the swap is armed");
+  assert.deepEqual(await page.ui(() => window.clicksOnBulkButton), [1, 2], "both clicks of the gesture reached Swap all");
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "a double-click on Swap all is one gesture, not a confirmation");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "Swap all is armed");
 
-  // A separate click, a moment later, applies it.
-  await sleep(ARM_SETTLE_MS);
-  await page.click("#repair", { fromLeft: 40 });
-  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the separate click to swap" });
+  await page.click("#cancel-swap");
+  await page.waitFor(() => !document.getElementById("cancel-swap"));
+
+  // Fast double-click on "Swap this one" swaps Badge on click 1 and ignores
+  // click 2 without swapping or marking Loose badge done.
+  await page.doubleClick("#repair");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the single click to swap Badge" });
+  await sleep(100);
+  assert.deepEqual(await page.ui(() => window.clicksOnSingleButton), [1, 2], "both clicks of the fast gesture reached #repair");
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "trailing double-click did not swap Loose badge");
+  assert.equal(await activeName(page), "Loose badge");
+  assert.equal(await isRowDone(page, "Loose badge"), false, "Loose badge was not marked done by trailing click");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false, "single swap never arms confirmation");
+
+  // Human-tempo double-click on Cell 1 (where Cell 2 keeps #repair in the exact
+  // same spot after repair-result arrives): click 2 arrives after Cell 1's swap
+  // has already settled, and is still ignored because event.detail === 2.
+  await clickRow(page, "Cell 1");
+  await chooseReplacementIfNone(page);
+  const cellRepairPoint = await page.pointOn("#repair");
+  await page.pressAt(cellRepairPoint, 1);
+  await page.waitFor(() => window.figma.__harness.swaps().length === 2, { inHost: true, label: "Cell 1 swap to finish" });
+  await waitForActive(page, "Cell 2");
+  await page.pressAt(cellRepairPoint, 2);
+  await sleep(100);
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 2, "human-tempo double-click did not swap Cell 2");
+  assert.equal(await activeName(page), "Cell 2");
 });
 
-e2e("a second press straight after arming is ignored, by mouse or keyboard", async () => {
+// #68, from review: the second click of a slow double-click is still part of
+// the gesture that swapped, however long after the swap it lands.
+e2e("a slow double-click on Swap this one does not mark the next occurrence done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Badge");
+  await chooseReplacementIfNone(page);
+
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "Badge to be swapped" });
+  await waitForActive(page, "Loose badge");
+
+  // Badge and Loose badge were a bulk swap set of two. With one left the
+  // footer has one swap button and its controls have moved. Whether "Mark
+  // done" ends up under the pointer depends on the panel's width, so the
+  // second click is put on it here, flagged as the operating system flags
+  // the second click of a gesture, and well past the moment after the swap.
+  await sleep(ARM_SETTLE_MS + 200);
+  await page.pressAt(await page.pointOn("#toggle-done"), 2);
+  await sleep(100);
+  assert.equal(await isRowDone(page, "Loose badge"), false, "the trailing click did not mark Loose badge done");
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "and did not swap it");
+
+  // A fresh click is a new gesture, and Mark done works as usual.
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")), { label: "a fresh click to mark Loose badge done" });
+});
+
+// #68, from review: a scan does not cancel a single swap the main thread is
+// still applying, so the swap's lock has to outlive the scan.
+e2e("Rescan during a single swap keeps the swap lock until that swap answers", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Badge");
+  await chooseReplacementIfNone(page);
+  await page.host(() => {
+    window.figma.__harness.holdLookupsOf("Badge");
+    return true;
+  });
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
+
+  // The scan finishes while Badge's swap is still waiting on the main thread.
+  await rescan(page);
+  assert.equal(await activeName(page), "Badge");
+  assert.equal(await page.text("#repair"), "Applying…", "Badge still shows its swap in flight");
+
+  // Another occurrence cannot be swapped until Badge's swap has answered.
+  await clickRow(page, "CTA");
+  await chooseReplacementIfNone(page);
+  await page.click("#repair");
+  await sleep(100);
+  assert.equal(await page.host(() => window.figma.__harness.received("repair-occurrence").length), 1, "no second swap while the first is outstanding");
+
+  await page.host(() => {
+    window.figma.__harness.releaseLookups();
+    return true;
+  });
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true, label: "Badge's swap to answer" });
+  await page.waitFor(() => Boolean(document.querySelector(".result-row .badge")), { label: "Badge to be listed as repaired" });
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"]);
+  assert.equal(await activeName(page), "CTA", "the late answer did not move the user");
+
+  // Its own answer released the lock, so CTA can be swapped now.
+  await swapActive(page);
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 2);
+});
+
+e2e("a second press straight after arming Swap all is ignored, by mouse or keyboard", async () => {
   const page = await openPanel("basic");
   await scan(page);
   const swaps = () => page.host(() => window.figma.__harness.swaps().length);
 
   // Two single clicks faster than anyone could read the armed button.
-  await page.click("#repair", { fromLeft: 40 });
-  await page.click("#repair", { fromLeft: 40 });
+  await page.click("#repair-bulk", { fromLeft: 24 });
+  await page.click("#repair-bulk", { fromLeft: 24 });
   await sleep(150);
   assert.equal(await swaps(), 0);
   assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "still armed");
@@ -1797,7 +1877,7 @@ e2e("a second press straight after arming is ignored, by mouse or keyboard", asy
   await page.waitFor(() => !document.getElementById("cancel-swap"));
   await page.ui(() => {
     window.focus();
-    document.getElementById("repair").focus();
+    document.getElementById("repair-bulk").focus();
     return true;
   });
   await page.key("Enter");
@@ -1808,29 +1888,40 @@ e2e("a second press straight after arming is ignored, by mouse or keyboard", asy
 
   await sleep(ARM_SETTLE_MS);
   await page.key("Enter");
-  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "a later press to swap" });
+  await page.waitFor(() => window.figma.__harness.swaps().length === 2, { inHost: true, label: "a later press to confirm Swap all 2" });
 });
 
-// Found in review of #32: focus now survives a redraw, so key repeat reaches
-// the rebuilt button.
-e2e("holding Enter on Swap instance arms it and does nothing more", async () => {
+// Found in review of #32: focus survives a redraw, so key repeat reaches the
+// rebuilt button unless suppressed.
+e2e("holding Enter swaps at most one single occurrence and only arms Swap all", async () => {
   const page = await openPanel("basic");
   await scan(page);
   await page.ui(() => {
     window.focus();
-    document.getElementById("repair").focus();
+    document.getElementById("repair-bulk").focus();
   });
 
   await page.holdKey("Enter", 25);
   await sleep(150);
 
-  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "a held key never applies a swap");
-  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "the first press armed the swap");
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "a held key never confirms Swap all");
+  assert.ok(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), "the first press armed Swap all");
   assert.equal(await activeName(page), "Badge");
 
-  // A second, separate press applies it: two presses, as with two clicks.
-  await page.key("Enter");
-  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "the second press to swap" });
+  await page.click("#cancel-swap");
+  await page.waitFor(() => !document.getElementById("cancel-swap"));
+
+  // Holding Enter on single swap (#repair) swaps Badge once and stops without
+  // carrying on to swap Loose badge.
+  await page.ui(() => {
+    window.focus();
+    document.getElementById("repair").focus();
+  });
+  await page.holdKey("Enter", 25);
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "held Enter to swap Badge once" });
+  await sleep(150);
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "held Enter did not carry on to Loose badge");
+  assert.equal(await activeName(page), "Loose badge");
 });
 
 // Waits until every Go to the panel has asked for has been answered.
@@ -1847,11 +1938,8 @@ e2e("a swap answer that arrives after the user moved on leaves them where they a
   await scan(page);
   assert.equal(await activeName(page), "Badge");
   await waitForGoToIdle(page);
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
   // The main thread is slow to reach Badge, so the swap and its answer come late.
   await page.host(() => window.figma.__harness.holdLookupsOf("Badge"));
-  await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
 
@@ -1906,8 +1994,8 @@ e2e("after a mouse click, Space still marks the active occurrence done instead o
   await scan(page);
   const isActiveDone = () => page.ui(() => Boolean(document.querySelector(".details-header .done-tag")));
 
-  // Click "Swap instance" to arm it, then press Space meaning "mark done".
-  await page.click("#repair");
+  // Click "Swap all 2" to arm it, then press Space meaning "mark done".
+  await page.click("#repair-bulk");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
   await page.key("Space");
   await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")), { label: "Space to mark Badge done" });
@@ -2127,23 +2215,29 @@ e2e("one button is filled at a time: the swap while there is work, Rescan once t
   await screenshot(page, "queue-empty-after-swap");
 });
 
-e2e("while a swap is armed the footer offers only Confirm and Cancel", async () => {
-  const page = await openPanel("slash");
+e2e("while a bulk swap is armed the footer offers only Confirm and Cancel", async () => {
+  const page = await openPanel("basic");
   await scan(page);
   await chooseReplacementIfNone(page);
   const footerButtons = () => page.ui(() => Array.from(document.querySelectorAll(".decision-actions button")).map((button) => button.textContent.trim()));
+  const bulkBounds = () => page.ui(() => {
+    const rect = document.getElementById("repair-bulk").getBoundingClientRect();
+    return { left: Math.round(rect.left), right: Math.round(rect.right) };
+  });
 
-  assert.deepEqual(await footerButtons(), ["Mark done", "Swap instance"]);
-  const before = await page.ui(() => Math.round(document.getElementById("repair").getBoundingClientRect().left));
+  assert.deepEqual(await footerButtons(), ["Mark done", "Swap this one", "Swap all 2"]);
+  const before = await bulkBounds();
 
-  await page.click("#repair");
+  await page.click("#repair-bulk");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
-  assert.deepEqual(await footerButtons(), ["Cancel", "Confirm swap"]);
-  assert.equal(await page.ui(() => Math.round(document.getElementById("repair").getBoundingClientRect().left)), before, "the button did not move when it was armed");
+  assert.deepEqual(await footerButtons(), ["Cancel", "Confirm swap of 2"]);
+  const after = await bulkBounds();
+  assert.equal(after.right, before.right, "the right edge of the bulk button stays pinned");
+  assert.ok(after.left <= before.left, "the armed button covers the horizontal span of Swap all N so the pointer stays over it");
 
   await page.click("#cancel-swap");
   await page.waitFor(() => !document.getElementById("cancel-swap"));
-  assert.deepEqual(await footerButtons(), ["Mark done", "Swap instance"]);
+  assert.deepEqual(await footerButtons(), ["Mark done", "Swap this one", "Swap all 2"]);
 });
 
 e2e("at its smallest size the panel stacks its panes and never scrolls as a whole", async () => {
@@ -2433,14 +2527,11 @@ e2e("a repair undone on the canvas reopens when you go back to its row", async (
 e2e("a swap is refused when the occurrence was already fixed by hand", async () => {
   const page = await openPanel("basic");
   await scan(page);
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
   // The designer fixes Badge on the canvas, choosing a different variant.
   await page.host(() => {
     const harness = window.figma.__harness;
     harness.layer("Badge").__setMain(harness.componentSet("Badge").children[2]);
   });
-  await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
   await sleep(50);
@@ -2448,19 +2539,16 @@ e2e("a swap is refused when the occurrence was already fixed by hand", async () 
   assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "the hand fix was not overwritten");
   assert.equal(await noticeText(page), "Badge is no longer a missing variant, so it was not swapped.");
   assert.equal(await isRowDone(page, "Badge"), true);
-  assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false, "the swap is disarmed");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false);
 });
 
 // #40
 e2e("a swap is refused, and nothing is marked done, when the occurrence broke in another way", async () => {
   const page = await openPanel("basic");
   await scan(page);
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
   await page.host(() => {
     window.figma.__harness.componentSet("Badge").name = "Label";
   });
-  await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
   await sleep(50);
@@ -2614,10 +2702,7 @@ e2e("Still detected clears when a swap is refused because the instance was fixed
   await rescan(page);
   assert.deepEqual(await rowBadges(page, "Badge"), ["Still detected"]);
 
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
   await fixByHand(page, "Badge", "Badge");
-  await sleep(ARM_SETTLE_MS);
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
   await sleep(50);
@@ -2711,36 +2796,30 @@ e2e("marking occurrences done updates the bulk count and skips done rows during 
   assert.deepEqual(await rowBadges(page, "Hero sm 3"), ["Repaired"]);
 });
 
-// #61
-e2e("Swap this one and Swap all N have separate confirmations and double-click protection", async () => {
+// #61, #68
+e2e("Swap this one swaps immediately on one click while Swap all N requires confirmation with double-click protection", async () => {
   const page = await openPanel("basic");
   await scan(page);
   const footerTexts = () => page.ui(() => Array.from(document.querySelectorAll(".decision-actions button")).map((b) => b.textContent.trim()));
 
   assert.deepEqual(await footerTexts(), ["Mark done", "Swap this one", "Swap all 2"]);
 
-  await page.doubleClick("#repair", { fromLeft: 20 });
-  await sleep(150);
-  assert.deepEqual(await footerTexts(), ["Cancel", "Confirm swap"]);
-  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0);
-
-  await page.click("#cancel-swap");
-  await page.waitFor(() => !document.getElementById("cancel-swap"));
-
   await page.doubleClick("#repair-bulk", { fromLeft: 20 });
   await sleep(150);
   assert.deepEqual(await footerTexts(), ["Cancel", "Confirm swap of 2"]);
   assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0);
 
-  // Arm "Swap this one" cleanly and confirm it swaps only the active occurrence.
+  // Cancel bulk confirmation, then click "Swap this one" once: swaps only Badge immediately.
   await page.click("#cancel-swap");
   await page.waitFor(() => !document.getElementById("cancel-swap"));
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
-  await sleep(ARM_SETTLE_MS);
+  assert.deepEqual(await footerTexts(), ["Mark done", "Swap this one", "Swap all 2"]);
+
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true });
+  await waitForActive(page, "Loose badge");
 
+  assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false);
+  assert.deepEqual(await footerTexts(), ["Mark done", "Swap instance"]);
   assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"]);
   assert.deepEqual(await rowBadges(page, "Loose badge"), []);
 });
@@ -2966,10 +3045,7 @@ e2e("unpreselected rows prompt to choose a variant, repaired rows omit preview, 
     constraint: { type: "WIDTH", value: 800 }
   });
 
-  // Repair CTA, then inspect its repaired row: preview slot is omitted.
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
-  await sleep(ARM_SETTLE_MS);
+  // Repair CTA in one click, then inspect its repaired row: preview slot is omitted.
   await page.click("#repair");
   await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
   await clickRow(page, "CTA");
@@ -2999,7 +3075,7 @@ e2e("in-flight preview updates in place without disrupting armed swap, focus, or
 
   await page.host(() => window.figma.ui.resize(800, 360));
   await page.waitFor(() => window.innerHeight === 360);
-  await page.click("#repair");
+  await page.click("#repair-bulk");
   await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
   await page.ui(() => {
     document.querySelector(".details-body").scrollTop = 36;
