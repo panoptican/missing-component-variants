@@ -62,9 +62,8 @@ async function scan(page, scope) {
   await waitForWorkspace(page);
 }
 
-// Clicks the result row for the layer with this name. A row shows its layer's
-// name only when the layer was renamed, so rows are found by the name they
-// carry, not by what they print.
+// Clicks the result row for the layer with this name. Rows are found by the
+// name they carry, not by what they print.
 async function clickRow(page, name) {
   const id = await page.ui((title) => {
     const row = Array.from(document.querySelectorAll(".result-row")).find((candidate) => candidate.dataset.layerName === title);
@@ -168,11 +167,9 @@ e2e("a current-page scan lists missing variant occurrences grouped by component 
   // With several component sets each header counts what remains under it.
   assert.deepEqual(await headerLabels(page, ".group-header"), ["Badge 2", "CTA 1", "Table cell 3"]);
   assert.equal(await statusText(page), "6 missing variants");
-  // A row prints its number, then only what tells it apart. Its layer's name
-  // is there only if the layer was renamed: an instance still named after
-  // its set would repeat the header. Its place is there only if it is not
-  // written once above the rows, as it is for the three cells.
-  assert.deepEqual(await rowTexts(page), ["1 WIP / Card", "2 Loose badge WIP", "3 WIP / Card", "4 Cell 1", "5 Cell 2", "6 Cell 3"]);
+  // A row prints its number and its layer's name. Its place is there only
+  // if it is not written once above the rows, as it is for the three cells.
+  assert.deepEqual(await rowTexts(page), ["1 Badge WIP / Card", "2 Loose badge WIP", "3 CTA WIP / Card", "4 Cell 1", "5 Cell 2", "6 Cell 3"]);
   await screenshot(page, "scan-results");
 });
 
@@ -821,11 +818,10 @@ e2e("an instance placed directly on a page shows the page name once", async () =
   assert.equal(await page.text(".result-row.selected .row-meta"), "WIP");
   // Nothing lies between the page and the layer, so the toolbar adds no path.
   assert.equal(await page.ui(() => Boolean(document.querySelector(".details-path"))), false);
-  // An instance still named after its set does not repeat the name. Its
-  // neighbor is somewhere else, so the row says where it is: page, then frame.
+  // An instance inside a frame shows the page, then the frame.
   await clickRow(page, "Badge");
-  assert.equal(await page.text(".result-row.selected .row-title"), "WIP / Card");
-  assert.equal(await page.ui(() => Boolean(document.querySelector(".result-row.selected .row-meta"))), false);
+  assert.equal(await page.text(".result-row.selected .row-title"), "Badge");
+  assert.equal(await page.text(".result-row.selected .row-meta"), "WIP / Card");
 });
 
 // #49
@@ -1407,13 +1403,13 @@ e2e("scan progress and queue changes are announced to screen readers", async () 
   assert.equal(await announced(page), "Skipped occurrence 2.");
 
   // Every row has a name for a screen reader, and it starts with the row's
-  // number: most rows print nothing else.
+  // number, which is what tells rows with the same layer name apart.
   assert.deepEqual(
     await page.ui(() => Array.from(document.querySelectorAll(".result-row")).map((row) => row.getAttribute("aria-label"))),
     [
-      "Occurrence 1, WIP / Card",
+      "Occurrence 1, Badge, WIP / Card",
       "Occurrence 2, Loose badge, WIP, Skipped",
-      "Occurrence 3, WIP / Card",
+      "Occurrence 3, CTA, WIP / Card",
       "Occurrence 4, Cell 1",
       "Occurrence 5, Cell 2",
       "Occurrence 6, Cell 3"
@@ -2250,7 +2246,7 @@ e2e("the toolbar shows the frames between the page and the frame the list names"
   const page = await openPanel("nestedFrames");
   await scan(page);
 
-  assert.deepEqual(await rowTexts(page), ["1 WIP / Body"]);
+  assert.deepEqual(await rowTexts(page), ["1 Badge WIP / Body"]);
   assert.equal(await page.text(".details-path"), "Hero Card / Intro Wrapper");
   assert.equal(await page.ui(() => document.querySelector(".details-path").getAttribute("title")), "WIP / Hero Card / Intro Wrapper / Body");
   await screenshot(page, "toolbar-sub-path");
@@ -2286,24 +2282,25 @@ e2e("rows that are all in one place say so once, above the list", async () => {
   // Cell 1 to 3 all sit in WIP / Table, so no row repeats it.
   assert.deepEqual(await group("Table cell"), { context: "WIP / Table", rows: ["4 Cell 1", "5 Cell 2", "6 Cell 3"] });
   // Badge and Loose badge do not share a place, so each row keeps its own.
-  assert.deepEqual(await group("Badge"), { context: null, rows: ["1 WIP / Card", "2 Loose badge WIP"] });
+  assert.deepEqual(await group("Badge"), { context: null, rows: ["1 Badge WIP / Card", "2 Loose badge WIP"] });
 });
 
-e2e("identical occurrences are told apart by their place in the queue, and nothing is said twice", async () => {
+e2e("identical occurrences are told apart by their place in the queue", async () => {
   const page = await openPanel("manyVariants");
   await scan(page);
 
   assert.deepEqual(await rowNames(page), ["Text blocks", "Text blocks", "Text blocks", "Text blocks", "Text blocks", "Text blocks", "Text blocks"]);
   // Seven instances still named after their set, in one frame, from one
   // deleted variant: nothing tells them apart but their place in the queue.
-  assert.deepEqual(await rowTexts(page), ["1", "2", "3", "4", "5", "6", "7"]);
+  // Each still shows its layer's name, so no row is a bare number.
+  assert.deepEqual(await rowTexts(page), ["1 Text blocks", "2 Text blocks", "3 Text blocks", "4 Text blocks", "5 Text blocks", "6 Text blocks", "7 Text blocks"]);
   assert.equal(await page.text(".group-context"), "Home / Body");
   // With one component set its header is the list's title: no caret to
   // collapse it, and no count, since the top bar already carries it.
   assert.equal(await page.ui(() => document.querySelector(".group-header").tagName), "DIV");
   assert.equal(await page.ui(() => document.querySelector(".group-header").textContent.trim()), "Text blocks");
   assert.equal(await page.ui(() => Boolean(document.getElementById("collapse-all"))), false, "one group leaves nothing to collapse to");
-  assert.equal(await page.ui(() => document.body.textContent.split("Text blocks").length - 1), 1, "the set's name is on screen once");
+  assert.equal(await page.ui(() => document.querySelector(".details").textContent.includes("Text blocks")), false, "the details pane does not repeat what the list says");
   assert.equal(await statusText(page), "7 missing variants");
 
   await page.click("#nav-next");
@@ -2327,7 +2324,7 @@ e2e("interleaved bulk swap sets are gathered into subgroups, and the queue follo
     "Type=Brand Heading, Size=sm, Breakpoint=Desktop"
   );
   assert.equal(await page.text(".group-context"), "Advisor Central / Body");
-  assert.deepEqual(await rowTexts(page), ["1", "2", "3", "4", "5", "6", "7"]);
+  assert.deepEqual(await rowTexts(page), ["1 Text blocks", "2 Text blocks", "3 Text blocks", "4 Text blocks", "5 Text blocks", "6 Text blocks", "7 Text blocks"]);
   // Numbered as drawn: the three "sm" rows are 1 to 3 wherever they sit in
   // the document, where they are the first, fourth and fifth instance.
   const order = await page.host(() => {
@@ -2355,7 +2352,11 @@ e2e("interleaved bulk swap sets are gathered into subgroups, and the queue follo
   assert.equal(await page.ui(() => document.querySelector(".result-row.selected").dataset.rowId), order[4]);
   assert.deepEqual(await headerLabels(page, ".subgroup-header"), ["sm 2", "md 4"], "the count is what remains, never a fraction");
   assert.equal(await statusText(page), "6 of 7 remaining");
-  assert.deepEqual(await rowTexts(page), ["1", "Repaired", "3", "4", "5", "6", "7"], "a repaired row trades its number for a check");
+  assert.deepEqual(
+    await rowTexts(page),
+    ["1 Text blocks", "Text blocks Repaired", "3 Text blocks", "4 Text blocks", "5 Text blocks", "6 Text blocks", "7 Text blocks"],
+    "a repaired row trades its number for a check"
+  );
 
   // Swap all: arming names the target, and the header then shows a check.
   await page.click(".variant-table-row");

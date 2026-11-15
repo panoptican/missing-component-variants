@@ -127,14 +127,14 @@ Use a grouped results list:
 - Collapsing and expanding groups keeps the scroll position and selection state intact.
 - Rows are in displayed order: component set, then subgroup in the order each first appears, then page order and layer/document order. Row numbers, Next and Previous, and the advance after a swap or a skip all follow that order.
 
-Each occurrence row says only what tells it apart, which is often just its number:
+Each occurrence row stays compact and scannable:
 
 - Queue position (`1..N`), or a check mark once repaired or fixed on canvas. A skipped row keeps its number.
-- The layer name, only when the layer was renamed. An instance still named after its component set would repeat the header.
+- The layer name, always, including when the layer was never renamed and only repeats its component set's name. The redesign first dropped the name there; rows that were a bare number read as if something were missing, so it stays.
 - Page and nearest meaningful parent context, only when it is not already written once above the rows. A place every row shares is written at the highest level that shares it: under the set's header, else under the subgroup's header.
 - A `Repaired`, `Fixed on canvas` or `Skipped` badge when applicable. Those rows are dimmed.
 - A target cue on the hovered row and the selected row, since clicking a row goes to its layer.
-- A name for screen readers that starts with its number: `Occurrence 3`, `Occurrence 3, Hero Subhead`, `Occurrence 2, Skipped`.
+- A name for screen readers that starts with its number, which is what tells rows with the same layer name apart: `Occurrence 3, Text blocks`, `Occurrence 2, Hero Subhead, Skipped`.
 
 The nearest meaningful parent container should be the nearest useful ancestor, preferring:
 
@@ -329,7 +329,7 @@ Decided across May and November 2026:
 - **Immediate single swap vs confirmed bulk swap** (issue 68). Single-occurrence swaps (`Swap instance` on singletons and `Swap this one` on bulk sets) execute immediately on one press (ignoring trailing double-click events so advancing the queue does not swap a second instance under the cursor), while `Swap all N` retains two-step confirmation (`Confirm swap of N` and `Cancel`) with the `400ms` arming guard.
 - **Redundancy redesign: every fact has one owner** (`specs/plan-workspace-redundancy.md`). The workspace stated most facts two to nine times. Now:
   - The list is sub-grouped by bulk swap set and numbered in displayed order, so `Swap all N` points at N rows that sit together and Next walks down the list.
-  - Rows print only what tells them apart, often just a number, and never a layer name that repeats the set's.
+  - Rows print their number and layer name, and their place only when it is not written once above them. A first pass dropped the name from layers still named after their set; Jason put it back after seeing rows that were a bare number.
   - Counts count down what remains. `Mark done` became `Skip`, which moves on, sits in the toolbar and is counted apart from repairs. `Done` and `Still detected` are gone; a hand fix reads `Fixed on canvas`.
   - The two-row details header became a one-line toolbar, and the three-line footer became one row.
   - Removed: the `Go to layer` button (`G`, or clicking the row again), the raw orphan name disclosure (now a tooltip and a fallback), the scan note under the list (now the Rescan tooltip), the overrides note, the swap summary, and the note above the candidates in the routine missing-value case.

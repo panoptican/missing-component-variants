@@ -10,7 +10,7 @@ The goal: every fact in the workspace has one owner. The left pane says how much
 - **The wording marked "proposed" below is what was built.** Jason has not confirmed it yet. Each item is still marked, so it can be changed in one place.
 - **Where the build differs from this plan:**
   - Rows carry no property chips anywhere. Every component set with more than one bulk swap set is now sub-grouped, so the chips had nothing left to say and their code was removed.
-  - A renamed layer in a place its neighbors do not share shows both its name and its place. The plan's "first that applies" rule would have dropped the place, and nothing else on screen says it.
+  - Every row shows its layer name. Jason reversed the "number alone" rule after seeing it: see [Left pane](#left-pane).
   - The skip notice carries no check icon. A check says something was done, and a skip did nothing to the file.
   - The repaired panel's own "Repaired" heading is gone: the toolbar's tag already says it.
   - Skipping the last remaining occurrence closes the details pane to the "Nothing else to repair" message, with the Undo notice in it.
@@ -78,10 +78,8 @@ These come from the first version and were not changed by the review.
 - **Subgroup by bulk swap set** whenever a component set holds two or more distinct bulk swap signatures, not only above 40 rows. A set with one signature and more than 40 rows keeps splitting by frame, labelled by frame name.
 - **Default open state:** subgroups are expanded when the component set has 40 rows or fewer. Above 40 they start collapsed, except the one holding the current occurrence.
 - **No per-row property chips inside a bulk-set subgroup.** The subgroup header says what the rows share.
-- **Never print the layer name when it equals the component set name.** A row's label is the first of these that applies:
-  1. The layer name, if the layer was renamed on the canvas.
-  2. The place, if it is not already written once above the rows (see [Cases spelled out](#cases-spelled-out) for where a shared place goes).
-  3. The row number alone.
+- **Every row shows its number and its layer name.** It also shows its place, when that is not already written once above the rows (see [Cases spelled out](#cases-spelled-out) for where a shared place goes).
+  - Reversed by Jason on 2026-11-15, after seeing the first build. The plan was to never print a layer name that equals the component set's name, which left most rows as a bare number. That read as if something were missing. The name is back on every row, so an unrenamed layer repeats the header's name again.
 - **Target cue on rows.** A quiet 16px target icon shows on the hovered row and the selected row. It is decoration (`aria-hidden`): clicking anywhere on a row, including the selected row again, goes to the layer and re-checks it.
 - **Remove the scan note** under the list. Keep the excluded-instances footer, shown only when its counts are not zero.
 
