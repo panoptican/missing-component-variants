@@ -6,8 +6,16 @@ The goal: every fact in the workspace has one owner. The left pane says how much
 
 ## Status
 
-- **Do not start yet.** The redesign starts after PRs 66 and 69 merge to `main`. PR 67 already merged into PR 66's branch. Rebase `feat/workspace-redundancy` on `main` once they land.
-- **This worktree holds uncommitted work from another agent.** It changes `ui.html`, `tests/core.test.js`, `tests/e2e.test.js` and `tests/panel-logic.test.js`. It was built on `main` against the first version of the plan, so it predates everything under [Decisions from the review](#decisions-from-the-review). Spot checks found at least these differences: `2/3` counts, a `Resolved` badge, full-signature subgroup labels, rows numbered in canvas order, and number-only rows that all read "Text blocks" to a screen reader. Treat it as a draft to reconcile, not as finished work.
+- **Built on 2026-11-15** on `feat/workspace-redundancy`, rebased on `main` after PRs 66, 67 and 69 merged. The automated checks pass. It has not been run in Figma Desktop: see [Verification](#verification) and `specs/verification.md`.
+- **The wording marked "proposed" below is what was built.** Jason has not confirmed it yet. Each item is still marked, so it can be changed in one place.
+- **Where the build differs from this plan:**
+  - Rows carry no property chips anywhere. Every component set with more than one bulk swap set is now sub-grouped, so the chips had nothing left to say and their code was removed.
+  - A renamed layer in a place its neighbors do not share shows both its name and its place. The plan's "first that applies" rule would have dropped the place, and nothing else on screen says it.
+  - The skip notice carries no check icon. A check says something was done, and a skip did nothing to the file.
+  - The repaired panel's own "Repaired" heading is gone: the toolbar's tag already says it.
+  - Skipping the last remaining occurrence closes the details pane to the "Nothing else to repair" message, with the Undo notice in it.
+  - The memory of "Mark not done" (`keepNotDoneById`) is removed. With no way to un-mark a fixed occurrence, nothing set it.
+- **An earlier draft by another agent** was built on the old `main` against the first version of the plan, and failed 31 of its own tests. It was not used. It is kept, uncommitted work and all, on the local branch `draft/workspace-redundancy-first-plan`.
 - **The first version and its wireframe** are in `~/.gemini/antigravity/brain/00dbd77a-bec7-472c-a32b-fbaf1d7ad692/` (`workspace-redesign-plan.md`, `wireframe.png`, `interface-craft-critique.md`). The wireframe predates the review. Where it disagrees with this file, this file wins.
 
 ## Why

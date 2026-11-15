@@ -508,3 +508,33 @@ Not verified:
 - The guard that stops a double-click on `Swap this one` from also pressing `Mark done` expired `400ms` after the swap was sent, so the second click of a slow double-click got through and marked the next occurrence done. It now follows the gesture: it holds from the click that sent the swap until the next fresh press (`singleSwapGesture`), however late the later clicks arrive.
 - A scan, or leaving for scan options, released the single-swap lock while the main thread was still applying the swap. Another swap could then start, and the first swap's answer released the second one's lock. The lock now stays until the answer to its own request arrives (`handleRepairResult()` matches `requestId`), so an occurrence re-listed by a Rescan keeps showing `Applying…` and no second swap or bulk swap run can start meanwhile.
 - `npm test` passed with 191 tests, 0 failures, and 0 skipped tests. New end-to-end cases cover a slow double-click (which fails with the guard switched off) and a Rescan pressed during a single swap.
+
+## 2026-11-15 redundancy redesign: every fact has one owner
+
+Rebuilt the workspace in `ui.html` to the plan in `specs/plan-workspace-redundancy.md`. `code.js` is unchanged.
+
+What changed:
+
+- **Queue order.** `PanelLogic.displayOrder()` puts a finished scan's findings in the order the list draws them: component set, then subgroup, then document order. Row numbers, Next, Previous, and the advance after a swap or a skip read that one order.
+- **Subgroups.** `PanelLogic.subgroupsOf()` divides a component set by bulk swap set whenever it holds two or more, and by frame for a single set above 40 rows. Labels say only what differs between the sets.
+- **Status and counts.** An occurrence is open, repaired, fixed on canvas, or skipped (`PanelLogic.statusOf()`). The top bar and the headers count down what remains and name skips apart (`queueStatus()`, `headerCount()`). `stillDetected` and `keepNotDoneById` are gone.
+- **Left pane.** A single component set gets a plain title. Rows print their number and only what tells them apart, and carry an accessible name that starts with the number. The scan note is gone.
+- **Right pane.** A one-line toolbar replaces the two-row header: the reveal button, the frames between the page and the nearest frame, the status tag, `Skip`, Previous and Next. The footer is one row with a single left slot. The raw-name disclosure, the `Go to layer` button, the swap summary and the overrides note are gone.
+- **Keyboard.** `G` goes to the current layer. `Space` skips and moves on, and ignores key repeat.
+
+Automated checks:
+
+- `npm test` passed with 205 tests, 0 failures, and 0 skipped tests across `tests/core.test.js`, `tests/panel-logic.test.js`, and headless Chrome `tests/e2e.test.js`. The full suite was run four times in a row to look for timing failures; one run of an earlier state failed once on a double-click assertion that depended on a redraw landing between two clicks, and that assertion was rewritten to hold either way.
+- `node --check code.js`, `node --check` on each test file, and `git diff --check` passed.
+- `SCREENSHOTS=qa/e2e node --test tests/e2e.test.js` wrote a screenshot per test. The redesign's own are `interleaved-sets`, `interleaved-sets-armed`, `interleaved-sets-skipped`, `identical-occurrences`, `bulk-set-subgroups`, `skipped-occurrence`, `fixed-on-canvas`, `toolbar-sub-path` and `missing-value-no-note`. They were looked at; the skip notice lost its check icon as a result.
+- New scenarios in `tests/harness/scenarios.js`: `interleavedSets` (the plan's seven-occurrence example) and `nestedFrames`.
+
+Not verified:
+
+- **Not run in Figma Desktop.** Everything above ran against the fake Figma document in headless Chrome.
+- **Dark theme.** The selected row tint, the `Fixed on canvas` and `Skipped` badges, the status tag, and the footer prompt were only seen in the light theme.
+- **520px minimum width with a long notice.** The stacked footer was seen at 520 by 360 with the short prompt. A long error message there was not.
+- **Multi-set scrolling in a real file**, and a component set above 40 rows with several bulk swap sets.
+- **The raw-name fallback.** No test scenario produces an occurrence whose values cannot be read, so the row that shows the raw name as text has no end-to-end coverage. The tooltip is covered.
+- **Tooltips.** `title` tooltips (Rescan, the reveal button, the subgroup signature, the sub-path trail, `Go to layer (G)`) are asserted as attributes, not seen on screen.
+- **The proposed wording** in the plan is built as written and has not been confirmed by Jason.
