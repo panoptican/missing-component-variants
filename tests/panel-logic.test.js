@@ -396,23 +396,25 @@ test("bulk swap sets that would read the same, or have no readable values, are l
   ]);
 });
 
-test("a row shows its layer name only when renamed, then its place when that is not written above it, then nothing", () => {
+test("a row shows its layer name, renamed or not, and its place only when that is not written above it", () => {
   const unrenamed = textBlock("1", "sm");
   const renamed = textBlock("2", "sm", { name: "Hero Subhead" });
 
   assert.equal(PanelLogic.placeLabel(unrenamed), "Advisor Central / Body");
-  assert.deepEqual(plain(PanelLogic.rowLabel(unrenamed, "Text blocks", true)), { title: "", meta: "" });
-  assert.deepEqual(plain(PanelLogic.rowLabel(unrenamed, "Text blocks", false)), { title: "Advisor Central / Body", meta: "" });
-  assert.deepEqual(plain(PanelLogic.rowLabel(renamed, "Text blocks", true)), { title: "Hero Subhead", meta: "" });
-  assert.deepEqual(plain(PanelLogic.rowLabel(renamed, "Text blocks", false)), { title: "Hero Subhead", meta: "Advisor Central / Body" });
+  // A layer still named after its set repeats the header, and is shown
+  // anyway: a row that is a bare number reads as if something were missing.
+  assert.deepEqual(plain(PanelLogic.rowLabel(unrenamed, true)), { title: "Text blocks", meta: "" });
+  assert.deepEqual(plain(PanelLogic.rowLabel(unrenamed, false)), { title: "Text blocks", meta: "Advisor Central / Body" });
+  assert.deepEqual(plain(PanelLogic.rowLabel(renamed, true)), { title: "Hero Subhead", meta: "" });
+  assert.deepEqual(plain(PanelLogic.rowLabel(renamed, false)), { title: "Hero Subhead", meta: "Advisor Central / Body" });
 });
 
 test("every row has a spoken name that starts with its number", () => {
-  assert.equal(PanelLogic.rowSpokenName(3, "", "open"), "Occurrence 3");
+  assert.equal(PanelLogic.rowSpokenName(3, "Text blocks", "open"), "Occurrence 3, Text blocks");
   assert.equal(PanelLogic.rowSpokenName(3, "Hero Subhead", "open"), "Occurrence 3, Hero Subhead");
-  assert.equal(PanelLogic.rowSpokenName(2, "", "skipped"), "Occurrence 2, Skipped");
-  assert.equal(PanelLogic.rowSpokenName(1, "", "repaired"), "Occurrence 1, Repaired");
+  assert.equal(PanelLogic.rowSpokenName(2, "Text blocks", "skipped"), "Occurrence 2, Text blocks, Skipped");
   assert.equal(PanelLogic.rowSpokenName(1, "Hero", "fixed"), "Occurrence 1, Hero, Fixed on canvas");
+  assert.equal(PanelLogic.rowSpokenName(1, "", "repaired"), "Occurrence 1, Repaired", "a layer with no name still has its number");
 });
 
 test("the toolbar's sub-path is the frames between the page and the nearest frame, and nothing when there are none", () => {

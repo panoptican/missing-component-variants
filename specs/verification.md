@@ -518,7 +518,7 @@ What changed:
 - **Queue order.** `PanelLogic.displayOrder()` puts a finished scan's findings in the order the list draws them: component set, then subgroup, then document order. Row numbers, Next, Previous, and the advance after a swap or a skip read that one order.
 - **Subgroups.** `PanelLogic.subgroupsOf()` divides a component set by bulk swap set whenever it holds two or more, and by frame for a single set above 40 rows. Labels say only what differs between the sets.
 - **Status and counts.** An occurrence is open, repaired, fixed on canvas, or skipped (`PanelLogic.statusOf()`). The top bar and the headers count down what remains and name skips apart (`queueStatus()`, `headerCount()`). `stillDetected` and `keepNotDoneById` are gone.
-- **Left pane.** A single component set gets a plain title. Rows print their number and only what tells them apart, and carry an accessible name that starts with the number. The scan note is gone.
+- **Left pane.** A single component set gets a plain title. Rows print their number and layer name, plus their place when it is not written once above them, and carry an accessible name that starts with the number. (The first build left out a layer name that only repeated the set's; Jason put it back after seeing the screenshots.) The scan note is gone.
 - **Right pane.** A one-line toolbar replaces the two-row header: the reveal button, the frames between the page and the nearest frame, the status tag, `Skip`, Previous and Next. The footer is one row with a single left slot. The raw-name disclosure, the `Go to layer` button, the swap summary and the overrides note are gone.
 - **Keyboard.** `G` goes to the current layer. `Space` skips and moves on, and ignores key repeat.
 

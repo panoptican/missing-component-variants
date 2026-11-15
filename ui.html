@@ -1460,18 +1460,13 @@
         return parentName ? `${item.pageName} / ${parentName}` : item.pageName;
       }
 
-      // What a row says besides its number. An instance that was never
-      // renamed carries its component set's name, which the header above it
-      // already says, so the name is shown only when it differs. The place is
-      // shown only when it is not written once above the rows. A row with
-      // neither shows its number alone.
-      function rowLabel(item, groupName, placeIsShared) {
-        const renamed = item.name !== groupName;
-        const place = placeIsShared ? "" : placeLabel(item);
-        if (renamed) {
-          return { title: item.name, meta: place };
-        }
-        return { title: place, meta: "" };
+      // What a row says besides its number: its layer's name, then its place
+      // when that is not written once above the rows. The name is there even
+      // when the layer was never renamed and only repeats its component
+      // set's name. A row that is a bare number reads as if something were
+      // missing, so the name stays.
+      function rowLabel(item, placeIsShared) {
+        return { title: item.name, meta: placeIsShared ? "" : placeLabel(item) };
       }
 
       // A row's name for a screen reader. The number is the one thing every
@@ -2932,12 +2927,12 @@
           </button>`;
       const body = groupCollapsed ? "" : `
         ${place ? `<div class="group-context">${escapeHtml(place)}</div>` : ""}
-        ${subgroups ? renderSubgroups(subgroups, group.name, Boolean(place)) : renderRows(group.items, group.name, Boolean(place))}
+        ${subgroups ? renderSubgroups(subgroups, Boolean(place)) : renderRows(group.items, Boolean(place))}
       `;
       return `<section class="group${single ? " single" : ""}">${header}${body}</section>`;
     }
 
-    function renderSubgroups(subgroups, groupName, placeIsShared) {
+    function renderSubgroups(subgroups, placeIsShared) {
       return subgroups.map((subgroup) => {
         const collapsed = isSubgroupCollapsed(subgroup);
         // A subgroup named after the frame its rows sit in already says so.
@@ -2953,7 +2948,7 @@
             </button>
             ${collapsed ? "" : `
               ${place ? `<div class="group-context">${escapeHtml(place)}</div>` : ""}
-              ${renderRows(subgroup.items, groupName, placeIsShared || Boolean(shared))}
+              ${renderRows(subgroup.items, placeIsShared || Boolean(shared))}
             `}
           </section>
         `;
@@ -2969,18 +2964,19 @@
 
     // Draws a list of rows. `placeIsShared` says the rows' place is already
     // written once above them, so no row repeats it.
-    function renderRows(items, groupName, placeIsShared) {
-      return items.map((item) => renderResultRow(item, groupName, placeIsShared)).join("");
+    function renderRows(items, placeIsShared) {
+      return items.map((item) => renderResultRow(item, placeIsShared)).join("");
     }
 
-    // A row says only what tells it apart: often just its number. Its name
-    // for a screen reader always starts with that number.
-    function renderResultRow(item, groupName, placeIsShared) {
+    // A row is its number and its layer's name, plus its place when that is
+    // not written once above it. Its name for a screen reader starts with
+    // the number.
+    function renderResultRow(item, placeIsShared) {
       const status = statusOf(item.id);
       const isActive = item.id === state.activeId;
       const isBulkBusy = Boolean(state.activeBulkRepair);
       const position = positionOf(item.id);
-      const label = PanelLogic.rowLabel(item, groupName, placeIsShared);
+      const label = PanelLogic.rowLabel(item, placeIsShared);
       const spoken = PanelLogic.rowSpokenName(position, [label.title, label.meta].filter(Boolean).join(", "), status);
       // A skipped occurrence is still to do, so it keeps its number. Only one
       // that is repaired or fixed trades it for a check.
