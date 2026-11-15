@@ -1074,6 +1074,8 @@ async function repairOccurrence(requestId, nodeId, componentId) {
       payload: {
         requestId,
         nodeId,
+        // Echoed so the panel can say what the occurrence was swapped to.
+        componentId,
         ok: true,
         stillMissingVariant,
         unverified
