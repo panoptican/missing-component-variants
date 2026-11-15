@@ -1713,6 +1713,9 @@
       selectedPageIds: new Set(),
       scannedPageId: null,
       pendingPageSwitchScan: false,
+      // What a swap on the page the user has left came to. It is shown once
+      // the scan of the page they switched to has something on screen.
+      carriedNotice: null,
       scanStatus: "idle",
       scanId: 0,
       // What the last scan left to say on scan options: a failure, for example.
@@ -1862,11 +1865,12 @@
         state.findings = reconcileFindings(message.payload.findings);
         state.diagnostics = message.payload.diagnostics;
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
+        const carried = showCarriedNotice();
         selectSuggestedVariantForActive();
         expandActiveContainers();
         requestWorkspaceResize();
         render({ revealActive: true });
-        announce(`Scan complete. ${findingsStatusText()}.`);
+        announce(`Scan complete. ${findingsStatusText()}.${carried ? ` ${carried.text}` : ""}`);
       }
 
       if (message.type === "scan-canceled") {
@@ -1877,9 +1881,10 @@
         if (state.findings.length === 0) {
           // An empty workspace would say "no missing variants found", which a
           // canceled scan cannot claim. Go back to scan options instead.
-          returnToScanOptions({ tone: "info", text: "Scan canceled before any missing variants were found." });
+          returnToScanOptions(withCarriedNotice({ tone: "info", text: "Scan canceled before any missing variants were found." }));
         } else {
-          announce(`Scan canceled. ${PanelLogic.formatCount(state.findings.length)} found so far.`);
+          const carried = showCarriedNotice();
+          announce(`Scan canceled. ${PanelLogic.formatCount(state.findings.length)} found so far.${carried ? ` ${carried.text}` : ""}`);
           state.scanStatus = "complete";
           state.scanPartial = true;
           selectSuggestedVariantForActive();
@@ -1893,7 +1898,7 @@
         // A failed scan's partial list is unsorted and incomplete. Return to
         // scan options and show the error there: the status line is hidden on
         // that screen, so a message written to it would never be seen.
-        returnToScanOptions({ tone: "danger", text: `Scan failed: ${message.payload.error}` });
+        returnToScanOptions(withCarriedNotice({ tone: "danger", text: `Scan failed: ${message.payload.error}` }));
         render();
       }
 
@@ -2287,6 +2292,7 @@
       revokeVariantPreviews();
       state.scannedPageId = null;
       state.pendingPageSwitchScan = false;
+      state.carriedNotice = null;
       state.pendingChecks = {};
       state.queuedChecks = [];
       state.findings = [];
@@ -3703,7 +3709,12 @@
       startScan({ autoPageSwitch: true });
     }
 
-    function flushPendingPageSwitchScan() {
+    // Starts the scan a page switch asked for while a swap was running. The
+    // swap's answer is about the page the user has left, so it must not move
+    // them or the canvas back there, but what it came to still has to reach
+    // them: `leftPageNotice` puts it into words before the scan replaces the
+    // list, and the message is shown with the new page's results.
+    function flushPendingPageSwitchScan(leftPageNotice) {
       if (!state.pendingPageSwitchScan) {
         return false;
       }
@@ -3714,8 +3725,89 @@
       if (!state.launch || state.launch.currentPageId === state.scannedPageId) {
         return false;
       }
+      const notice = leftPageNotice ? leftPageNotice() : null;
       startScan({ autoPageSwitch: true });
+      state.carriedNotice = notice;
       return true;
+    }
+
+    // Shows the message carried over from the page the user left, now that
+    // the scan of the page they are on has something on screen. Held, so the
+    // answer to a Go to sent before the switch does not clear it unread.
+    function showCarriedNotice() {
+      const carried = state.carriedNotice;
+      state.carriedNotice = null;
+      if (carried) {
+        state.notice = carried;
+        state.statusHeldThroughGoTo = state.goToSeq;
+      }
+      return carried;
+    }
+
+    // A scan that ends on scan options has no workspace to show the carried
+    // message in, so it goes in front of what the scan itself has to say.
+    function withCarriedNotice(notice) {
+      const carried = state.carriedNotice;
+      state.carriedNotice = null;
+      if (!carried) {
+        return notice;
+      }
+      return {
+        tone: carried.tone === "danger" ? "danger" : notice.tone,
+        text: `${carried.text} ${notice.text}`
+      };
+    }
+
+    // How a message names the page the user has left.
+    function leftPageLabel(item) {
+      return item && item.pageName ? `"${item.pageName}"` : "the previous page";
+    }
+
+    // A single swap's answer, in words, for someone who is no longer on the
+    // page it happened on. The wording follows handleRepairResult and
+    // handleRefusedSwap, without anything that points at the list.
+    function leftPageRepairNotice(payload) {
+      const item = state.findings.find((finding) => finding.id === payload.nodeId);
+      const where = leftPageLabel(item);
+      if (!payload.ok && payload.refused) {
+        const name = item ? item.name : "An occurrence";
+        const found = { present: payload.present, stillMissingVariant: payload.stillMissingVariant, classification: payload.classification };
+        return PanelLogic.checkVerdict(found) === "resolved"
+          ? { text: `${name} on ${where} is no longer a missing variant, so it was not swapped.`, tone: "info" }
+          : { text: `${name} on ${where} no longer reads as a missing variant, so it was not swapped.`, tone: "warning" };
+      }
+      if (!payload.ok) {
+        return { text: `Repair failed on ${where}: ${payload.error}`, tone: "danger" };
+      }
+      if (payload.unverified) {
+        return { text: `Swap applied on ${where}, but it could not be re-checked. Scan that page again to confirm.`, tone: "warning" };
+      }
+      if (payload.stillMissingVariant) {
+        return { text: `Swap applied on ${where}, but the occurrence is still detected.`, tone: "warning" };
+      }
+      return { text: `Applied on ${where}. Use Cmd+Z to undo.`, tone: "info" };
+    }
+
+    // The same for a bulk swap run. The counts come from the same reckoning
+    // the list would have used; nothing here changes the list.
+    function leftPageBulkNotice(active, payload) {
+      const first = state.findings.find((finding) => finding.id === active.targetIds[0]);
+      const where = leftPageLabel(first);
+      if (!payload.ok) {
+        return { text: `Bulk swap failed on ${where}: ${payload.error}`, tone: "danger" };
+      }
+      const outcome = PanelLogic.applyBulkRepairResults(
+        state.findings,
+        {
+          repairedById: state.repairedById,
+          doneById: state.doneById,
+          checkDoneById: state.checkDoneById,
+          keepNotDoneById: state.keepNotDoneById
+        },
+        payload.results,
+        payload.componentId
+      );
+      return bulkSummaryNotice(outcome.counts, where);
     }
 
     function startScan(options) {
@@ -4117,7 +4209,10 @@
       }
     }
 
-    function bulkSummaryNotice(counts) {
+    // What a bulk swap run came to. `where` names the page it ran on when the
+    // user has since left that page: the list it was about is gone, so the
+    // message says where to look and does not point at a highlighted row.
+    function bulkSummaryNotice(counts, where) {
       const {
         resolvedCount,
         refusedHealthyCount,
@@ -4128,7 +4223,7 @@
 
       if (resolvedCount > 0 && refusedHealthyCount === 0 && stillMissingCount === 0 && unverifiedCount === 0 && errorCount === 0) {
         return {
-          text: `Swapped ${formatCount(resolvedCount)} occurrence${resolvedCount === 1 ? "" : "s"}. Use Cmd+Z to undo.`,
+          text: `Swapped ${formatCount(resolvedCount)} occurrence${resolvedCount === 1 ? "" : "s"}${where ? ` on ${where}` : ""}. Use Cmd+Z to undo.`,
           tone: "info"
         };
       }
@@ -4153,13 +4248,13 @@
       const sentence = parts.length > 0 ? parts.join(", ") : "No occurrences swapped";
       const hasIssues = stillMissingCount > 0 || unverifiedCount > 0 || errorCount > 0;
       const suffix = hasIssues
-        ? ". Check the highlighted occurrence."
+        ? (where ? ". Go back to that page to check." : ". Check the highlighted occurrence.")
         : (resolvedCount > 0 ? ". Use Cmd+Z to undo." : ".");
       const tone = errorCount > 0
         ? "danger"
         : (stillMissingCount > 0 || unverifiedCount > 0 ? "warning" : "info");
       return {
-        text: `${sentence}${suffix}`,
+        text: `${where ? `On ${where}: ` : ""}${sentence}${suffix}`,
         tone
       };
     }
@@ -4185,7 +4280,7 @@
           }
         }
       }
-      if (flushPendingPageSwitchScan()) {
+      if (flushPendingPageSwitchScan(() => leftPageBulkNotice(active, payload))) {
         return;
       }
       if (!payload.ok) {
@@ -4252,7 +4347,7 @@
       if (payload && payload.ok && !payload.unverified && !payload.stillMissingVariant) {
         delete state.keepNotDoneById[payload.nodeId];
       }
-      if (flushPendingPageSwitchScan()) {
+      if (flushPendingPageSwitchScan(() => leftPageRepairNotice(payload))) {
         return;
       }
       // Is the user still on the occurrence this answer is about? If they have

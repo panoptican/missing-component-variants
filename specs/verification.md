@@ -458,6 +458,13 @@ Not verified:
 
 - Not yet run in live Figma Desktop with these changes. Manual Figma Desktop QA is needed to confirm page-switching feel across large multi-page files and divider pages.
 
+### Follow-up from review: a deferred swap's result is carried to the new page
+
+A swap that finished after the user had switched pages started the deferred scan and dropped its own answer, so a failed or partly failed swap left no trace. `ui.html` now puts the answer into words before the scan replaces the list (`leftPageRepairNotice()`, `leftPageBulkNotice()`), keeps it in `state.carriedNotice`, and shows it when the new page's results appear. The message names the page that was left and does not point at a highlighted row. If the scan ends on scan options instead, the message goes in front of the scan's own notice. The canvas still stays on the page the user switched to.
+
+- `npm test` passed with 189 tests, 0 failures, and 0 skipped tests. New end-to-end cases cover a single swap that fails, a bulk swap run that partly fails, and the message clearing on the next Go to; the existing mid-swap case now also checks the success message.
+- Not covered: a swap whose answer reaches the panel a moment before Figma reports the page change. Its message is shown on the old list and the scan that follows clears it, as it clears any notice.
+
 ## 2026-11-15 visual preview for selected replacement variant (issue 65)
 
 Added an offline visual preview below the `Replace with` table for the selected replacement variant in `code.js` and `ui.html`.

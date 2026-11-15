@@ -1584,6 +1584,107 @@ e2e("switching pages mid-scan supersedes the old Current page scan, and switchin
   assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "the swap finished cleanly");
   assert.equal(await page.host(() => window.figma.currentPage.name), "Archive", "canvas stays on the page the user switched to");
   assert.deepEqual(await rowNames(page), ["Archived badge"]);
+  assert.equal(await noticeText(page), 'Applied on "WIP". Use Cmd+Z to undo.', "the swap's result is shown with the new page's results");
+});
+
+// #64, from review: the scan a page switch starts once a swap settles replaces
+// the list the swap was about. What the swap came to must still be said.
+e2e("a single swap that fails after the user switched pages still reports the failure on the new page", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Badge");
+  await chooseReplacementIfNone(page);
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
+  await sleep(ARM_SETTLE_MS);
+
+  await page.host(() => {
+    window.figma.__harness.holdLookupsOf("Badge");
+    window.figma.__harness.failNextSwap = "Simulated swap failure";
+    return true;
+  });
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
+
+  // The page change has to reach the panel while the swap is still running,
+  // so the swap is released only after it has.
+  const scansBefore = await scansCompleted(page);
+  await page.host(() => {
+    window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "Archive");
+    return true;
+  });
+  await sleep(60);
+  assert.equal(await scansCompleted(page), scansBefore, "waits for the in-flight swap before rescanning");
+
+  await page.host(() => {
+    window.figma.__harness.releaseLookups();
+    return true;
+  });
+  await page.waitFor((count) => window.figma.__harness.posted("scan-complete").length > count, {
+    inHost: true,
+    args: [scansBefore],
+    label: "deferred Archive scan after the failed swap"
+  });
+  await waitForWorkspace(page);
+
+  assert.deepEqual(await rowNames(page), ["Archived badge"]);
+  assert.equal(await page.host(() => window.figma.currentPage.name), "Archive", "canvas stays on the page the user switched to");
+  assert.equal(await noticeText(page), 'Repair failed on "WIP": Simulated swap failure');
+  assert.equal(await page.ui(() => document.getElementById("notice").classList.contains("danger")), true);
+  assert.equal(await announced(page), 'Scan complete. 1 missing variant. Repair failed on "WIP": Simulated swap failure');
+
+  // The message is about the page that was left. Going to an occurrence on
+  // this page is moving on, and clears it like any other notice.
+  await clickRow(page, "Archived badge");
+  await waitForGoTo(page, "Archived badge");
+  await page.waitFor(() => !document.getElementById("notice"), { label: "the carried notice to clear" });
+});
+
+// #64, from review
+e2e("a bulk swap that partly fails after the user switched pages reports its counts on the new page", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Cell 1");
+  await chooseReplacementIfNone(page);
+  await page.click("#repair-bulk");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the bulk swap to be armed" });
+  await sleep(ARM_SETTLE_MS);
+
+  // Cell 1's swap fails; the run then waits on Cell 2 while the page changes.
+  await page.host(() => {
+    window.figma.__harness.holdLookupsOf("Cell 2");
+    window.figma.__harness.failNextSwap = "Simulated swap failure";
+    return true;
+  });
+  await page.click("#repair-bulk");
+  await page.waitFor(() => {
+    const button = document.getElementById("repair-bulk");
+    return Boolean(button) && button.textContent.trim() === "Applying 2 of 3…";
+  }, { label: "the run to reach Cell 2" });
+
+  const scansBefore = await scansCompleted(page);
+  await page.host(() => {
+    window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "Archive");
+    return true;
+  });
+  await sleep(60);
+  assert.equal(await scansCompleted(page), scansBefore, "waits for the bulk swap run before rescanning");
+
+  await page.host(() => {
+    window.figma.__harness.releaseLookups();
+    return true;
+  });
+  await page.waitFor((count) => window.figma.__harness.posted("scan-complete").length > count, {
+    inHost: true,
+    args: [scansBefore],
+    label: "deferred Archive scan after the bulk swap run"
+  });
+  await waitForWorkspace(page);
+
+  assert.deepEqual(await rowNames(page), ["Archived badge"]);
+  assert.equal(await page.host(() => window.figma.currentPage.name), "Archive", "canvas stays on the page the user switched to");
+  assert.equal(await noticeText(page), 'On "WIP": 2 swapped, 1 failed. Go back to that page to check.');
+  assert.equal(await page.ui(() => document.getElementById("notice").classList.contains("danger")), true);
 });
 
 // #25 with #43
