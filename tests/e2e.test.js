@@ -1328,18 +1328,28 @@ async function resizeWithKeys(page, keys) {
   return panelSize(page);
 }
 
-// #46
-e2e("the panel is one size on every screen until the user resizes it", async () => {
+// #46, #65
+e2e("Scan options starts compact at 800x480 and the swap workspace opens twice as tall at 800x960 until resized", async () => {
   const page = await openPanel("basic");
   assert.deepEqual(await panelSize(page), { width: 800, height: 480 });
 
   await chooseScope(page, "whole-file");
   await sleep(50);
-  assert.deepEqual(await panelSize(page), { width: 800, height: 480 }, "the page list fits in the same panel");
+  assert.deepEqual(await panelSize(page), { width: 800, height: 480 }, "the page list stays compact on Scan options");
 
   await chooseScope(page, "current-page");
-  await scan(page);
-  assert.deepEqual(await panelSize(page), { width: 800, height: 480 }, "the workspace opens at the same size");
+  await startHeldScan(page, 2);
+  assert.deepEqual(await panelSize(page), { width: 800, height: 480 }, "scanning keeps the compact window until the swap interface loads");
+
+  await releaseScan(page);
+  await waitForWorkspace(page);
+  await page.waitFor(() => window.figma.__harness.uiSize.height === 960, { inHost: true, label: "the swap workspace to open twice as tall" });
+  assert.deepEqual(await panelSize(page), { width: 800, height: 960 });
+
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")));
+  await page.waitFor(() => window.figma.__harness.uiSize.height === 480, { inHost: true, label: "returning to Scan options to restore the compact height" });
+  assert.deepEqual(await panelSize(page), { width: 800, height: 480 });
 });
 
 // #46
@@ -1347,7 +1357,7 @@ e2e("Rescan keeps a panel size the user chose", async () => {
   const page = await openPanel("basic");
   await scan(page);
   const chosen = await resizeWithKeys(page, ["ArrowRight", "ArrowRight", "ArrowDown"]);
-  assert.deepEqual(chosen, { width: 848, height: 504 });
+  assert.deepEqual(chosen, { width: 848, height: 984 });
 
   await rescan(page);
   assert.deepEqual(await panelSize(page), chosen);

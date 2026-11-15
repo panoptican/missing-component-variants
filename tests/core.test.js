@@ -386,15 +386,17 @@ test("launch screen removes redundant chrome and gives the page picker room", ()
   assert.match(uiSource, /\.launch-footer \{[^}]*margin-top: auto;/);
   assert.match(uiSource, /align-content: start;/);
   assert.match(uiSource, /requestLaunchResize/);
+  assert.match(uiSource, /requestWorkspaceResize/);
   assert.match(uiSource, /windowSize\.launchHeight/);
   assert.match(uiSource, /minHeight: 360/);
   assert.match(uiSource, /launchWidth: 800/);
   assert.match(uiSource, /launchHeight: 480/);
   assert.match(uiSource, /defaultWidth: 800/);
-  assert.match(uiSource, /defaultHeight: 480/);
+  assert.match(uiSource, /defaultHeight: 960/);
   assert.match(uiSource, /launchScanSummary/);
   assert.match(codeSource, /PLUGIN_SIZE = \{ width: 800, height: 480 \}/);
   assert.match(codeSource, /MIN_PLUGIN_SIZE = \{ width: 520, height: 360 \}/);
+  assert.match(codeSource, /MAX_PLUGIN_SIZE = \{ width: 1200, height: 1200 \}/);
 });
 
 test("startup shows only a dedicated loading screen before launch state arrives", () => {
