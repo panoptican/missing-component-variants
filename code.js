@@ -1,6 +1,6 @@
 const PLUGIN_SIZE = { width: 800, height: 480 };
 const MIN_PLUGIN_SIZE = { width: 520, height: 360 };
-const MAX_PLUGIN_SIZE = { width: 1200, height: 900 };
+const MAX_PLUGIN_SIZE = { width: 1200, height: 1200 };
 const SCAN_BATCH_SIZE = 20;
 const MAX_PREVIEW_EXPORT_EDGE = 800;
 const MEANINGFUL_PARENT_TYPES = new Set(["FRAME", "SECTION", "COMPONENT", "COMPONENT_SET", "PAGE"]);

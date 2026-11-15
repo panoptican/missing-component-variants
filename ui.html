@@ -1147,7 +1147,7 @@
       display: block;
       width: var(--preview-width, auto);
       max-width: 100%;
-      max-height: 120px;
+      max-height: 180px;
       height: auto;
       object-fit: contain;
     }
@@ -1692,15 +1692,15 @@
     const windowSize = {
       minWidth: 520,
       minHeight: 360,
-      // One size for every screen, so the panel does not jump as the user
-      // moves from scan options to the page list to the workspace.
+      // Scan options starts compact; entering the swap workspace doubles the
+      // default height so the comparison table and preview fit comfortably.
       launchWidth: 800,
       launchHeight: 480,
       defaultWidth: 800,
-      defaultHeight: 480,
+      defaultHeight: 960,
       maxWidth: 1200,
-      maxHeight: 900,
-      width: window.innerWidth || 720,
+      maxHeight: 1200,
+      width: window.innerWidth || 800,
       height: window.innerHeight || 480,
       // Set once the user resizes the panel with the grip. From then on the
       // size is theirs, and the plugin stops resizing the panel itself.
@@ -1864,6 +1864,7 @@
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
         selectSuggestedVariantForActive();
         expandActiveContainers();
+        requestWorkspaceResize();
         render({ revealActive: true });
         announce(`Scan complete. ${findingsStatusText()}.`);
       }
@@ -1883,6 +1884,7 @@
           state.scanPartial = true;
           selectSuggestedVariantForActive();
           expandActiveContainers();
+          requestWorkspaceResize();
         }
         render({ revealActive: true });
       }
@@ -2249,6 +2251,7 @@
       state.scanStatus = "idle";
       state.launchNotice = notice;
       dropEmptySelectionScope();
+      requestLaunchResize();
       if (state.scope === "selection") {
         // Go to replaced the file's selection with one instance. Ask for the
         // scanned layers back, so "Selection" still means them.
@@ -2422,6 +2425,10 @@
     // takes the height that is left.
     function requestLaunchResize() {
       requestAutomaticResize(windowSize.launchWidth, windowSize.launchHeight);
+    }
+
+    function requestWorkspaceResize() {
+      requestAutomaticResize(windowSize.defaultWidth, windowSize.defaultHeight);
     }
 
     function launchScanSummary() {
@@ -2897,7 +2904,7 @@
       }
       const hasSize = entry.width > 0 && entry.height > 0;
       const dimensions = hasSize ? `${formatCount(entry.width)} × ${formatCount(entry.height)}` : "";
-      const maxStageHeight = 120;
+      const maxStageHeight = 180;
       const displayWidth = hasSize
         ? (entry.height > maxStageHeight
           ? Math.max(1, Math.round(entry.width * (maxStageHeight / entry.height)))
@@ -3747,7 +3754,6 @@
       // take a moment to answer, and "Start scan" must not stay pressable.
       render();
       announce("Scanning.");
-      requestAutomaticResize(windowSize.defaultWidth, windowSize.defaultHeight);
       parent.postMessage({
         pluginMessage: {
           type: "start-scan",
