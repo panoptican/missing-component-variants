@@ -1165,6 +1165,7 @@
     .decision-actions {
       display: flex;
       flex: none;
+      flex-wrap: wrap;
       gap: var(--space-8);
       margin-left: auto;
     }
@@ -1421,9 +1422,162 @@
         };
       }
 
+      function bulkChipList(item) {
+        if (!item) {
+          return [];
+        }
+        return item.missingVariantChips || Object.entries(item.missingVariantProperties || {}).map(([name, value]) => ({
+          name,
+          value,
+          status: "ok",
+          note: ""
+        }));
+      }
+
+      function bulkChipText(chip) {
+        return chip.name ? `${chip.name}=${chip.value}` : chip.value;
+      }
+
+      function bulkChipKey(chip) {
+        return `${bulkChipText(chip)}@${chip.status || "ok"}@${chip.offPosition ? "1" : "0"}`;
+      }
+
+      // Identifies occurrences whose missing variant properties came from the
+      // same broken variant within the same component set, so bulk swap only
+      // groups genuinely interchangeable occurrences.
+      function bulkSwapSignature(item) {
+        if (!item) {
+          return "";
+        }
+        const chips = bulkChipList(item).map(bulkChipKey).sort().join("|");
+        const setKey = item.componentSet && item.componentSet.id
+          ? item.componentSet.id
+          : (item.componentSet && item.componentSet.name ? item.componentSet.name : "");
+        return `${setKey}::${chips}::${item.rawOrphanName || ""}`;
+      }
+
+      function bulkSwapSet(findings, doneById, item) {
+        if (!item || !Array.isArray(findings)) {
+          return [];
+        }
+        const signature = bulkSwapSignature(item);
+        const done = doneById || {};
+        return findings.filter((candidate) => !done[candidate.id] && bulkSwapSignature(candidate) === signature);
+      }
+
+      // Shows differing property chips on queue rows whenever a component-set
+      // group contains two or more distinct bulk swap sets, including surviving
+      // properties (rendered with the neutral dot) that set two sets apart.
+      function distinguishingRowChips(item, groupItems) {
+        if (!groupItems || groupItems.length <= 1) {
+          return null;
+        }
+        const distinctSets = new Set(groupItems.map(bulkSwapSignature));
+        if (distinctSets.size <= 1) {
+          return null;
+        }
+        const chips = bulkChipList(item);
+        if (chips.length === 0) {
+          return null;
+        }
+        const groupKeySets = groupItems.map((other) => new Set(bulkChipList(other).map(bulkChipKey)));
+        const differing = chips.filter((chip) => {
+          const key = bulkChipKey(chip);
+          return groupKeySets.some((otherKeys) => !otherKeys.has(key));
+        });
+        if (differing.length > 0) {
+          return differing;
+        }
+        const unresolved = chips.filter((chip) => chip.status !== "ok" || chip.offPosition);
+        return unresolved.length > 0 ? unresolved : chips;
+      }
+
+      function applyBulkRepairResults(findings, maps, results, componentId) {
+        const list = Array.isArray(findings) ? findings : [];
+        const srcMaps = maps || {};
+        const repairedById = Object.assign({}, srcMaps.repairedById);
+        const doneById = Object.assign({}, srcMaps.doneById);
+        const checkDoneById = Object.assign({}, srcMaps.checkDoneById);
+        const keepNotDoneById = Object.assign({}, srcMaps.keepNotDoneById);
+        const indexById = new Map();
+        const nextFindings = list.map((finding, index) => {
+          indexById.set(finding.id, index);
+          return finding;
+        });
+
+        const resolvedIds = [];
+        const refusedHealthyIds = [];
+        const reviewIds = [];
+        let stillMissingCount = 0;
+        let unverifiedCount = 0;
+        let errorCount = 0;
+
+        for (const result of results || []) {
+          const index = indexById.get(result.nodeId);
+          const item = index !== undefined ? nextFindings[index] : null;
+          if (result.ok && !result.stillMissingVariant && !result.unverified) {
+            const variant = item
+              ? (item.siblingVariants || []).find((candidate) => candidate.id === componentId)
+              : null;
+            repairedById[result.nodeId] = { variantName: variant ? variant.name : "the chosen variant" };
+            doneById[result.nodeId] = true;
+            delete checkDoneById[result.nodeId];
+            delete keepNotDoneById[result.nodeId];
+            if (item && item.stillDetected) {
+              nextFindings[index] = Object.assign({}, item, { stillDetected: false });
+            }
+            resolvedIds.push(result.nodeId);
+            continue;
+          }
+
+          if (!result.ok && result.refused && result.classification === "healthy-or-nonvariant-instance") {
+            if (item) {
+              nextFindings[index] = Object.assign({}, item, { stillDetected: false });
+              if (!doneById[item.id] && !keepNotDoneById[item.id]) {
+                doneById[item.id] = true;
+                checkDoneById[item.id] = true;
+              }
+            }
+            refusedHealthyIds.push(result.nodeId);
+            continue;
+          }
+
+          if (result.ok && result.stillMissingVariant) {
+            stillMissingCount += 1;
+          } else if (result.ok && result.unverified) {
+            unverifiedCount += 1;
+          } else {
+            errorCount += 1;
+          }
+          reviewIds.push(result.nodeId);
+        }
+
+        return {
+          findings: nextFindings,
+          repairedById,
+          doneById,
+          checkDoneById,
+          keepNotDoneById,
+          resolvedIds,
+          refusedHealthyIds,
+          reviewIds,
+          counts: {
+            resolvedCount: resolvedIds.length,
+            refusedHealthyCount: refusedHealthyIds.length,
+            stillMissingCount,
+            unverifiedCount,
+            errorCount
+          }
+        };
+      }
+
       return {
+        applyBulkRepairResults,
+        bulkSwapSet,
+        bulkSwapSignature,
         checkVerdict,
         chooseActiveAfterScan,
+        distinguishingRowChips,
         formatCount,
         groupFindings,
         parentLabel,
@@ -1508,6 +1662,9 @@
       pendingSwap: null,
       // The request id of a swap sent to the main thread and not yet answered.
       swapRequestId: null,
+      // Active bulk swap run while waiting for main-thread progress/completion:
+      // { requestId, scanId, componentId, targetIds, current, total }.
+      activeBulkRepair: null,
       // Go to requests are numbered. A status message that must be read (the
       // undo guidance, a failed check) is held through the Go to requests
       // already sent when it was written: their answers do not replace it.
@@ -1640,13 +1797,14 @@
       }
 
       if (message.type === "go-to-result") {
+        // An answer to a Go to that was already under way when a held message
+        // was written must not clear or overwrite it a moment later.
+        if (message.payload.seq <= state.statusHeldThroughGoTo) {
+          return;
+        }
         if (message.payload.ok) {
-          // The user has moved on, so the message about the last action
-          // goes. An answer to a Go to that was already under way when a held
-          // message was written must not clear it a moment later.
-          if (!(message.payload.seq <= state.statusHeldThroughGoTo)) {
-            clearNotice();
-          }
+          // The user has moved on, so the message about the last action goes.
+          clearNotice();
         } else {
           reportStatus(message.payload.error, "danger");
         }
@@ -1658,6 +1816,14 @@
 
       if (message.type === "repair-result") {
         handleRepairResult(message.payload);
+      }
+
+      if (message.type === "repair-progress") {
+        handleRepairProgress(message.payload);
+      }
+
+      if (message.type === "repair-occurrences-result") {
+        handleBulkRepairResult(message.payload);
       }
     };
 
@@ -1682,6 +1848,10 @@
       }
       // Cmd+P, Ctrl+N, and the like belong to Figma and the system.
       if (event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+
+      if (state.activeBulkRepair) {
         return;
       }
 
@@ -1954,10 +2124,11 @@
       // The swap is the next step while there is something to repair, so it
       // alone is filled. Rescan takes over once every row is repaired or the
       // queue is empty.
+      const isBulkBusy = Boolean(state.activeBulkRepair);
       const rescanClass = !activeItem() || Boolean(state.repairedById[state.activeId]) ? ` class="primary"` : "";
       topbarActions.innerHTML = `
         ${hasResults ? `<button class="quiet" id="back" type="button">Scan options</button>` : ""}
-        ${state.scanStatus === "complete" ? `<button${rescanClass} id="rescan" type="button">Rescan</button>` : ""}
+        ${state.scanStatus === "complete" ? `<button${rescanClass} id="rescan" type="button"${isBulkBusy ? " disabled" : ""}>Rescan</button>` : ""}
       `;
 
       bind("back", () => {
@@ -2004,6 +2175,7 @@
       state.activeId = null;
       state.selectedVariantId = null;
       state.pendingSwap = null;
+      state.activeBulkRepair = null;
       state.collapsedGroups = {};
       state.collapsedSubgroups = {};
       state.diagnosticsExpanded = false;
@@ -2389,21 +2561,17 @@
     }
 
     function distinguishingMissingChips(item, groupItems) {
-      if (!groupItems || groupItems.length <= 1) {
-        return null;
+      return PanelLogic.distinguishingRowChips(item, groupItems);
+    }
+
+    function rowChipTone(chip) {
+      if (chip.status === "not-in-set") {
+        return " danger";
       }
-      const chips = unresolvedChips(item);
-      if (chips.length === 0) {
-        return null;
+      if (chip.status === "ok" && !chip.offPosition) {
+        return "";
       }
-      const mySignature = chips.map(chipLabel).sort().join("|");
-      const distinguishes = groupItems.some((other) => {
-        if (other.id === item.id) {
-          return false;
-        }
-        return unresolvedChips(other).map(chipLabel).sort().join("|") !== mySignature;
-      });
-      return distinguishes ? chips : null;
+      return " warning";
     }
 
     function renderQueueToolbar(groups) {
@@ -2489,16 +2657,18 @@
       const isRepaired = Boolean(state.repairedById[item.id]);
       const isDone = Boolean(state.doneById[item.id]);
       const isActive = item.id === state.activeId;
-      // The chips say what is missing, which no longer applies once repaired.
+      const isBulkBusy = Boolean(state.activeBulkRepair);
+      // The chips say what is missing or what sets rows apart, which no
+      // longer applies once repaired.
       const distinguishing = isRepaired ? null : distinguishingMissingChips(item, groupItems);
       const chipsLine = distinguishing
-        ? `<span class="row-chips">${distinguishing.map((chip) => `<span class="row-chip ${chip.status === "not-in-set" ? "danger" : "warning"}">${escapeHtml(chipLabel(chip))}</span>`).join("")}</span>`
+        ? `<span class="row-chips">${distinguishing.map((chip) => `<span class="row-chip${rowChipTone(chip)}">${escapeHtml(chipLabel(chip))}</span>`).join("")}</span>`
         : "";
       const badge = isRepaired
         ? `<span class="badge">Repaired</span>`
         : item.stillDetected && isDone ? `<span class="badge warning">Still detected</span>` : "";
       return `
-        <button class="result-row ${isActive ? "selected" : ""} ${isDone ? "done" : ""}" type="button" data-row-id="${escapeHtml(item.id)}"${isActive ? ` aria-current="true"` : ""}>
+        <button class="result-row ${isActive ? "selected" : ""} ${isDone ? "done" : ""}" type="button" data-row-id="${escapeHtml(item.id)}"${isActive ? ` aria-current="true"` : ""}${isBulkBusy ? " disabled" : ""}>
           <span class="row-index" aria-hidden="true">${isDone ? iconCheck() : formatCount(positions[item.id])}</span>
           <span class="row-title">${escapeHtml(item.name)}</span>
           ${isDone ? `<span class="visually-hidden">${isRepaired ? "Repaired" : "Done"}</span>` : ""}
@@ -2572,6 +2742,7 @@
       const position = state.findings.findIndex((finding) => finding.id === item.id) + 1;
       const trail = (item.breadcrumb || []).map((part) => part.name).join(" / ");
       const isRepaired = Boolean(state.repairedById[item.id]);
+      const isBulkBusy = Boolean(state.activeBulkRepair);
       const statusTag = isRepaired
         ? `<span class="tag done-tag">Repaired</span>`
         : state.doneById[item.id] ? `<span class="tag done-tag">Done</span>` : "";
@@ -2582,13 +2753,13 @@
             ${statusTag}
             <span class="details-position">${formatCount(position)} of ${formatCount(state.findings.length)}</span>
             <span class="details-nav">
-              <button class="icon-button" id="nav-previous" type="button" aria-label="Previous occurrence" title="Previous (P)">${iconChevronLeft()}</button>
-              <button class="icon-button" id="nav-next" type="button" aria-label="Next occurrence" title="Next (N)">${iconChevronRight()}</button>
+              <button class="icon-button" id="nav-previous" type="button" aria-label="Previous occurrence" title="Previous (P)"${isBulkBusy ? " disabled" : ""}>${iconChevronLeft()}</button>
+              <button class="icon-button" id="nav-next" type="button" aria-label="Next occurrence" title="Next (N)"${isBulkBusy ? " disabled" : ""}>${iconChevronRight()}</button>
             </span>
           </div>
           <div class="details-location">
             <span class="details-path" title="${escapeHtml(trail)}">${escapeHtml(locationLabel(item))}</span>
-            <button class="quiet" id="go-to" type="button">${iconTarget()}<span>Go to layer</span></button>
+            <button class="quiet" id="go-to" type="button"${isBulkBusy ? " disabled" : ""}>${iconTarget()}<span>Go to layer</span></button>
           </div>
         </div>
       `;
@@ -2784,8 +2955,9 @@
           totalMissing > 0 ? `${score} of ${totalMissing} properties match` : "",
           isSuggested ? "Suggested" : ""
         ].filter(Boolean).join(". ") + ".";
+        const isBulkBusy = Boolean(state.activeBulkRepair);
         return `
-          <button type="button" role="radio" aria-checked="${selected ? "true" : "false"}" aria-label="${escapeHtml(spoken)}" tabindex="${variant.id === tabStopId ? "0" : "-1"}" class="compare-row variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}">
+          <button type="button" role="radio" aria-checked="${selected ? "true" : "false"}" aria-label="${escapeHtml(spoken)}" tabindex="${variant.id === tabStopId ? "0" : "-1"}" class="compare-row variant-table-row ${selected ? "selected" : ""}" data-variant-id="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}"${isBulkBusy ? " disabled" : ""}>
             <span class="variant-radio" aria-hidden="true"></span>
             ${cells}
             <span class="compare-end">${isSuggested ? `<span class="tag suggested-tag" title="${escapeHtml(item.suggestionExplanation || "Suggested match")}">Suggested</span>` : ""}</span>
@@ -2856,38 +3028,86 @@
       return changes.map((change) => `${change.name}: ${change.from} → ${change.to}`).join(" · ");
     }
 
+    function bulkTargetsFor(item) {
+      return PanelLogic.bulkSwapSet(state.findings, state.doneById, item);
+    }
+
     function renderDecisionText(item) {
       const summary = swapSummary(item);
       const fallback = (item.siblingVariants || []).length === 0 ? "No replacement available" : "Choose a replacement";
+      const bulkCount = bulkTargetsFor(item).length;
+      const caption = bulkCount >= 2
+        ? `This occurrence or all ${formatCount(bulkCount)} unresolved in this set. Overrides kept where Figma can.`
+        : "This instance only. Overrides kept where Figma can.";
       return `
         <div class="decision-summary ${summary ? "" : "pending"}" id="decision-summary">${escapeHtml(summary || fallback)}</div>
-        <div class="decision-caption">This instance only. Overrides kept where Figma can.</div>
+        <div class="decision-caption">${caption}</div>
       `;
     }
 
-    // The footer's buttons. A swap takes two presses: "Swap instance" arms
-    // it, "Confirm swap" applies it. While it is armed the only other choice
-    // is Cancel, so Mark done steps aside.
+    // The footer's buttons. A swap takes two presses: "Swap instance" (or
+    // "Swap all N" / "Swap this one" when more matching unresolved occurrences
+    // exist in this set) arms it, and Confirm applies it. While it is armed
+    // the only other choice is Cancel, so Mark done steps aside.
     function renderConfirmSwapRow(item) {
-      const toggleDone = `<button class="quiet" id="toggle-done" type="button">${iconCheck()}<span>${state.doneById[item.id] ? "Mark not done" : "Mark done"}</span></button>`;
-      if (!state.selectedVariantId) {
-        return `${toggleDone}<button class="primary swap-button" id="repair" type="button" disabled>Swap instance</button>`;
+      const isBulkBusy = Boolean(state.activeBulkRepair);
+      const bulkCount = bulkTargetsFor(item).length;
+      const toggleDoneButton = `<button class="quiet" id="toggle-done" type="button"${isBulkBusy ? " disabled" : ""}>${iconCheck()}<span>${state.doneById[item.id] ? "Mark not done" : "Mark done"}</span></button>`;
+
+      if (isBulkBusy) {
+        const progress = state.activeBulkRepair;
+        const progressLabel = progress.current > 0 && progress.total > 0
+          ? `Applying ${formatCount(progress.current)} of ${formatCount(progress.total)}…`
+          : "Applying…";
+        return `<button class="primary swap-button" id="repair-bulk" type="button" aria-disabled="true">${progressLabel}</button>`;
       }
-      const pending = state.pendingSwap
+
+      if (!state.selectedVariantId) {
+        if (bulkCount >= 2) {
+          return `${toggleDoneButton}<button id="repair" type="button" disabled>Swap this one</button><button class="primary swap-button" id="repair-bulk" type="button" disabled>Swap all ${formatCount(bulkCount)}</button>`;
+        }
+        return `${toggleDoneButton}<button class="primary swap-button" id="repair" type="button" disabled>Swap instance</button>`;
+      }
+
+      const pendingOne = state.pendingSwap
+        && state.pendingSwap.mode === "one"
         && state.pendingSwap.nodeId === item.id
         && state.pendingSwap.variantId === state.selectedVariantId;
-      if (!pending) {
-        return `${toggleDone}<button class="primary swap-button" id="repair" type="button">Swap instance</button>`;
+      const pendingBulk = state.pendingSwap
+        && state.pendingSwap.mode === "bulk"
+        && state.pendingSwap.nodeId === item.id
+        && state.pendingSwap.variantId === state.selectedVariantId
+        && bulkCount >= 2;
+
+      if (pendingOne) {
+        if (state.swapRequestId) {
+          // Not `disabled`: a disabled button drops keyboard focus, and the
+          // answer arrives in a moment. repairActive() ignores presses meanwhile.
+          return `<button class="primary swap-button" id="repair" type="button" aria-disabled="true">Applying…</button>`;
+        }
+        return `
+          <button id="cancel-swap" type="button">Cancel</button>
+          <button class="primary swap-button" id="repair" type="button">Confirm swap</button>
+        `;
       }
-      if (state.swapRequestId) {
-        // Not `disabled`: a disabled button drops keyboard focus, and the
-        // answer arrives in a moment. repairActive() ignores presses meanwhile.
-        return `<button class="primary swap-button" id="repair" type="button" aria-disabled="true">Applying…</button>`;
+
+      if (pendingBulk) {
+        return `
+          <button id="cancel-swap" type="button">Cancel</button>
+          <button class="primary swap-button" id="repair-bulk" type="button">Confirm swap of ${formatCount(bulkCount)}</button>
+        `;
       }
-      return `
-        <button id="cancel-swap" type="button">Cancel</button>
-        <button class="primary swap-button" id="repair" type="button">Confirm swap</button>
-      `;
+
+      if (bulkCount >= 2) {
+        return `
+          ${toggleDoneButton}
+          <button id="repair" type="button">Swap this one</button>
+          <button class="primary swap-button" id="repair-bulk" type="button">Swap all ${formatCount(bulkCount)}</button>
+        `;
+      }
+
+      const toggleDone = toggleDoneButton;
+      return `${toggleDone}<button class="primary swap-button" id="repair" type="button">Swap instance</button>`;
     }
 
     // A message about the last thing that happened: the result of a swap, a
@@ -3012,12 +3232,22 @@
       });
       bind("collapse-all", () => collapseAllGroups());
       bind("more-variants", () => {
+        if (state.activeBulkRepair) {
+          return;
+        }
         const item = activeItem();
         state.moreVariantsFor = item && state.moreVariantsFor !== item.id ? item.id : null;
         render();
       });
-      bind("repair", (event) => repairActive(event));
-      bind("cancel-swap", () => {
+      bind("repair", (event) => repairActive("one", event));
+      bind("repair-bulk", (event) => repairActive("bulk", event));
+      bind("cancel-swap", (event) => {
+        if (state.activeBulkRepair) {
+          return;
+        }
+        if (Boolean(event) && event.detail > 1) {
+          return;
+        }
         state.pendingSwap = null;
         render();
       });
@@ -3035,6 +3265,9 @@
     // Choosing a different replacement disarms a pending swap: the armed
     // button named the old one.
     function selectVariant(id) {
+      if (state.activeBulkRepair) {
+        return;
+      }
       if (state.selectedVariantId !== id) {
         state.selectedVariantId = id;
         state.pendingSwap = null;
@@ -3205,6 +3438,7 @@
       state.activeId = null;
       state.skippedNestedInstances = 0;
       state.pendingSwap = null;
+      state.activeBulkRepair = null;
       state.selectedVariantId = null;
       state.collapsedSubgroups = {};
       state.diagnosticsExpanded = false;
@@ -3240,6 +3474,9 @@
     }
 
     function activate(id, navigate) {
+      if (state.activeBulkRepair) {
+        return;
+      }
       // Going back to the occurrence that is already active (its row, or
       // "Go to layer") is navigation, not a new decision: the replacement the
       // user chose, and an armed swap, stay as they are.
@@ -3296,7 +3533,7 @@
     }
 
     function toggleDone(id) {
-      if (!id || state.repairedById[id]) {
+      if (state.activeBulkRepair || !id || state.repairedById[id]) {
         return;
       }
       const nowDone = !state.doneById[id];
@@ -3310,6 +3547,9 @@
       } else {
         state.keepNotDoneById[id] = true;
       }
+      if (state.pendingSwap && state.pendingSwap.mode === "bulk") {
+        state.pendingSwap = null;
+      }
       render();
       const item = state.findings.find((finding) => finding.id === id);
       if (item) {
@@ -3318,6 +3558,9 @@
     }
 
     function nextItem() {
+      if (state.activeBulkRepair) {
+        return;
+      }
       const item = activeItem();
       if (!item) {
         return;
@@ -3329,7 +3572,7 @@
     }
 
     function previousItem() {
-      if (!activeItem()) {
+      if (state.activeBulkRepair || !activeItem()) {
         return;
       }
       move("previous");
@@ -3453,24 +3696,52 @@
       return multiClick || Date.now() - state.pendingSwap.armedAt < ARM_SETTLE_MS;
     }
 
-    function repairActive(event) {
+    function repairActive(mode, event) {
       const item = activeItem();
       // One swap at a time: a second press while one is in flight does nothing.
-      if (!item || !state.selectedVariantId || state.swapRequestId) {
+      if (!item || !state.selectedVariantId || state.swapRequestId || state.activeBulkRepair) {
+        return;
+      }
+      const bulkTargets = mode === "bulk" ? bulkTargetsFor(item) : [];
+      if (mode === "bulk" && bulkTargets.length < 2) {
+        state.pendingSwap = null;
+        render();
         return;
       }
       const pending = state.pendingSwap
+        && state.pendingSwap.mode === mode
         && state.pendingSwap.nodeId === item.id
         && state.pendingSwap.variantId === state.selectedVariantId;
       if (!pending) {
-        state.pendingSwap = { nodeId: item.id, variantId: state.selectedVariantId, armedAt: Date.now() };
+        state.pendingSwap = { mode, nodeId: item.id, variantId: state.selectedVariantId, armedAt: Date.now() };
         render();
         return;
       }
       if (isPartOfArmingGesture(event)) {
         return;
       }
-      const requestId = String(Date.now());
+      const requestId = `${mode}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      if (mode === "bulk") {
+        const targetIds = bulkTargets.map((target) => target.id);
+        state.activeBulkRepair = {
+          requestId,
+          scanId: state.scanId,
+          componentId: state.selectedVariantId,
+          targetIds,
+          current: 0,
+          total: targetIds.length
+        };
+        parent.postMessage({
+          pluginMessage: {
+            type: "repair-occurrences",
+            requestId,
+            nodeIds: targetIds,
+            componentId: state.selectedVariantId
+          }
+        }, "*");
+        render();
+        return;
+      }
       // The swap stays armed until the answer arrives. If it fails, the
       // button still says "Confirm swap" and one press retries.
       state.swapRequestId = requestId;
@@ -3483,6 +3754,141 @@
         }
       }, "*");
       render();
+    }
+
+    function handleRepairProgress(payload) {
+      if (!state.activeBulkRepair || !payload || payload.requestId !== state.activeBulkRepair.requestId) {
+        return;
+      }
+      if (currentScreen() !== "workspace" || state.scanId !== state.activeBulkRepair.scanId) {
+        return;
+      }
+      state.activeBulkRepair.current = payload.current;
+      state.activeBulkRepair.total = payload.total;
+      const bulkButton = document.getElementById("repair-bulk");
+      if (bulkButton) {
+        bulkButton.textContent = `Applying ${formatCount(payload.current)} of ${formatCount(payload.total)}…`;
+      }
+    }
+
+    function bulkSummaryNotice(counts) {
+      const {
+        resolvedCount,
+        refusedHealthyCount,
+        stillMissingCount,
+        unverifiedCount,
+        errorCount
+      } = counts;
+
+      if (resolvedCount > 0 && refusedHealthyCount === 0 && stillMissingCount === 0 && unverifiedCount === 0 && errorCount === 0) {
+        return {
+          text: `Swapped ${formatCount(resolvedCount)} occurrence${resolvedCount === 1 ? "" : "s"}. Use Cmd+Z to undo.`,
+          tone: "info"
+        };
+      }
+
+      const parts = [];
+      if (resolvedCount > 0) {
+        parts.push(`${formatCount(resolvedCount)} swapped`);
+      }
+      if (refusedHealthyCount > 0) {
+        parts.push(`${formatCount(refusedHealthyCount)} already healthy (skipped)`);
+      }
+      if (stillMissingCount > 0) {
+        parts.push(`${formatCount(stillMissingCount)} still missing a variant`);
+      }
+      if (unverifiedCount > 0) {
+        parts.push(`${formatCount(unverifiedCount)} could not be re-checked`);
+      }
+      if (errorCount > 0) {
+        parts.push(`${formatCount(errorCount)} failed`);
+      }
+
+      const sentence = parts.length > 0 ? parts.join(", ") : "No occurrences swapped";
+      const hasIssues = stillMissingCount > 0 || unverifiedCount > 0 || errorCount > 0;
+      const suffix = hasIssues
+        ? ". Check the highlighted occurrence."
+        : (resolvedCount > 0 ? ". Use Cmd+Z to undo." : ".");
+      const tone = errorCount > 0
+        ? "danger"
+        : (stillMissingCount > 0 || unverifiedCount > 0 ? "warning" : "info");
+      return {
+        text: `${sentence}${suffix}`,
+        tone
+      };
+    }
+
+    function handleBulkRepairResult(payload) {
+      const active = state.activeBulkRepair;
+      state.activeBulkRepair = null;
+      if (!active || !payload || payload.requestId !== active.requestId) {
+        return;
+      }
+      if (state.pendingSwap && state.pendingSwap.mode === "bulk") {
+        state.pendingSwap = null;
+      }
+      // Late answer after leaving the workspace (for instance via Scan options)
+      // or starting another scan must leave the current screen untouched.
+      if (currentScreen() !== "workspace" || state.scanId !== active.scanId) {
+        return;
+      }
+      if (!payload.ok) {
+        reportStatus(`Bulk swap failed: ${payload.error}`, "danger");
+        render();
+        return;
+      }
+
+      for (const nodeId of active.targetIds) {
+        dropChecksSentBefore(nodeId);
+      }
+
+      const outcome = PanelLogic.applyBulkRepairResults(
+        state.findings,
+        {
+          repairedById: state.repairedById,
+          doneById: state.doneById,
+          checkDoneById: state.checkDoneById,
+          keepNotDoneById: state.keepNotDoneById
+        },
+        payload.results,
+        payload.componentId
+      );
+      state.findings = outcome.findings;
+      state.repairedById = outcome.repairedById;
+      state.doneById = outcome.doneById;
+      state.checkDoneById = outcome.checkDoneById;
+      state.keepNotDoneById = outcome.keepNotDoneById;
+
+      const { counts, reviewIds } = outcome;
+      let navigated = false;
+      if (reviewIds.length > 0) {
+        state.activeId = reviewIds[0];
+        requestGoTo(reviewIds[0]);
+        queueCheck(reviewIds[0]);
+        selectSuggestedVariantForActive();
+        navigated = true;
+      } else {
+        const anchorId = state.activeId || active.targetIds[active.targetIds.length - 1];
+        const nextId = nextUnresolvedIdAfter(anchorId);
+        if (nextId) {
+          state.activeId = nextId;
+          requestGoTo(nextId);
+          queueCheck(nextId);
+          selectSuggestedVariantForActive();
+          navigated = true;
+        } else if (state.activeId && !state.repairedById[state.activeId] && state.doneById[state.activeId]) {
+          state.activeId = null;
+        }
+      }
+
+      const notice = bulkSummaryNotice(counts);
+      if (navigated) {
+        holdStatus(notice.text, notice.tone);
+      } else {
+        reportStatus(notice.text, notice.tone);
+      }
+      expandActiveContainers();
+      render({ revealActive: navigated });
     }
 
     function handleRepairResult(payload) {

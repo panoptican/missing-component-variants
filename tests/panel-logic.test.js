@@ -193,3 +193,102 @@ test("an occurrence with no sibling variants has empty tiers", () => {
   assert.deepEqual(tierIds(PanelLogic.tierCandidates([], {}, null)), { top: [], rest: [], folded: false });
   assert.deepEqual(tierIds(PanelLogic.tierCandidates(undefined, undefined, null)), { top: [], rest: [], folded: false });
 });
+
+function bulkFinding(id, setName, rawOrphanName, chips) {
+  return {
+    id,
+    name: id,
+    rawOrphanName,
+    componentSet: { id: `set:${setName}`, name: setName },
+    missingVariantChips: chips,
+    siblingVariants: [
+      { id: "v1", name: "Size=sm, Mode=Desktop" },
+      { id: "v2", name: "Size=md, Mode=Desktop" }
+    ]
+  };
+}
+
+test("bulkSwapSignature and bulkSwapSet isolate matching broken occurrences and skip done rows", () => {
+  const a1 = bulkFinding("a1", "Brand Heading", "Brand Heading/sm/Desktop", [
+    { name: "Type", value: "Heading", status: "missing-value" },
+    { name: "Size", value: "sm", status: "ok" }
+  ]);
+  const a2 = bulkFinding("a2", "Brand Heading", "Brand Heading/sm/Desktop", [
+    { name: "Type", value: "Heading", status: "missing-value" },
+    { name: "Size", value: "sm", status: "ok" }
+  ]);
+  const b1 = bulkFinding("b1", "Brand Heading", "Brand Heading/md/Desktop", [
+    { name: "Type", value: "Heading", status: "missing-value" },
+    { name: "Size", value: "md", status: "ok" }
+  ]);
+  const findings = [a1, a2, b1];
+
+  assert.equal(PanelLogic.bulkSwapSignature(a1), PanelLogic.bulkSwapSignature(a2));
+  assert.notEqual(PanelLogic.bulkSwapSignature(a1), PanelLogic.bulkSwapSignature(b1));
+  assert.deepEqual(PanelLogic.bulkSwapSet(findings, {}, a1).map((f) => f.id), ["a1", "a2"]);
+  assert.deepEqual(PanelLogic.bulkSwapSet(findings, { a1: true }, a1).map((f) => f.id), ["a2"]);
+  assert.deepEqual(PanelLogic.bulkSwapSet(findings, { a1: true, a2: true }, a1), []);
+});
+
+test("distinguishingRowChips shows differing properties (even surviving ones) only when 2+ bulk sets exist", () => {
+  const sm1 = bulkFinding("sm1", "Text", "Text/Brand/sm", [
+    { name: "Type", value: "Brand", status: "missing-value" },
+    { name: "Size", value: "sm", status: "ok" }
+  ]);
+  const sm2 = bulkFinding("sm2", "Text", "Text/Brand/sm", [
+    { name: "Type", value: "Brand", status: "missing-value" },
+    { name: "Size", value: "sm", status: "ok" }
+  ]);
+  const md1 = bulkFinding("md1", "Text", "Text/Brand/md", [
+    { name: "Type", value: "Brand", status: "missing-value" },
+    { name: "Size", value: "md", status: "ok" }
+  ]);
+
+  assert.equal(PanelLogic.distinguishingRowChips(sm1, [sm1, sm2]), null);
+  assert.deepEqual(
+    plain(PanelLogic.distinguishingRowChips(sm1, [sm1, sm2, md1])).map((c) => `${c.name}=${c.value}:${c.status}`),
+    ["Size=sm:ok"]
+  );
+  assert.deepEqual(
+    plain(PanelLogic.distinguishingRowChips(md1, [sm1, sm2, md1])).map((c) => `${c.name}=${c.value}:${c.status}`),
+    ["Size=md:ok"]
+  );
+});
+
+test("applyBulkRepairResults keeps repaired rows, ticks off healthy refusals, and queues errors for review", () => {
+  const findings = [
+    bulkFinding("n1", "Badge", "Badge/sm/Pill", []),
+    bulkFinding("n2", "Badge", "Badge/sm/Pill", []),
+    bulkFinding("n3", "Badge", "Badge/sm/Pill", []),
+    bulkFinding("n4", "Badge", "Badge/sm/Pill", [])
+  ];
+  findings[1].stillDetected = true;
+
+  const outcome = PanelLogic.applyBulkRepairResults(
+    findings,
+    { repairedById: {}, doneById: {}, checkDoneById: {}, keepNotDoneById: {} },
+    [
+      { nodeId: "n1", ok: true, stillMissingVariant: false, unverified: false },
+      { nodeId: "n2", ok: false, refused: true, classification: "healthy-or-nonvariant-instance" },
+      { nodeId: "n3", ok: true, stillMissingVariant: true, unverified: false },
+      { nodeId: "n4", ok: false, error: "Deleted" }
+    ],
+    "v1"
+  );
+
+  assert.deepEqual(plain(outcome.repairedById), { n1: { variantName: "Size=sm, Mode=Desktop" } });
+  assert.equal(outcome.doneById.n1, true);
+  assert.equal(outcome.doneById.n2, true);
+  assert.equal(outcome.checkDoneById.n2, true);
+  assert.equal(outcome.findings[1].stillDetected, false);
+  assert.equal(outcome.doneById.n3, undefined);
+  assert.equal(outcome.doneById.n4, undefined);
+  assert.deepEqual(plain(outcome.reviewIds), ["n3", "n4"]);
+  assert.deepEqual(plain(outcome.counts), {
+    resolvedCount: 1,
+    refusedHealthyCount: 1,
+    stillMissingCount: 1,
+    unverifiedCount: 0,
+    errorCount: 1
+  });
+});

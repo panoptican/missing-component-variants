@@ -10,8 +10,11 @@ const {
   orphanNameSplits,
   pickOrphanSplit,
   reconstructMissingVariant,
+  repairInstanceWithComponent,
+  runBulkRepair,
   scoreClosestVariant,
-  sortOccurrences
+  sortOccurrences,
+  summarizeRepairResults
 } = require("../code.js");
 
 const uiSource = fs.readFileSync(path.join(__dirname, "../ui.html"), "utf8");
@@ -464,3 +467,146 @@ function variant(id, properties, documentOrder) {
     documentOrder
   };
 }
+
+test("runBulkRepair batches undo steps around actual swaps and emits sequential progress", async () => {
+  const events = [];
+  const state = {
+    a: { id: "a", type: "INSTANCE", classification: "missing-variant" },
+    b: { id: "b", type: "INSTANCE", classification: "missing-variant" },
+    c: { id: "c", type: "INSTANCE", classification: "missing-variant" }
+  };
+  const replacement = { id: "v1", type: "COMPONENT" };
+
+  const results = await runBulkRepair(["a", "b", "c"], replacement, {
+    getNodeByIdAsync: async (id) => state[id],
+    classify: async (node) => ({
+      classification: node.classification,
+      repairable: node.classification === "missing-variant"
+    }),
+    swap: (node, component) => {
+      events.push(["swap", node.id, component.id]);
+      node.classification = "healthy-or-nonvariant-instance";
+    },
+    commitUndo: () => events.push(["commit-undo"]),
+    reportProgress: (payload) => events.push(["progress", payload.current, payload.total, payload.nodeId]),
+    yieldToUi: async () => events.push(["yield"])
+  });
+
+  assert.equal(results.length, 3);
+  assert.ok(results.every((r) => r.ok && !r.stillMissingVariant && !r.unverified));
+  assert.deepEqual(events, [
+    ["progress", 1, 3, "a"],
+    ["yield"],
+    ["commit-undo"],
+    ["swap", "a", "v1"],
+    ["progress", 2, 3, "b"],
+    ["yield"],
+    ["swap", "b", "v1"],
+    ["progress", 3, 3, "c"],
+    ["yield"],
+    ["swap", "c", "v1"],
+    ["commit-undo"]
+  ]);
+});
+
+test("runBulkRepair emits zero undo commits when no swaps occur and continues past failures", async () => {
+  const undoCalls = [];
+  const missingNode = { id: "n1", type: "INSTANCE", before: "missing-variant", swapThrows: true };
+  const healthyNode = { id: "n2", type: "INSTANCE", before: "healthy-or-nonvariant-instance" };
+
+  const emptyResults = await runBulkRepair([], { id: "v1", type: "COMPONENT" }, {
+    getNodeByIdAsync: async () => null,
+    classify: async () => ({ classification: "healthy-or-nonvariant-instance" }),
+    swap: () => {},
+    commitUndo: () => undoCalls.push("undo")
+  });
+  assert.deepEqual(emptyResults, []);
+  assert.deepEqual(undoCalls, []);
+
+  const nodes = { n1: missingNode, n2: healthyNode };
+  const noSwapResults = await runBulkRepair(["n1", "n2", "n-deleted"], { id: "v1", type: "COMPONENT" }, {
+    getNodeByIdAsync: async (id) => nodes[id] || null,
+    classify: async (node) => ({
+      classification: node.before,
+      repairable: node.before === "missing-variant"
+    }),
+    swap: (node) => {
+      if (node.swapThrows) {
+        throw new Error("Swap blocked");
+      }
+    },
+    commitUndo: () => undoCalls.push("undo")
+  });
+  assert.equal(undoCalls.length, 1, "pre-swap commit runs once before swap attempt, with no post-batch commit when swap throws");
+  assert.equal(noSwapResults.length, 3);
+  assert.equal(noSwapResults[0].ok, false);
+  assert.equal(noSwapResults[1].refused, true);
+  assert.equal(noSwapResults[2].ok, false);
+
+  const healthyOnlyUndo = [];
+  await runBulkRepair(["n2", "n-deleted"], { id: "v1", type: "COMPONENT" }, {
+    getNodeByIdAsync: async (id) => nodes[id] || null,
+    classify: async (node) => ({ classification: node.before }),
+    swap: () => {},
+    commitUndo: () => healthyOnlyUndo.push("undo")
+  });
+  assert.deepEqual(healthyOnlyUndo, [], "all-refused or missing runs never emit empty undo steps");
+});
+
+test("repairInstanceWithComponent preserves post-swap still-missing and unverified flags", async () => {
+  const stillMissing = { id: "s1", type: "INSTANCE" };
+  let phase = "before";
+  const r1 = await repairInstanceWithComponent("s1", { id: "v1", type: "COMPONENT" }, {
+    getNodeByIdAsync: async () => stillMissing,
+    classify: async () => ({ classification: "missing-variant", repairable: true }),
+    swap: () => {
+      phase = "after";
+    }
+  });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.stillMissingVariant, true);
+
+  phase = "before";
+  const r2 = await repairInstanceWithComponent("s1", { id: "v1", type: "COMPONENT" }, {
+    getNodeByIdAsync: async () => stillMissing,
+    classify: async () => {
+      if (phase === "before") {
+        return { classification: "missing-variant", repairable: true };
+      }
+      throw new Error("Post-check read failed");
+    },
+    swap: () => {
+      phase = "after";
+    }
+  });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.unverified, true);
+});
+
+test("summarizeRepairResults categorizes every bulk outcome accurately", () => {
+  const summary = summarizeRepairResults([
+    { nodeId: "1", ok: true, stillMissingVariant: false, unverified: false },
+    { nodeId: "2", ok: false, refused: true, classification: "healthy-or-nonvariant-instance" },
+    { nodeId: "3", ok: true, stillMissingVariant: true, unverified: false },
+    { nodeId: "4", ok: true, stillMissingVariant: false, unverified: true },
+    { nodeId: "5", ok: false, error: "Boom" },
+    { nodeId: "6", ok: false, refused: true, classification: "missing-main-component" }
+  ]);
+  assert.deepEqual(summary, {
+    total: 6,
+    resolvedCount: 1,
+    refusedHealthyCount: 1,
+    stillMissingCount: 1,
+    unverifiedCount: 1,
+    errorCount: 2
+  });
+});
+
+test("ui defines bulk swap messaging and two-step confirmation buttons", () => {
+  assert.match(uiSource, /type: "repair-occurrences"/);
+  assert.match(uiSource, /message\.type === "repair-progress"/);
+  assert.match(uiSource, /message\.type === "repair-occurrences-result"/);
+  assert.match(uiSource, /Swap all \$\{formatCount\(bulkCount\)\}/);
+  assert.match(uiSource, /Swap this one/);
+  assert.match(uiSource, /Confirm swap of \$\{formatCount\(bulkCount\)\}/);
+});
