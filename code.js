@@ -1,7 +1,8 @@
 const PLUGIN_SIZE = { width: 800, height: 480 };
 const MIN_PLUGIN_SIZE = { width: 520, height: 360 };
-const MAX_PLUGIN_SIZE = { width: 1200, height: 900 };
+const MAX_PLUGIN_SIZE = { width: 1200, height: 1200 };
 const SCAN_BATCH_SIZE = 20;
+const MAX_PREVIEW_EXPORT_EDGE = 800;
 const MEANINGFUL_PARENT_TYPES = new Set(["FRAME", "SECTION", "COMPONENT", "COMPONENT_SET", "PAGE"]);
 // Diagnostic reasons are shown to designers in the excluded-instances table,
 // so they are written in plain language, not as internal codes.
@@ -13,17 +14,20 @@ let activeScan = null;
 // so a rescan cannot read the selection again; it reuses these roots.
 let lastSelectionRootIds = null;
 let lastGoToNodeId = null;
-// The page the most recent "Current page" scan covered. The user can move to
-// another page while results are showing; a rescan still means this one.
+// The page the most recent "Current page" scan covered, and the page last
+// seen by the main thread so same-page navigation does not fire page-changed.
 let lastScannedPageId = null;
+let lastObservedPageId = null;
 
 if (typeof figma !== "undefined") {
   figma.showUI(__html__, { width: PLUGIN_SIZE.width, height: PLUGIN_SIZE.height, themeColors: true });
+  lastObservedPageId = figma.currentPage ? figma.currentPage.id : null;
 
   // Scan options shows how many layers are selected and disables "Selection"
-  // when none are. Keep that current while the panel is open.
+  // when none are. Switching pages also notifies the panel so a Current page
+  // workspace can automatically scan the newly selected page.
   figma.on("selectionchange", postSelectionState);
-  figma.on("currentpagechange", postSelectionState);
+  figma.on("currentpagechange", handleCurrentPageChange);
 
   figma.ui.onmessage = async (message) => {
     if (message.type === "ui-ready") {
@@ -74,6 +78,11 @@ if (typeof figma !== "undefined") {
       await repairOccurrences(message.requestId, message.nodeIds, message.componentId);
       return;
     }
+
+    if (message.type === "preview-variant") {
+      await previewVariant(message.requestId, message.componentId);
+      return;
+    }
   };
 }
 
@@ -108,6 +117,7 @@ function isDividerPage(page) {
 
 async function postLaunchState() {
   await figma.loadAllPagesAsync();
+  lastObservedPageId = figma.currentPage ? figma.currentPage.id : null;
   figma.ui.postMessage({
     type: "launch-state",
     payload: {
@@ -131,7 +141,26 @@ function postSelectionState() {
   });
 }
 
+function handleCurrentPageChange() {
+  postSelectionState();
+  const nextPage = figma.currentPage;
+  if (!nextPage || nextPage.id === lastObservedPageId) {
+    return;
+  }
+  lastObservedPageId = nextPage.id;
+  figma.ui.postMessage({
+    type: "page-changed",
+    payload: {
+      pageId: nextPage.id,
+      pageName: nextPage.name
+    }
+  });
+}
+
 function startScan(payload) {
+  if (activeScan) {
+    activeScan.canceled = true;
+  }
   const scan = {
     // The panel names each scan it asks for and listens only to that one. It
     // also refuses to start a scan while one is running, so "one scan at a
@@ -1341,6 +1370,71 @@ async function repairOccurrences(requestId, nodeIds, componentId) {
   }
 }
 
+function buildPreviewExportSettings(width, height) {
+  const safeWidth = Number(width) || 0;
+  const safeHeight = Number(height) || 0;
+  const maxEdge = Math.max(safeWidth, safeHeight);
+  if (maxEdge > 0 && maxEdge * 2 > MAX_PREVIEW_EXPORT_EDGE) {
+    return {
+      format: "PNG",
+      constraint: {
+        type: safeWidth >= safeHeight ? "WIDTH" : "HEIGHT",
+        value: MAX_PREVIEW_EXPORT_EDGE
+      }
+    };
+  }
+  return {
+    format: "PNG",
+    constraint: {
+      type: "SCALE",
+      value: 2
+    }
+  };
+}
+
+async function inspectVariantPreview(componentId, getNodeById) {
+  if (!componentId) {
+    return { ok: false, error: "No replacement variant selected." };
+  }
+  const node = await getNodeById(componentId);
+  if (!node || node.removed || node.type !== "COMPONENT") {
+    return { ok: false, error: "Replacement variant component could not be found." };
+  }
+  if (typeof node.exportAsync !== "function") {
+    return { ok: false, error: "Preview export is unavailable for this component." };
+  }
+  const width = Math.round(Number(node.width) || 0);
+  const height = Math.round(Number(node.height) || 0);
+  const settings = buildPreviewExportSettings(width, height);
+  const bytes = await node.exportAsync(settings);
+  return {
+    ok: true,
+    bytes,
+    width,
+    height
+  };
+}
+
+async function previewVariant(requestId, componentId) {
+  try {
+    const result = await inspectVariantPreview(componentId, (id) => figma.getNodeByIdAsync(id));
+    figma.ui.postMessage({
+      type: "variant-preview-result",
+      payload: Object.assign({ requestId, componentId }, result)
+    });
+  } catch (error) {
+    figma.ui.postMessage({
+      type: "variant-preview-result",
+      payload: {
+        requestId,
+        componentId,
+        ok: false,
+        error: formatError(error)
+      }
+    });
+  }
+}
+
 // Figma does not commit a plugin's changes to undo history by default: its
 // documentation shows one undo taking back two uncommitted plugin actions.
 // Committing after each swap (or once around a bulk swap batch) makes that
@@ -1424,6 +1518,8 @@ function formatError(error) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    buildPreviewExportSettings,
+    inspectVariantPreview,
     isComponentSetError,
     isOrphanVariantComponent,
     isVirtualInstanceOverrideNode,

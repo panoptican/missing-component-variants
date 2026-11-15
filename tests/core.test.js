@@ -4,6 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const {
+  buildPreviewExportSettings,
+  inspectVariantPreview,
   isComponentSetError,
   isOrphanVariantComponent,
   isVirtualInstanceOverrideNode,
@@ -246,14 +248,14 @@ test("the suggestion's explanation counts only properties the current variants h
   assert.deepEqual(suggestion.matchesByVariantId, { primary: 0, secondary: 0 });
 });
 
-test("repair workflow UI requires explicit confirmation and handles post-swap reinspection", () => {
-  // Explicit confirmation is enforced via an inline two-step pendingSwap state
-  // rather than window.confirm so the prompt lives inside the plugin chrome.
+test("repair workflow UI swaps single occurrences on one click, confirms bulk swaps, and handles post-swap reinspection", () => {
+  // Bulk confirmation uses an inline two-step pendingSwap state rather than
+  // window.confirm, while single-occurrence swaps execute immediately.
   assert.doesNotMatch(uiSource, /window\.confirm/);
+  assert.doesNotMatch(uiSource, />Confirm swap<\/button>/);
   assert.match(uiSource, /state\.pendingSwap/);
-  // Two presses: "Swap instance" arms it, "Confirm swap" applies it.
   assert.match(uiSource, />Swap instance<\/button>/);
-  assert.match(uiSource, />Confirm swap<\/button>/);
+  assert.match(uiSource, /Confirm swap of \$\{formatCount\(bulkCount\)\}/);
   assert.match(uiSource, /id="cancel-swap"/);
   assert.match(uiSource, /type: "repair-occurrence"/);
   assert.match(uiSource, /type === "repair-result"/);
@@ -384,15 +386,17 @@ test("launch screen removes redundant chrome and gives the page picker room", ()
   assert.match(uiSource, /\.launch-footer \{[^}]*margin-top: auto;/);
   assert.match(uiSource, /align-content: start;/);
   assert.match(uiSource, /requestLaunchResize/);
+  assert.match(uiSource, /requestWorkspaceResize/);
   assert.match(uiSource, /windowSize\.launchHeight/);
   assert.match(uiSource, /minHeight: 360/);
   assert.match(uiSource, /launchWidth: 800/);
   assert.match(uiSource, /launchHeight: 480/);
   assert.match(uiSource, /defaultWidth: 800/);
-  assert.match(uiSource, /defaultHeight: 480/);
+  assert.match(uiSource, /defaultHeight: 960/);
   assert.match(uiSource, /launchScanSummary/);
   assert.match(codeSource, /PLUGIN_SIZE = \{ width: 800, height: 480 \}/);
   assert.match(codeSource, /MIN_PLUGIN_SIZE = \{ width: 520, height: 360 \}/);
+  assert.match(codeSource, /MAX_PLUGIN_SIZE = \{ width: 1200, height: 1200 \}/);
 });
 
 test("startup shows only a dedicated loading screen before launch state arrives", () => {
@@ -609,4 +613,66 @@ test("ui defines bulk swap messaging and two-step confirmation buttons", () => {
   assert.match(uiSource, /Swap all \$\{formatCount\(bulkCount\)\}/);
   assert.match(uiSource, /Swap this one/);
   assert.match(uiSource, /Confirm swap of \$\{formatCount\(bulkCount\)\}/);
+});
+
+test("buildPreviewExportSettings uses 2x PNG for standard components and clamps oversized edges to 800px", () => {
+  assert.deepEqual(buildPreviewExportSettings(88, 32), {
+    format: "PNG",
+    constraint: { type: "SCALE", value: 2 }
+  });
+  assert.deepEqual(buildPreviewExportSettings(400, 240), {
+    format: "PNG",
+    constraint: { type: "SCALE", value: 2 }
+  });
+  assert.deepEqual(buildPreviewExportSettings(1440, 80), {
+    format: "PNG",
+    constraint: { type: "WIDTH", value: 800 }
+  });
+  assert.deepEqual(buildPreviewExportSettings(280, 960), {
+    format: "PNG",
+    constraint: { type: "HEIGHT", value: 800 }
+  });
+});
+
+test("inspectVariantPreview exports valid COMPONENT nodes and rejects missing or non-component nodes", async () => {
+  assert.deepEqual(await inspectVariantPreview("", async () => null), {
+    ok: false,
+    error: "No replacement variant selected."
+  });
+  assert.deepEqual(await inspectVariantPreview("missing", async () => null), {
+    ok: false,
+    error: "Replacement variant component could not be found."
+  });
+  assert.deepEqual(await inspectVariantPreview("frame-1", async () => ({ id: "frame-1", type: "FRAME" })), {
+    ok: false,
+    error: "Replacement variant component could not be found."
+  });
+
+  let usedSettings = null;
+  const result = await inspectVariantPreview("comp-1", async () => ({
+    id: "comp-1",
+    type: "COMPONENT",
+    width: 96.4,
+    height: 35.8,
+    exportAsync: async (settings) => {
+      usedSettings = settings;
+      return new Uint8Array([137, 80, 78, 71]);
+    }
+  }));
+  assert.equal(result.ok, true);
+  assert.equal(result.width, 96);
+  assert.equal(result.height, 36);
+  assert.deepEqual(Array.from(result.bytes), [137, 80, 78, 71]);
+  assert.deepEqual(usedSettings, {
+    format: "PNG",
+    constraint: { type: "SCALE", value: 2 }
+  });
+});
+
+test("ui defines offline variant preview caching, URL cleanup, and reduced-motion skeleton styles", () => {
+  assert.match(uiSource, /type: "preview-variant"/);
+  assert.match(uiSource, /message\.type === "variant-preview-result"/);
+  assert.match(uiSource, /URL\.revokeObjectURL/);
+  assert.match(uiSource, /id="variant-preview-slot"/);
+  assert.match(uiSource, /prefers-reduced-motion: reduce/);
 });

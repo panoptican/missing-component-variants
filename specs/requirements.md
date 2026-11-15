@@ -1,6 +1,6 @@
 # Missing Component Variants plugin requirements
 
-Last brought in line with the plugin as built on 13 November 2026 (including the redesigned workspace). Where the plugin deliberately departs from the first version of this document, the text below describes the plugin, and [Decisions since the first version](#decisions-since-the-first-version) says what changed and when.
+Last brought in line with the plugin as built on 15 November 2026 (including the redesigned workspace, scoped bulk swap, automatic page-switch rescanning for Current page scope, and selected replacement variant preview). Where the plugin deliberately departs from the first version of this document, the text below describes the plugin, and [Decisions since the first version](#decisions-since-the-first-version) says what changed and when.
 
 ## Purpose
 
@@ -143,7 +143,7 @@ Groups and auto-layout wrappers can be skipped unless there is no better parent.
 
 ## Main UI
 
-The plugin opens at `800 by 480` across scan options and the workspace so transitioning into results does not jump the panel. It is user-resizable between `520 by 360` and `1200 by 900` via the resize grip, and remembers user resizing during the session.
+The plugin opens compact at `800 by 480` on scan options (and while scanning from scan options), then expands vertically to `800 by 960` when loading the swap workspace so the comparison table and visual preview fit comfortably (returning to `800 by 480` if the user navigates back to scan options). It is user-resizable between `520 by 360` and `1200 by 1200` via the resize grip, and remembers user resizing during the session.
 
 The primary workspace layout is two-pane with a draggable and keyboard-adjustable splitter:
 
@@ -201,7 +201,9 @@ During scanning, show Cancel.
 
 After scan completion, show Rescan.
 
-Rescan should repeat the scan before it, covering the same selection, page, or pages, while preserving same-session done state for matching node ids where possible.
+Rescan should repeat the scan before it, covering the same selection, active page, or chosen pages, while preserving same-session done state for matching node ids where possible.
+
+When a scan was started with `Current page` scope, switching pages in Figma while the scan or workspace is open automatically scans the newly active page (deferring until any in-flight single or bulk swap settles, and ignoring `Selection`, `Whole file`, `Scan options`, and same-page navigation). What a deferred swap came to is not lost with the old list: its message names the page it happened on and is shown with the new page's results, for example `Repair failed on "WIP": …` or `On "WIP": 2 swapped, 1 failed. Go back to that page to check.`
 
 If a node the user marked done still appears broken after rescan, keep it done but indicate that it is still detected so the user can reconsider.
 
@@ -217,7 +219,9 @@ Scoped bulk swap (`Swap all N` when 2 or more unresolved occurrences share the s
 
 The deleted variant and replacement candidates share one unified comparison table with a column for each current variant property (plus `Deleted value` columns for unplaced values). The reference row marks only gone, missing, guessed (`Best guess`), or ambiguous (`Unclear`) values; each candidate row highlights changed values, carries its raw variant name as tooltip, and marks the top match with `Suggested`. Lower-tier candidates are folded behind an expander when more than 6 variants exist.
 
-The plugin can suggest a closest valid variant, but must require explicit confirmation before applying it (`Swap instance`, then `Confirm swap` or `Cancel`).
+Below the `Replace with` table inside `.details-body`, a compact `Preview` stage lazily exports and renders a `@2x` PNG visual preview of the currently selected replacement variant component (clamped to an `800px` max edge for oversized components, cached per `componentId` via `Blob` object URLs with zero network access, and updated in place so keyboard focus, scroll position, and armed swap states remain intact).
+
+The plugin can suggest a closest valid variant. Single-occurrence swaps (`Swap instance` or `Swap this one`) apply immediately on one click since a single swap is directly reversible with `Cmd+Z`, while bulk swaps (`Swap all N`) require a second click to confirm (`Confirm swap of N` or `Cancel`).
 
 - A variant that matches none of the deleted variant's values is not suggested.
 - The suggestion is chosen for the user only when every value of the deleted variant sits under a property that still has it, and position was not contradicted. If some values are gone, could not be placed, or were paired against their position, the closest variant is marked `Suggested` as a hint, the choice is left empty, and a note explains why.
@@ -302,3 +306,6 @@ Decided across May and November 2026:
 - **Repaired occurrences stay in the list** (issue 39), so group progress counts them and a finished queue does not read as empty.
 - **The panel re-inspects an occurrence when the user goes to it and before a swap** (issue 40), and does not listen for document changes. After a swap the canvas still moves to the next occurrence.
 - **Scoped bulk swap ported onto the UI3 workspace** (issue 61). When 2 or more unresolved occurrences belong to the exact same bulk swap set, the footer offers secondary `Swap this one` and primary `Swap all N` (`Confirm swap of N`) while showing progress (`Applying k of N…`), locking mid-run navigation and edits, framing the entire batch in one `Cmd+Z` undo step, skipping rows marked done or already healthy, continuing past failures, and surfacing differing property chips on queue rows whenever a component-set group contains 2 or more bulk sets.
+- **Automatic rescan when switching pages after a Current page scan** (issue 64). While a `Current page` scan or workspace is open, switching pages in Figma automatically cancels any superseded scan of the previous page (or waits for an in-flight swap to finish without pulling the canvas back) and scans the newly active page, while `Selection` and `Whole file` scopes remain pinned to their chosen targets.
+- **Visual preview for the selected replacement variant** (issue 65). Below the `Replace with` table in `.details-body`, the panel renders a lazy offline `@2x` PNG preview (bounded at `800px` max edge for oversized components) of whichever replacement variant is currently selected, showing component `W × H` dimensions over a theme-aware transparency stage, caching per `componentId` with `URL.revokeObjectURL` cleanup across scans, and updating `#variant-preview-slot` in place so focus, scroll, and armed swaps are never disrupted. To fit the comparison table and preview comfortably without making `Scan options` oversized, `Scan options` starts compact at `800 by 480` while entering the swap workspace expands the default window height to `800 by 960` (with `1200 by 1200` maximum resize bounds) until the user resizes manually.
+- **Immediate single swap vs confirmed bulk swap** (issue 68). Single-occurrence swaps (`Swap instance` on singletons and `Swap this one` on bulk sets) execute immediately on one press (ignoring trailing double-click events so advancing the queue does not swap a second instance under the cursor), while `Swap all N` retains two-step confirmation (`Confirm swap of N` and `Cancel`) with the `400ms` arming guard.

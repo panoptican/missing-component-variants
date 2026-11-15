@@ -1093,6 +1093,95 @@
       color: var(--figma-color-text-danger);
     }
 
+    .variant-preview {
+      display: grid;
+      gap: var(--space-4);
+      min-width: 0;
+    }
+
+    .variant-preview-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--space-8);
+      padding: 0 var(--space-8);
+      color: var(--figma-color-text-secondary);
+    }
+
+    .variant-preview-meta {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .variant-preview-stage {
+      --checker-cell: color-mix(in srgb, var(--figma-color-bg-tertiary) 45%, transparent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 56px;
+      border: 1px solid var(--figma-color-border);
+      border-radius: var(--border-radius-6);
+      padding: var(--space-8) var(--space-12);
+      background-color: var(--figma-color-bg-secondary);
+      background-image:
+        linear-gradient(45deg, var(--checker-cell) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--checker-cell) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--checker-cell) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--checker-cell) 75%);
+      background-size: 12px 12px;
+      background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+      overflow: hidden;
+    }
+
+    .variant-preview-stage.is-empty,
+    .variant-preview-stage.is-loading {
+      background-image: none;
+    }
+
+    .variant-preview-stage.is-empty {
+      min-height: 44px;
+      padding: var(--space-8) var(--space-12);
+    }
+
+    .variant-preview-image {
+      display: block;
+      width: var(--preview-width, auto);
+      max-width: 100%;
+      max-height: 180px;
+      height: auto;
+      object-fit: contain;
+    }
+
+    .variant-preview-empty {
+      color: var(--figma-color-text-secondary);
+      text-align: center;
+      text-wrap: pretty;
+    }
+
+    .variant-preview-skeleton {
+      width: min(120px, 60%);
+      height: 32px;
+      border-radius: var(--border-radius-4);
+      background: var(--figma-color-bg-tertiary);
+      animation: preview-pulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes preview-pulse {
+      0%, 100% {
+        opacity: 0.45;
+      }
+      50% {
+        opacity: 0.9;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .variant-preview-skeleton {
+        animation: none;
+        opacity: 0.7;
+      }
+    }
+
     .raw-orphan {
       padding: 0 var(--space-8);
       color: var(--figma-color-text-secondary);
@@ -1603,15 +1692,15 @@
     const windowSize = {
       minWidth: 520,
       minHeight: 360,
-      // One size for every screen, so the panel does not jump as the user
-      // moves from scan options to the page list to the workspace.
+      // Scan options starts compact; entering the swap workspace doubles the
+      // default height so the comparison table and preview fit comfortably.
       launchWidth: 800,
       launchHeight: 480,
       defaultWidth: 800,
-      defaultHeight: 480,
+      defaultHeight: 960,
       maxWidth: 1200,
-      maxHeight: 900,
-      width: window.innerWidth || 720,
+      maxHeight: 1200,
+      width: window.innerWidth || 800,
       height: window.innerHeight || 480,
       // Set once the user resizes the panel with the grip. From then on the
       // size is theirs, and the plugin stops resizing the panel itself.
@@ -1622,6 +1711,11 @@
       launch: null,
       scope: "current-page",
       selectedPageIds: new Set(),
+      scannedPageId: null,
+      pendingPageSwitchScan: false,
+      // What a swap on the page the user has left came to. It is shown once
+      // the scan of the page they switched to has something on screen.
+      carriedNotice: null,
       scanStatus: "idle",
       scanId: 0,
       // What the last scan left to say on scan options: a failure, for example.
@@ -1647,6 +1741,10 @@
       // The occurrence that was active when the current scan started.
       previousActiveId: null,
       selectedVariantId: null,
+      // Cached visual previews of replacement variants keyed by componentId:
+      // { status: "loading" | "ready" | "error", requestId, url, width, height, error }.
+      variantPreviews: {},
+      previewSeq: 0,
       skippedNestedInstances: 0,
       loadingTitle: "Loading file",
       loadingDetail: "Preparing pages before scan options appear.",
@@ -1660,8 +1758,9 @@
       collapsedGroups: {},
       collapsedSubgroups: {},
       pendingSwap: null,
-      // The request id of a swap sent to the main thread and not yet answered.
+      // The request id and node id of a single swap sent to the main thread and not yet answered.
       swapRequestId: null,
+      swapNodeId: null,
       // Active bulk swap run while waiting for main-thread progress/completion:
       // { requestId, scanId, componentId, targetIds, current, total }.
       activeBulkRepair: null,
@@ -1690,13 +1789,13 @@
     const FOCUS_FALLBACKS = {
       "show-diagnostics": "hide-diagnostics",
       "hide-diagnostics": "show-diagnostics",
-      "cancel-swap": "repair"
+      "cancel-swap": "repair-bulk"
     };
 
     // A held key counts as one press. Enter repeats while it is held, and each
     // repeat presses the focused button again. Focus survives a redraw, so
-    // holding Enter on "Swap instance" would arm it, apply it, and carry on
-    // down the queue. Checked first, before any other key handling.
+    // holding Enter on a swap button would carry on down the queue or confirm
+    // an armed bulk swap. Checked first, before any other key handling.
     document.addEventListener("keydown", (event) => {
       const target = event.target instanceof Element ? event.target : null;
       if (event.repeat && event.key === "Enter" && target && target.closest("button, summary, [role='separator']")) {
@@ -1733,6 +1832,10 @@
         }
       }
 
+      if (message.type === "page-changed") {
+        handlePageChanged(message.payload);
+      }
+
       // The panel listens only to the scan it last asked for. Anything else
       // comes from a scan that has been replaced, and would mix into this one.
       if (message.type.indexOf("scan-") === 0 && message.payload.scanId !== state.scanId) {
@@ -1763,10 +1866,12 @@
         state.findings = reconcileFindings(message.payload.findings);
         state.diagnostics = message.payload.diagnostics;
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
+        const carried = showCarriedNotice();
         selectSuggestedVariantForActive();
         expandActiveContainers();
+        requestWorkspaceResize();
         render({ revealActive: true });
-        announce(`Scan complete. ${findingsStatusText()}.`);
+        announce(`Scan complete. ${findingsStatusText()}.${carried ? ` ${carried.text}` : ""}`);
       }
 
       if (message.type === "scan-canceled") {
@@ -1777,13 +1882,15 @@
         if (state.findings.length === 0) {
           // An empty workspace would say "no missing variants found", which a
           // canceled scan cannot claim. Go back to scan options instead.
-          returnToScanOptions({ tone: "info", text: "Scan canceled before any missing variants were found." });
+          returnToScanOptions(withCarriedNotice({ tone: "info", text: "Scan canceled before any missing variants were found." }));
         } else {
-          announce(`Scan canceled. ${PanelLogic.formatCount(state.findings.length)} found so far.`);
+          const carried = showCarriedNotice();
+          announce(`Scan canceled. ${PanelLogic.formatCount(state.findings.length)} found so far.${carried ? ` ${carried.text}` : ""}`);
           state.scanStatus = "complete";
           state.scanPartial = true;
           selectSuggestedVariantForActive();
           expandActiveContainers();
+          requestWorkspaceResize();
         }
         render({ revealActive: true });
       }
@@ -1792,7 +1899,7 @@
         // A failed scan's partial list is unsorted and incomplete. Return to
         // scan options and show the error there: the status line is hidden on
         // that screen, so a message written to it would never be seen.
-        returnToScanOptions({ tone: "danger", text: `Scan failed: ${message.payload.error}` });
+        returnToScanOptions(withCarriedNotice({ tone: "danger", text: `Scan failed: ${message.payload.error}` }));
         render();
       }
 
@@ -1825,6 +1932,10 @@
       if (message.type === "repair-occurrences-result") {
         handleBulkRepairResult(message.payload);
       }
+
+      if (message.type === "variant-preview-result") {
+        handleVariantPreviewResult(message.payload);
+      }
     };
 
     // Whether focus was last moved by the keyboard (Tab, or arrow keys inside
@@ -1833,6 +1944,19 @@
     let swallowSpaceKeyup = false;
     document.addEventListener("pointerdown", () => {
       focusCameFromKeyboard = false;
+    }, true);
+
+    // True from the click that sent a single swap until the next fresh press.
+    // The swap redraws the footer, so the later clicks of that same
+    // multi-click land on whatever now sits under the pointer. They belong to
+    // the gesture however slowly they arrive, so this is not a timer.
+    let singleSwapGesture = false;
+    document.addEventListener("click", (event) => {
+      // `detail` counts the clicks of one gesture. 1 starts a new gesture, and
+      // a click made with the keyboard carries 0.
+      if (event.detail <= 1) {
+        singleSwapGesture = false;
+      }
     }, true);
     document.addEventListener("keydown", (event) => {
       if (event.key === "Tab" || event.key.indexOf("Arrow") === 0) {
@@ -2146,6 +2270,7 @@
       state.scanStatus = "idle";
       state.launchNotice = notice;
       dropEmptySelectionScope();
+      requestLaunchResize();
       if (state.scope === "selection") {
         // Go to replaced the file's selection with one instance. Ask for the
         // scanned layers back, so "Selection" still means them.
@@ -2166,8 +2291,22 @@
       state.checkDoneById = {};
     }
 
+    function revokeVariantPreviews() {
+      for (const key of Object.keys(state.variantPreviews)) {
+        const entry = state.variantPreviews[key];
+        if (entry && entry.url && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+          URL.revokeObjectURL(entry.url);
+        }
+      }
+      state.variantPreviews = {};
+    }
+
     function clearResults() {
       forgetRepairs();
+      revokeVariantPreviews();
+      state.scannedPageId = null;
+      state.pendingPageSwitchScan = false;
+      state.carriedNotice = null;
       state.pendingChecks = {};
       state.queuedChecks = [];
       state.findings = [];
@@ -2175,6 +2314,8 @@
       state.activeId = null;
       state.selectedVariantId = null;
       state.pendingSwap = null;
+      // state.swapRequestId stays: leaving the results does not cancel a
+      // swap the main thread is applying. Only its answer releases the lock.
       state.activeBulkRepair = null;
       state.collapsedGroups = {};
       state.collapsedSubgroups = {};
@@ -2308,6 +2449,10 @@
       requestAutomaticResize(windowSize.launchWidth, windowSize.launchHeight);
     }
 
+    function requestWorkspaceResize() {
+      requestAutomaticResize(windowSize.defaultWidth, windowSize.defaultHeight);
+    }
+
     function launchScanSummary() {
       if (state.scope === "selection") {
         return `${state.launch.selectionCount} selected node${state.launch.selectionCount === 1 ? "" : "s"}`;
@@ -2417,6 +2562,7 @@
       if (options && options.revealActive) {
         revealActiveRow();
       }
+      ensureSelectedVariantPreview();
     }
 
     // How much is left to repair: the top bar's label, and what a finished
@@ -2719,6 +2865,7 @@
         ${renderDetailsHeader(item)}
         <div class="details-body" data-item-id="${escapeHtml(item.id)}">
           ${renderComparison(item)}
+          ${renderVariantPreview(item)}
           <details class="raw-orphan" ${state.rawOrphanOpen ? "open" : ""}>
             <summary>Raw orphan component name</summary>
             <code>${escapeHtml(item.rawOrphanName)}</code>
@@ -2732,6 +2879,167 @@
           </div>
         </div>
       `;
+    }
+
+    function renderVariantPreview(item) {
+      if (!item || state.repairedById[item.id] || (item.siblingVariants || []).length === 0) {
+        return "";
+      }
+      return `<div class="variant-preview" id="variant-preview-slot">${renderVariantPreviewInner(item)}</div>`;
+    }
+
+    function renderVariantPreviewInner(item) {
+      const siblings = (item && item.siblingVariants) || [];
+      const selected = state.selectedVariantId
+        ? siblings.find((variant) => variant.id === state.selectedVariantId)
+        : null;
+      if (!selected) {
+        return `
+          <div class="variant-preview-header">
+            <span class="variant-preview-caption">Preview</span>
+          </div>
+          <div class="variant-preview-stage is-empty">
+            <span class="variant-preview-empty">Choose a replacement variant above to preview it.</span>
+          </div>
+        `;
+      }
+      const entry = state.variantPreviews[selected.id];
+      if (!entry || entry.status === "loading") {
+        return `
+          <div class="variant-preview-header">
+            <span class="variant-preview-caption">Preview</span>
+          </div>
+          <div class="variant-preview-stage is-loading" aria-busy="true">
+            <div class="variant-preview-skeleton" role="status" aria-label="Loading replacement preview"></div>
+          </div>
+        `;
+      }
+      if (entry.status === "error" || !entry.url) {
+        return `
+          <div class="variant-preview-header">
+            <span class="variant-preview-caption">Preview</span>
+          </div>
+          <div class="variant-preview-stage is-empty">
+            <span class="variant-preview-empty">Preview unavailable for this variant.</span>
+          </div>
+        `;
+      }
+      const hasSize = entry.width > 0 && entry.height > 0;
+      const dimensions = hasSize ? `${formatCount(entry.width)} × ${formatCount(entry.height)}` : "";
+      const maxStageHeight = 180;
+      const displayWidth = hasSize
+        ? (entry.height > maxStageHeight
+          ? Math.max(1, Math.round(entry.width * (maxStageHeight / entry.height)))
+          : entry.width)
+        : 0;
+      const styleAttr = displayWidth > 0 ? ` style="--preview-width: ${displayWidth}px"` : "";
+      return `
+        <div class="variant-preview-header">
+          <span class="variant-preview-caption">Preview</span>
+          ${dimensions ? `<span class="variant-preview-meta">${escapeHtml(dimensions)}</span>` : ""}
+        </div>
+        <div class="variant-preview-stage">
+          <img class="variant-preview-image"${styleAttr} src="${escapeHtml(entry.url)}" alt="${escapeHtml(`Preview of ${selected.name}`)}">
+        </div>
+      `;
+    }
+
+    function toUint8Array(bytes) {
+      if (bytes instanceof Uint8Array) {
+        return bytes;
+      }
+      if (Array.isArray(bytes)) {
+        return new Uint8Array(bytes);
+      }
+      if (bytes && ArrayBuffer.isView(bytes)) {
+        return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      }
+      if (bytes instanceof ArrayBuffer) {
+        return new Uint8Array(bytes);
+      }
+      if (bytes && typeof bytes === "object") {
+        const keys = Object.keys(bytes);
+        const out = new Uint8Array(keys.length);
+        for (let index = 0; index < keys.length; index += 1) {
+          out[index] = bytes[index] || 0;
+        }
+        return out;
+      }
+      return new Uint8Array(0);
+    }
+
+    function drawVariantPreviewInPlace() {
+      const slot = document.getElementById("variant-preview-slot");
+      const item = activeItem();
+      if (!slot || !item || state.repairedById[item.id]) {
+        return;
+      }
+      slot.innerHTML = renderVariantPreviewInner(item);
+    }
+
+    function ensureSelectedVariantPreview() {
+      const item = activeItem();
+      if (!item || state.repairedById[item.id] || !state.selectedVariantId) {
+        return;
+      }
+      const componentId = state.selectedVariantId;
+      const siblings = item.siblingVariants || [];
+      if (!siblings.some((variant) => variant.id === componentId)) {
+        return;
+      }
+      const existing = state.variantPreviews[componentId];
+      if (existing) {
+        return;
+      }
+      state.previewSeq += 1;
+      const requestId = `preview-${state.previewSeq}`;
+      state.variantPreviews[componentId] = {
+        status: "loading",
+        requestId
+      };
+      drawVariantPreviewInPlace();
+      parent.postMessage({
+        pluginMessage: {
+          type: "preview-variant",
+          requestId,
+          componentId
+        }
+      }, "*");
+    }
+
+    function handleVariantPreviewResult(payload) {
+      if (!payload || !payload.componentId) {
+        return;
+      }
+      const existing = state.variantPreviews[payload.componentId];
+      if (!existing || existing.requestId !== payload.requestId) {
+        return;
+      }
+      if (payload.ok) {
+        const bytes = toUint8Array(payload.bytes);
+        if (bytes.length > 0 && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+          const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+          state.variantPreviews[payload.componentId] = {
+            status: "ready",
+            url,
+            width: payload.width || 0,
+            height: payload.height || 0
+          };
+        } else {
+          state.variantPreviews[payload.componentId] = {
+            status: "error",
+            error: "Empty preview image."
+          };
+        }
+      } else {
+        state.variantPreviews[payload.componentId] = {
+          status: "error",
+          error: payload.error || "Preview unavailable."
+        };
+      }
+      if (currentScreen() === "workspace" && state.selectedVariantId === payload.componentId) {
+        drawVariantPreviewInPlace();
+      }
     }
 
     // What the occurrence is and where, with the controls that act on its
@@ -3045,14 +3353,17 @@
       `;
     }
 
-    // The footer's buttons. A swap takes two presses: "Swap instance" (or
-    // "Swap all N" / "Swap this one" when more matching unresolved occurrences
-    // exist in this set) arms it, and Confirm applies it. While it is armed
-    // the only other choice is Cancel, so Mark done steps aside.
+    // The footer's buttons. Single-occurrence swaps ("Swap instance" or "Swap
+    // this one") run immediately on one press and can be undone with Cmd+Z.
+    // Bulk swaps ("Swap all N" when matching unresolved occurrences exist in
+    // this set) take two presses: the first arms "Confirm swap of N" alongside
+    // "Cancel", and the second applies the batch.
     function renderConfirmSwapRow(item) {
       const isBulkBusy = Boolean(state.activeBulkRepair);
+      const isSingleBusy = Boolean(state.swapRequestId && state.swapNodeId === item.id);
+      const isBusy = isBulkBusy || isSingleBusy;
       const bulkCount = bulkTargetsFor(item).length;
-      const toggleDoneButton = `<button class="quiet" id="toggle-done" type="button"${isBulkBusy ? " disabled" : ""}>${iconCheck()}<span>${state.doneById[item.id] ? "Mark not done" : "Mark done"}</span></button>`;
+      const toggleDoneButton = `<button class="quiet" id="toggle-done" type="button"${isBusy ? " disabled" : ""}>${iconCheck()}<span>${state.doneById[item.id] ? "Mark not done" : "Mark done"}</span></button>`;
 
       if (isBulkBusy) {
         const progress = state.activeBulkRepair;
@@ -3062,6 +3373,20 @@
         return `<button class="primary swap-button" id="repair-bulk" type="button" aria-disabled="true">${progressLabel}</button>`;
       }
 
+      if (isSingleBusy) {
+        // Not `disabled` on #repair: a disabled button drops keyboard focus,
+        // and the answer arrives in a moment. Keeping neighbor buttons in
+        // place avoids footer layout jumps during one-click swaps.
+        if (bulkCount >= 2) {
+          return `
+            ${toggleDoneButton}
+            <button id="repair" type="button" aria-disabled="true">Applying…</button>
+            <button class="primary swap-button" id="repair-bulk" type="button" disabled>Swap all ${formatCount(bulkCount)}</button>
+          `;
+        }
+        return `${toggleDoneButton}<button class="primary swap-button" id="repair" type="button" aria-disabled="true">Applying…</button>`;
+      }
+
       if (!state.selectedVariantId) {
         if (bulkCount >= 2) {
           return `${toggleDoneButton}<button id="repair" type="button" disabled>Swap this one</button><button class="primary swap-button" id="repair-bulk" type="button" disabled>Swap all ${formatCount(bulkCount)}</button>`;
@@ -3069,27 +3394,11 @@
         return `${toggleDoneButton}<button class="primary swap-button" id="repair" type="button" disabled>Swap instance</button>`;
       }
 
-      const pendingOne = state.pendingSwap
-        && state.pendingSwap.mode === "one"
-        && state.pendingSwap.nodeId === item.id
-        && state.pendingSwap.variantId === state.selectedVariantId;
       const pendingBulk = state.pendingSwap
         && state.pendingSwap.mode === "bulk"
         && state.pendingSwap.nodeId === item.id
         && state.pendingSwap.variantId === state.selectedVariantId
         && bulkCount >= 2;
-
-      if (pendingOne) {
-        if (state.swapRequestId) {
-          // Not `disabled`: a disabled button drops keyboard focus, and the
-          // answer arrives in a moment. repairActive() ignores presses meanwhile.
-          return `<button class="primary swap-button" id="repair" type="button" aria-disabled="true">Applying…</button>`;
-        }
-        return `
-          <button id="cancel-swap" type="button">Cancel</button>
-          <button class="primary swap-button" id="repair" type="button">Confirm swap</button>
-        `;
-      }
 
       if (pendingBulk) {
         return `
@@ -3221,7 +3530,15 @@
       }
 
       bind("go-to", () => activate(state.activeId, true));
-      bind("toggle-done", () => toggleDone(state.activeId));
+      bind("toggle-done", (event) => {
+        // A later click of the multi-click that sent a single swap. The
+        // queue has moved on and "Mark done" may now sit where the swap
+        // button was; marking the next occurrence done is not what was meant.
+        if (singleSwapGesture && Boolean(event) && event.detail > 1) {
+          return;
+        }
+        toggleDone(state.activeId);
+      });
       bind("nav-previous", () => previousItem());
       bind("nav-next", () => nextItem());
       // The details header's name is the way back to the active row when the
@@ -3271,6 +3588,9 @@
       if (state.selectedVariantId !== id) {
         state.selectedVariantId = id;
         state.pendingSwap = null;
+        if (state.variantPreviews[id] && state.variantPreviews[id].status === "error") {
+          delete state.variantPreviews[id];
+        }
       }
       render();
       const chosen = Array.from(main.querySelectorAll("[data-variant-id]")).find((button) => button.dataset.variantId === id);
@@ -3390,26 +3710,167 @@
       return String(value || "").replace(/["\\]/g, "\\$&");
     }
 
-    function startScan(options) {
-      // A scan is already starting or running; a second press must not start another.
-      if (state.scanStatus === "scanning") {
+    function handlePageChanged(payload) {
+      if (!payload) {
         return;
       }
-      // A rescan repeats the scan before it, so it does not depend on what is
-      // selected or ticked now; only a new scan from scan options does.
+      if (state.launch) {
+        state.launch.currentPageId = payload.pageId;
+      }
+      if (state.scope !== "current-page") {
+        return;
+      }
+      if (state.scanStatus !== "scanning" && state.scanStatus !== "complete") {
+        return;
+      }
+      if (payload.pageId === state.scannedPageId) {
+        state.pendingPageSwitchScan = false;
+        return;
+      }
+      if (state.swapRequestId || state.activeBulkRepair) {
+        state.pendingPageSwitchScan = true;
+        return;
+      }
+      startScan({ autoPageSwitch: true });
+    }
+
+    // Starts the scan a page switch asked for while a swap was running. The
+    // swap's answer is about the page the user has left, so it must not move
+    // them or the canvas back there, but what it came to still has to reach
+    // them: `leftPageNotice` puts it into words before the scan replaces the
+    // list, and the message is shown with the new page's results.
+    function flushPendingPageSwitchScan(leftPageNotice) {
+      if (!state.pendingPageSwitchScan) {
+        return false;
+      }
+      state.pendingPageSwitchScan = false;
+      if (state.scope !== "current-page" || (state.scanStatus !== "scanning" && state.scanStatus !== "complete")) {
+        return false;
+      }
+      if (!state.launch || state.launch.currentPageId === state.scannedPageId) {
+        return false;
+      }
+      const notice = leftPageNotice ? leftPageNotice() : null;
+      startScan({ autoPageSwitch: true });
+      state.carriedNotice = notice;
+      return true;
+    }
+
+    // Shows the message carried over from the page the user left, now that
+    // the scan of the page they are on has something on screen. Held, so the
+    // answer to a Go to sent before the switch does not clear it unread.
+    function showCarriedNotice() {
+      const carried = state.carriedNotice;
+      state.carriedNotice = null;
+      if (carried) {
+        state.notice = carried;
+        state.statusHeldThroughGoTo = state.goToSeq;
+      }
+      return carried;
+    }
+
+    // A scan that ends on scan options has no workspace to show the carried
+    // message in, so it goes in front of what the scan itself has to say.
+    function withCarriedNotice(notice) {
+      const carried = state.carriedNotice;
+      state.carriedNotice = null;
+      if (!carried) {
+        return notice;
+      }
+      return {
+        tone: carried.tone === "danger" ? "danger" : notice.tone,
+        text: `${carried.text} ${notice.text}`
+      };
+    }
+
+    // How a message names the page the user has left.
+    function leftPageLabel(item) {
+      return item && item.pageName ? `"${item.pageName}"` : "the previous page";
+    }
+
+    // A single swap's answer, in words, for someone who is no longer on the
+    // page it happened on. The wording follows handleRepairResult and
+    // handleRefusedSwap, without anything that points at the list.
+    function leftPageRepairNotice(payload) {
+      const item = state.findings.find((finding) => finding.id === payload.nodeId);
+      const where = leftPageLabel(item);
+      if (!payload.ok && payload.refused) {
+        const name = item ? item.name : "An occurrence";
+        const found = { present: payload.present, stillMissingVariant: payload.stillMissingVariant, classification: payload.classification };
+        return PanelLogic.checkVerdict(found) === "resolved"
+          ? { text: `${name} on ${where} is no longer a missing variant, so it was not swapped.`, tone: "info" }
+          : { text: `${name} on ${where} no longer reads as a missing variant, so it was not swapped.`, tone: "warning" };
+      }
+      if (!payload.ok) {
+        return { text: `Repair failed on ${where}: ${payload.error}`, tone: "danger" };
+      }
+      if (payload.unverified) {
+        return { text: `Swap applied on ${where}, but it could not be re-checked. Scan that page again to confirm.`, tone: "warning" };
+      }
+      if (payload.stillMissingVariant) {
+        return { text: `Swap applied on ${where}, but the occurrence is still detected.`, tone: "warning" };
+      }
+      return { text: `Applied on ${where}. Use Cmd+Z to undo.`, tone: "info" };
+    }
+
+    // The same for a bulk swap run. The counts come from the same reckoning
+    // the list would have used; nothing here changes the list.
+    function leftPageBulkNotice(active, payload) {
+      const first = state.findings.find((finding) => finding.id === active.targetIds[0]);
+      const where = leftPageLabel(first);
+      if (!payload.ok) {
+        return { text: `Bulk swap failed on ${where}: ${payload.error}`, tone: "danger" };
+      }
+      const outcome = PanelLogic.applyBulkRepairResults(
+        state.findings,
+        {
+          repairedById: state.repairedById,
+          doneById: state.doneById,
+          checkDoneById: state.checkDoneById,
+          keepNotDoneById: state.keepNotDoneById
+        },
+        payload.results,
+        payload.componentId
+      );
+      return bulkSummaryNotice(outcome.counts, where);
+    }
+
+    function startScan(options) {
       const isRescan = Boolean(options && options.rescan);
-      if (!isRescan && !canStartScan()) {
+      const isAutoPageSwitch = Boolean(options && options.autoPageSwitch);
+      // A scan is already starting or running; a second button press must not
+      // start another, whereas switching pages during a Current page scan
+      // cancels the old page's scan and starts scanning the newly active page.
+      if (state.scanStatus === "scanning") {
+        if (!isAutoPageSwitch) {
+          return;
+        }
+        parent.postMessage({ pluginMessage: { type: "cancel-scan", scanId: state.scanId } }, "*");
+      }
+      // A rescan or automatic page-switch scan repeats an already chosen scope,
+      // so it does not depend on what is selected or ticked on scan options.
+      if (!isRescan && !isAutoPageSwitch && !canStartScan()) {
         return;
       }
       const pageIds = state.scope === "whole-file" ? Array.from(state.selectedPageIds) : [];
       state.launchNotice = null;
+      state.pendingPageSwitchScan = false;
+      if (state.scope === "current-page") {
+        if (!isRescan || !state.scannedPageId) {
+          state.scannedPageId = state.launch ? state.launch.currentPageId : null;
+        }
+      } else {
+        state.scannedPageId = null;
+      }
+      if (isAutoPageSwitch) {
+        state.collapsedGroups = {};
+      }
       state.scanId += 1;
-      resetForScan();
+      resetForScan({ autoPageSwitch: isAutoPageSwitch });
       // Show the loading screen at once. On a large file the main thread can
       // take a moment to answer, and "Start scan" must not stay pressable.
       render();
       announce("Scanning.");
-      requestAutomaticResize(windowSize.defaultWidth, windowSize.defaultHeight);
       parent.postMessage({
         pluginMessage: {
           type: "start-scan",
@@ -3418,26 +3879,32 @@
             scope: state.scope,
             pageIds,
             // "Rescan" repeats the scan before it: the layers or the page
-            // first scanned, not whatever is selected or showing now.
+            // last scanned, not whatever is selected now.
             rescan: isRescan
           }
         }
       }, "*");
     }
 
-    function resetForScan() {
+    function resetForScan(options) {
+      const isAutoPageSwitch = Boolean(options && options.autoPageSwitch);
       state.scanStatus = "scanning";
       state.cancelRequested = false;
       state.scanPartial = false;
       forgetRepairs();
+      revokeVariantPreviews();
       state.pendingChecks = {};
       state.queuedChecks = [];
       state.findings = [];
       state.diagnostics = [];
-      state.previousActiveId = state.activeId;
+      state.previousActiveId = isAutoPageSwitch ? null : state.activeId;
       state.activeId = null;
       state.skippedNestedInstances = 0;
       state.pendingSwap = null;
+      // state.swapRequestId stays: a scan does not cancel a single swap the
+      // main thread is applying. If the lock were dropped here, another swap
+      // could start once the scan ends, and the first one's answer would
+      // then release the second one's lock. Only the answer releases it.
       state.activeBulkRepair = null;
       state.selectedVariantId = null;
       state.collapsedSubgroups = {};
@@ -3680,14 +4147,14 @@
       return PanelLogic.nextUnresolvedAfter(state.findings, state.doneById, id);
     }
 
-    // How long after arming a swap the panel ignores a press on the armed
+    // How long after arming a bulk swap the panel ignores a press on the armed
     // button. Long enough to cover a double-click, shorter than it takes to
-    // read "Confirm swap" and decide.
+    // read "Confirm swap of N" and decide.
     const ARM_SETTLE_MS = 400;
 
-    // Arming a swap and applying it are two decisions. A double-click is one
-    // gesture, and its second click lands on "Confirm swap" because that
-    // button is drawn where "Swap instance" was. So a press that belongs to the
+    // Arming a bulk swap and applying it are two decisions. A double-click is
+    // one gesture, and its second click lands on "Confirm swap of N" because
+    // that button sits where "Swap all N" was. So a press that belongs to the
     // gesture that armed the swap does not apply it: the second or later click
     // of a multi-click (the browser counts those in `event.detail`), or any
     // press, by mouse or keyboard, in the moment after arming.
@@ -3702,54 +4169,62 @@
       if (!item || !state.selectedVariantId || state.swapRequestId || state.activeBulkRepair) {
         return;
       }
-      const bulkTargets = mode === "bulk" ? bulkTargetsFor(item) : [];
-      if (mode === "bulk" && bulkTargets.length < 2) {
+      if (mode === "one") {
+        // Single-occurrence swaps run on one press. Ignore trailing clicks of a
+        // multi-click so advancing to the next occurrence does not swap another
+        // instance under the cursor.
+        if (Boolean(event) && event.detail > 1) {
+          return;
+        }
         state.pendingSwap = null;
-        render();
-        return;
-      }
-      const pending = state.pendingSwap
-        && state.pendingSwap.mode === mode
-        && state.pendingSwap.nodeId === item.id
-        && state.pendingSwap.variantId === state.selectedVariantId;
-      if (!pending) {
-        state.pendingSwap = { mode, nodeId: item.id, variantId: state.selectedVariantId, armedAt: Date.now() };
-        render();
-        return;
-      }
-      if (isPartOfArmingGesture(event)) {
-        return;
-      }
-      const requestId = `${mode}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      if (mode === "bulk") {
-        const targetIds = bulkTargets.map((target) => target.id);
-        state.activeBulkRepair = {
-          requestId,
-          scanId: state.scanId,
-          componentId: state.selectedVariantId,
-          targetIds,
-          current: 0,
-          total: targetIds.length
-        };
+        const requestId = `one-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        state.swapRequestId = requestId;
+        state.swapNodeId = item.id;
+        singleSwapGesture = Boolean(event) && event.detail >= 1;
         parent.postMessage({
           pluginMessage: {
-            type: "repair-occurrences",
+            type: "repair-occurrence",
             requestId,
-            nodeIds: targetIds,
+            nodeId: item.id,
             componentId: state.selectedVariantId
           }
         }, "*");
         render();
         return;
       }
-      // The swap stays armed until the answer arrives. If it fails, the
-      // button still says "Confirm swap" and one press retries.
-      state.swapRequestId = requestId;
+      const bulkTargets = bulkTargetsFor(item);
+      if (bulkTargets.length < 2) {
+        state.pendingSwap = null;
+        render();
+        return;
+      }
+      const pending = state.pendingSwap
+        && state.pendingSwap.mode === "bulk"
+        && state.pendingSwap.nodeId === item.id
+        && state.pendingSwap.variantId === state.selectedVariantId;
+      if (!pending) {
+        state.pendingSwap = { mode: "bulk", nodeId: item.id, variantId: state.selectedVariantId, armedAt: Date.now() };
+        render();
+        return;
+      }
+      if (isPartOfArmingGesture(event)) {
+        return;
+      }
+      const requestId = `bulk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const targetIds = bulkTargets.map((target) => target.id);
+      state.activeBulkRepair = {
+        requestId,
+        scanId: state.scanId,
+        componentId: state.selectedVariantId,
+        targetIds,
+        current: 0,
+        total: targetIds.length
+      };
       parent.postMessage({
         pluginMessage: {
-          type: "repair-occurrence",
+          type: "repair-occurrences",
           requestId,
-          nodeId: item.id,
+          nodeIds: targetIds,
           componentId: state.selectedVariantId
         }
       }, "*");
@@ -3771,7 +4246,10 @@
       }
     }
 
-    function bulkSummaryNotice(counts) {
+    // What a bulk swap run came to. `where` names the page it ran on when the
+    // user has since left that page: the list it was about is gone, so the
+    // message says where to look and does not point at a highlighted row.
+    function bulkSummaryNotice(counts, where) {
       const {
         resolvedCount,
         refusedHealthyCount,
@@ -3782,7 +4260,7 @@
 
       if (resolvedCount > 0 && refusedHealthyCount === 0 && stillMissingCount === 0 && unverifiedCount === 0 && errorCount === 0) {
         return {
-          text: `Swapped ${formatCount(resolvedCount)} occurrence${resolvedCount === 1 ? "" : "s"}. Use Cmd+Z to undo.`,
+          text: `Swapped ${formatCount(resolvedCount)} occurrence${resolvedCount === 1 ? "" : "s"}${where ? ` on ${where}` : ""}. Use Cmd+Z to undo.`,
           tone: "info"
         };
       }
@@ -3807,13 +4285,13 @@
       const sentence = parts.length > 0 ? parts.join(", ") : "No occurrences swapped";
       const hasIssues = stillMissingCount > 0 || unverifiedCount > 0 || errorCount > 0;
       const suffix = hasIssues
-        ? ". Check the highlighted occurrence."
+        ? (where ? ". Go back to that page to check." : ". Check the highlighted occurrence.")
         : (resolvedCount > 0 ? ". Use Cmd+Z to undo." : ".");
       const tone = errorCount > 0
         ? "danger"
         : (stillMissingCount > 0 || unverifiedCount > 0 ? "warning" : "info");
       return {
-        text: `${sentence}${suffix}`,
+        text: `${where ? `On ${where}: ` : ""}${sentence}${suffix}`,
         tone
       };
     }
@@ -3830,6 +4308,16 @@
       // Late answer after leaving the workspace (for instance via Scan options)
       // or starting another scan must leave the current screen untouched.
       if (currentScreen() !== "workspace" || state.scanId !== active.scanId) {
+        return;
+      }
+      if (payload.ok && Array.isArray(payload.results)) {
+        for (const entry of payload.results) {
+          if (entry && entry.ok && !entry.unverified && !entry.stillMissingVariant) {
+            delete state.keepNotDoneById[entry.nodeId];
+          }
+        }
+      }
+      if (flushPendingPageSwitchScan(() => leftPageBulkNotice(active, payload))) {
         return;
       }
       if (!payload.ok) {
@@ -3892,7 +4380,19 @@
     }
 
     function handleRepairResult(payload) {
-      state.swapRequestId = null;
+      // The lock belongs to one request. An answer releases it only if it is
+      // the answer to that request, so it can never free a swap that is
+      // still running.
+      if (payload && payload.requestId === state.swapRequestId) {
+        state.swapRequestId = null;
+        state.swapNodeId = null;
+      }
+      if (payload && payload.ok && !payload.unverified && !payload.stillMissingVariant) {
+        delete state.keepNotDoneById[payload.nodeId];
+      }
+      if (flushPendingPageSwitchScan(() => leftPageRepairNotice(payload))) {
+        return;
+      }
       // Is the user still on the occurrence this answer is about? If they have
       // gone to another occurrence, back to scan options, or started a rescan,
       // the answer still updates the list, but it must not move them or the canvas.
