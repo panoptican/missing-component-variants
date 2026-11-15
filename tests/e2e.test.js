@@ -1262,6 +1262,20 @@ e2e("Space on a focused result row skips that row, and Enter goes to it", async 
 
   await page.key("Enter");
   await waitForActive(page, "CTA");
+
+  // From review: the same holds on the current occurrence's own row. Space
+  // there skips it in place, where the toolbar's Skip would move on.
+  await page.key("Space");
+  await page.waitFor((id) => document.querySelector(`[data-row-id="${id}"]`).dataset.status === "skipped", { args: [ctaRow] });
+  await sleep(60);
+  assert.equal(await activeName(page), "CTA", "skipping the current row from the row stays put");
+  assert.equal(await activeStatus(page), "Skipped");
+  assert.equal(await page.host(() => window.figma.__harness.selectionNames().join()), "CTA", "and the canvas did not move on");
+
+  await page.key("Space");
+  await page.waitFor((id) => document.querySelector(`[data-row-id="${id}"]`).dataset.status === "open", { args: [ctaRow] });
+  assert.equal(await activeName(page), "CTA", "a second press takes it back in place");
+  assert.equal(await statusText(page), "6 missing variants");
 });
 
 // A skip moves on, so a held key would otherwise skip the whole queue.

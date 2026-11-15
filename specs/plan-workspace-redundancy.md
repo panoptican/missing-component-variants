@@ -226,7 +226,7 @@ The first version left these open. Each answer is a proposal: confirm with Jason
 - **Where a shared place is written.** At the highest level every row shares. If every row in the component set is in one place, write it once under the set header. Otherwise, if every row in a subgroup is in one place, write it under that subgroup's header. Otherwise each row shows its own place.
 - **Undoing an accidental Skip.** Skip moves on, so the skipped row is no longer selected. After a skip, the footer's left slot shows the notice `Skipped occurrence 2.` with an `Undo` text button that unskips it and returns to it. Clicking the skipped row and pressing `Unskip` also works.
 - **Held Space.** Ignore key repeat for `Space`, so holding it skips one occurrence, not the queue.
-- **Space on a row reached by keyboard that is not the current one.** It skips or unskips that row and leaves the current occurrence where it is.
+- **Space on a row reached by keyboard.** It skips or unskips that row and leaves the current occurrence where it is. That holds when the row is the current occurrence's own: Space there skips it in place, so a second press takes it back. Only the toolbar's `Skip`, and Space with no row focused, move on.
 - **Space or `Skip` on a skipped occurrence.** It unskips and stays put.
 - **A skipped occurrence that a re-check finds healthy.** It becomes `Fixed on canvas`. The skip was a note about a broken layer, and the layer is no longer broken.
 - **A layer that was deleted.** A re-check counts it as no longer missing. It gets `Fixed on canvas` too, unless Jason wants a separate word.
