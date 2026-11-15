@@ -78,7 +78,7 @@ async function launchBrowser(options) {
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-extensions",
-    "--window-size=1400,1100",
+    "--window-size=1400,1300",
     "about:blank"
   ], { stdio: ["ignore", "ignore", "pipe"] });
 
@@ -268,7 +268,10 @@ function createPage(connection, sessionId) {
 
     async pointOn(selector, options) {
       const fromLeft = options && options.fromLeft !== undefined ? options.fromLeft : null;
-      const point = await page.ui((sel, offset) => {
+      const point = await page.ui(async (sel, offset) => {
+        // Flush any queued postMessage resize (for example returning from the
+        // 960px workspace to 480px Scan options) before reading coordinates.
+        await new Promise((resolve) => setTimeout(resolve, 0));
         const element = document.querySelector(sel);
         if (!element) {
           return null;

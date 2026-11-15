@@ -437,3 +437,74 @@ Automated checks:
 Not verified:
 
 - Not yet run in live Figma Desktop with these changes. In particular, confirming that one `Cmd+Z` undoes an entire `Swap all N` batch cleanly in Figma's native undo history and checking override preservation on multi-instance production sets still require manual Figma Desktop QA.
+
+## 2026-11-15 automatic page-switch rescan for Current page scope (issue 64)
+
+Added automatic page-switch rescanning when working in `Current page` scope in `code.js` and `ui.html`.
+
+What changed:
+
+- `code.js` tracks `lastObservedPageId` alongside `currentpagechange` and posts `{ type: "page-changed", payload: { pageId, pageName } }` only when `figma.currentPage.id` actually changes, preventing same-page `setCurrentPageAsync` calls during `Go to layer` from triggering redundant page-change events. Starting a new scan also marks any still-active scan canceled on the main thread.
+- `ui.html` listens for `page-changed`, updates `state.launch.currentPageId`, and automatically starts a fresh `Current page` scan whenever `state.scope === "current-page"` and a scan or workspace is open on a different page.
+- Switching pages mid-scan cancels the superseded scan and scans the newly selected page without bouncing back to `Scan options`; switching pages while a single or bulk swap is in flight defers the rescan until the swap finishes and keeps the canvas on the page the user switched to.
+- `Selection` scans, `Whole file` scans, and `Scan options` remain unaffected by page switches, and user-set `Done` marks survive switching away from a page and back during the same session.
+
+Automated checks:
+
+- `npm test` passed with 181 tests, 0 failures, and 0 skipped tests across `tests/core.test.js`, `tests/panel-logic.test.js`, and headless Chrome `tests/e2e.test.js`.
+- `node --check code.js`, `node --check tests/core.test.js`, `node --check tests/e2e.test.js`, extracted `<script>` parsing via `vm.Script` on `ui.html`, and `git diff --check` all passed.
+
+Not verified:
+
+- Not yet run in live Figma Desktop with these changes. Manual Figma Desktop QA is needed to confirm page-switching feel across large multi-page files and divider pages.
+
+### Follow-up from review: a deferred swap's result is carried to the new page
+
+A swap that finished after the user had switched pages started the deferred scan and dropped its own answer, so a failed or partly failed swap left no trace. `ui.html` now puts the answer into words before the scan replaces the list (`leftPageRepairNotice()`, `leftPageBulkNotice()`), keeps it in `state.carriedNotice`, and shows it when the new page's results appear. The message names the page that was left and does not point at a highlighted row. If the scan ends on scan options instead, the message goes in front of the scan's own notice. The canvas still stays on the page the user switched to.
+
+- `npm test` passed with 189 tests, 0 failures, and 0 skipped tests. New end-to-end cases cover a single swap that fails, a bulk swap run that partly fails, and the message clearing on the next Go to; the existing mid-swap case now also checks the success message.
+- Not covered: a swap whose answer reaches the panel a moment before Figma reports the page change. Its message is shown on the old list and the scan that follows clears it, as it clears any notice.
+
+## 2026-11-15 visual preview for selected replacement variant (issue 65)
+
+Added an offline visual preview below the `Replace with` table for the selected replacement variant in `code.js` and `ui.html`.
+
+What changed:
+
+- `code.js` handles `preview-variant` via `buildPreviewExportSettings()` and `inspectVariantPreview()`, exporting the selected sibling `ComponentNode` with `exportAsync({ format: "PNG", constraint: { type: "SCALE", value: 2 } })` for standard components and clamping oversized components (`max(width, height) * 2 > 800`) to an `800px` `WIDTH` or `HEIGHT` constraint. `manifest.json` remains `networkAccess.allowedDomains: ["none"]`.
+- `ui.html` renders `#variant-preview-slot` inside `.details-body` directly below the `Replace with` table (and above `Raw orphan component name`), displaying a `Preview` header with `W × H` dimensions, a theme-aware transparency checkerboard stage sized at `1x` CSS dimensions for crisp `@2x` Retina rendering, a `prefers-reduced-motion` safe skeleton while exporting, calm prompt/fallback states when unselected or if export fails, and automatic omission on repaired rows.
+- Previews are cached per `componentId` using `Blob` object URLs, revoked on `clearResults()` and `resetForScan()`, and patched into `#variant-preview-slot` in place when `variant-preview-result` arrives so keyboard focus, `.details-body` scroll position, and armed swap states remain undisturbed.
+- `Scan options` keeps its compact `800 by 480` startup height while entering the swap workspace expands the default window height to `800 by 960` (`MAX_PLUGIN_SIZE` raised to `1200 by 1200`) so the comparison table, preview stage, and raw orphan disclosure fit comfortably without scrolling; returning to `Scan options` restores `800 by 480` unless the user manually resized the panel.
+
+Automated checks:
+
+- `npm test` passed with 187 tests, 0 failures, and 0 skipped tests across `tests/core.test.js`, `tests/panel-logic.test.js`, and headless Chrome `tests/e2e.test.js`.
+- `node --check code.js`, `node --check tests/core.test.js`, `node --check tests/e2e.test.js`, extracted `<script>` parsing via `vm.Script` on `ui.html`, and `git diff --check` all passed.
+
+Not verified:
+
+- Not yet run in live Figma Desktop with these changes. Manual Figma Desktop QA is needed to check light and dark theme contrast of white-on-transparent and dark-on-transparent variants over the checkerboard stage and verify `exportAsync` speed on complex production components.
+
+## 2026-11-15 immediate single swap and confirmed bulk swap (issue 68)
+
+Updated the swap footer behavior in `ui.html` so single-occurrence swaps execute immediately while bulk swaps keep two-step confirmation.
+
+What changed:
+
+- `Swap instance` (singleton occurrences) and `Swap this one` (when `bulkCount >= 2`) now dispatch `repair-occurrence` on the first press without an intermediate `Confirm swap` / `Cancel` prompt, showing `Applying…` on `#repair` for that occurrence while in flight and ignoring trailing clicks of a multi-click (`event.detail > 1`) so advancing to the next occurrence never swaps a second instance unintentionally.
+- `Swap all N` (`#repair-bulk`) retains two-step confirmation (`Confirm swap of N` alongside `#cancel-swap`) and the `400ms` arming / multi-click guard (`isPartOfArmingGesture`), with `#cancel-swap` focus fallback updated to return keyboard focus to `#repair-bulk`.
+
+Automated checks:
+
+- `npm test` passed with 187 tests, 0 failures, and 0 skipped tests across `tests/core.test.js`, `tests/panel-logic.test.js`, and headless Chrome `tests/e2e.test.js`.
+- `node --check code.js`, `node --check tests/core.test.js`, `node --check tests/e2e.test.js`, extracted `<script>` parsing via `vm.Script` on `ui.html`, and `git diff --check` all passed.
+
+Not verified:
+
+- Not yet run in live Figma Desktop with these changes. Manual Figma Desktop QA is needed to confirm the feel of rapid one-click occurrence cleanup alongside two-click `Swap all N` confirmation.
+
+### Follow-up from review: the double-click guard and the swap lock
+
+- The guard that stops a double-click on `Swap this one` from also pressing `Mark done` expired `400ms` after the swap was sent, so the second click of a slow double-click got through and marked the next occurrence done. It now follows the gesture: it holds from the click that sent the swap until the next fresh press (`singleSwapGesture`), however late the later clicks arrive.
+- A scan, or leaving for scan options, released the single-swap lock while the main thread was still applying the swap. Another swap could then start, and the first swap's answer released the second one's lock. The lock now stays until the answer to its own request arrives (`handleRepairResult()` matches `requestId`), so an occurrence re-listed by a Rescan keeps showing `Applying…` and no second swap or bulk swap run can start meanwhile.
+- `npm test` passed with 191 tests, 0 failures, and 0 skipped tests. New end-to-end cases cover a slow double-click (which fails with the guard switched off) and a Rescan pressed during a single swap.

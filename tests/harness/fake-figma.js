@@ -51,6 +51,17 @@
     --figma-color-border-danger: #f24822;
   }`;
 
+  // A valid 24x12 RGBA PNG swatch with a transparent 1px margin so headless
+  // Chrome decodes real image dimensions and transparency over the stage.
+  const PREVIEW_PNG_BYTES = new Uint8Array([
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+    0, 0, 0, 24, 0, 0, 0, 12, 8, 6, 0, 0, 0, 120, 48, 125,
+    117, 0, 0, 0, 31, 73, 68, 65, 84, 120, 156, 99, 224, 157, 249, 159,
+    129, 150, 24, 198, 248, 79, 35, 60, 106, 193, 168, 5, 163, 22, 208, 211,
+    2, 154, 97, 0, 234, 41, 180, 227, 229, 84, 35, 75, 0, 0, 0, 0,
+    73, 69, 78, 68, 174, 66, 96, 130
+  ]);
+
   let nextNodeNumber = 1;
   const nodesById = new Map();
   const listeners = { selectionchange: [], currentpagechange: [] };
@@ -118,6 +129,22 @@
         gate.release();
       }
     },
+    exportGate: null,
+    holdExportsOf(name) {
+      let release;
+      const promise = new Promise((resolve) => {
+        release = resolve;
+      });
+      harness.exportGate = { name: name || "*", promise, release };
+    },
+    releaseExports() {
+      const gate = harness.exportGate;
+      harness.exportGate = null;
+      if (gate) {
+        gate.release();
+      }
+    },
+    failNextExport: null,
     // The next getNodeByIdAsync for a layer with this name throws, once.
     failLookupOf: null,
     // The next findAllWithCriteria call throws this message, once. A scan
@@ -172,6 +199,9 @@
     },
     swaps() {
       return harness.log.filter((entry) => entry.type === "swap");
+    },
+    exports() {
+      return harness.log.filter((entry) => entry.type === "export");
     }
   };
 
@@ -180,6 +210,8 @@
       id: id || `${Math.ceil(nextNodeNumber / 1000)}:${nextNodeNumber++}`,
       type,
       name,
+      width: 88,
+      height: 32,
       parent: null,
       removed: false
     };
@@ -204,6 +236,24 @@
         append(node, child);
       }
     }
+
+    node.exportAsync = async (settings) => {
+      if (harness.exportGate && (harness.exportGate.name === "*" || harness.exportGate.name === node.name)) {
+        await harness.exportGate.promise;
+      }
+      if (harness.failNextExport) {
+        const message = harness.failNextExport;
+        harness.failNextExport = null;
+        throw new Error(message);
+      }
+      harness.log.push({
+        type: "export",
+        nodeId: node.id,
+        nodeName: node.name,
+        settings: JSON.parse(JSON.stringify(settings || {}))
+      });
+      return PREVIEW_PNG_BYTES.slice();
+    };
 
     node.remove = () => {
       node.removed = true;
@@ -482,8 +532,11 @@
           harness.log.push({ type: "main-message", message: JSON.parse(JSON.stringify(message)) });
           if (uiFrame && uiFrame.contentWindow) {
             // Structured clone, as Figma does: the panel never shares objects
-            // with the main thread.
-            uiFrame.contentWindow.postMessage({ pluginMessage: JSON.parse(JSON.stringify(message)) }, "*");
+            // with the main thread, while typed arrays such as PNG bytes stay intact.
+            const cloned = typeof structuredClone === "function"
+              ? structuredClone(message)
+              : JSON.parse(JSON.stringify(message));
+            uiFrame.contentWindow.postMessage({ pluginMessage: cloned }, "*");
           }
         },
         resize(width, height) {
