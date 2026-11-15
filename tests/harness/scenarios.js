@@ -242,6 +242,51 @@
         ])
       ]);
       return [wip, b.page("Components", [textBlocks, s.badge, s.tableCell, s.cta])];
+    },
+
+    // The redundancy redesign's example: seven instances still named after
+    // their set, all in one frame, from two deleted variants (three "sm" and
+    // four "md") that sit interleaved in the document. One of them is nested
+    // two frames deeper than the rest.
+    interleavedSets() {
+      const variants = [];
+      for (const type of ["Heading", "Paragraph"]) {
+        for (const size of ["sm", "md", "lg"]) {
+          for (const breakpoint of ["Desktop", "Mobile"]) {
+            variants.push({ Type: type, Size: size, Breakpoint: breakpoint });
+          }
+        }
+      }
+      const textBlocks = b.componentSet("Text blocks", variants);
+      const smOrphan = b.orphanVariant("Text blocks/Brand Heading/sm/Desktop");
+      const mdOrphan = b.orphanVariant("Text blocks/Brand Heading/md/Desktop");
+      const block = (orphan) => b.instance("Text blocks", { main: orphan });
+      const page = b.page("Advisor Central", [
+        b.frame("Body", [
+          block(smOrphan),
+          block(mdOrphan),
+          block(mdOrphan),
+          block(smOrphan),
+          block(smOrphan),
+          block(mdOrphan),
+          block(mdOrphan)
+        ])
+      ]);
+      return [page, b.page("Components", [textBlocks])];
+    },
+
+    // One occurrence inside frames the list does not name: the list shows the
+    // page and the nearest frame, and two more frames lie between them.
+    nestedFrames() {
+      const s = sets();
+      const page = b.page("WIP", [
+        b.frame("Hero Card", [
+          b.frame("Intro Wrapper", [
+            b.frame("Body", [b.instance("Badge", { main: b.orphanVariant("Badge/sm/Pill") })])
+          ])
+        ])
+      ]);
+      return [page, b.page("Components", [s.badge, s.tableCell, s.cta])];
     }
   };
 

@@ -1,6 +1,6 @@
 # Missing Component Variants plugin requirements
 
-Last brought in line with the plugin as built on 15 November 2026 (including the redesigned workspace, scoped bulk swap, automatic page-switch rescanning for Current page scope, and selected replacement variant preview). Where the plugin deliberately departs from the first version of this document, the text below describes the plugin, and [Decisions since the first version](#decisions-since-the-first-version) says what changed and when.
+Last brought in line with the plugin as built on 15 November 2026 (including the redesigned workspace, scoped bulk swap, automatic page-switch rescanning for Current page scope, selected replacement variant preview, and the redundancy redesign). Where the plugin deliberately departs from the first version of this document, the text below describes the plugin, and [Decisions since the first version](#decisions-since-the-first-version) says what changed and when.
 
 ## Purpose
 
@@ -29,7 +29,7 @@ The plugin should handle:
 - A resizable, two-pane UI.
 - A grouped, alphabetized results list.
 - A queue workflow with next/previous navigation.
-- A done state per occurrence.
+- A status per occurrence: open, repaired, fixed on canvas, or skipped.
 - One-at-a-time variant repair by swapping an occurrence to a selected valid sibling variant from the same component set.
 
 The plugin should not handle in v1:
@@ -66,7 +66,7 @@ The scanner should:
 - Keep the UI responsive during large scans.
 - Allow canceling an active scan. A canceled scan shows what was found so far and says the list is partial.
 - Sort the findings before showing them.
-- When a scan finishes, keep the occurrence the user was on if it is still listed. Otherwise start on the first occurrence not marked done.
+- When a scan finishes, keep the occurrence the user was on if it is still listed. Otherwise start on the first remaining occurrence, in displayed order.
 
 For Selection scope, scanning should include all descendants inside selected frames, groups, sections, pages, and selected main components or component sets.
 
@@ -111,25 +111,30 @@ When the counts differ, properties were added or removed and position says nothi
 
 Anything still unplaced is shown as a deleted value (`Deleted value` column). Do not guess a property for it.
 
-The raw orphan component name should remain available in details as a fallback because the probe only verified one real component-set naming pattern.
+The raw orphan component name stays available as a fallback, because the probe only verified one real component-set naming pattern. It is the tooltip on the Missing variant row, and it is shown in place of the values when they cannot be read out of the name.
 
 ## Results layout
 
+Every fact in the workspace has one owner. The list says how much work is left, how it is grouped, and which occurrence the user is on. The details pane says what broke, what replaces it, and whether to swap one or all.
+
 Use a grouped results list:
 
-- Top-level groups are component sets, sorted alphabetically; large groups can be sub-grouped by missing signature or parent context.
-- Each group and subgroup shows its count and done progress.
+- Top-level groups are component sets, sorted alphabetically. With one component set its header is a plain title: no caret and no count, since the top bar carries the count.
+- A component set that holds two or more bulk swap sets is sub-grouped by bulk swap set, so `Swap all N` points at N rows that sit together. A set with one bulk swap set is sub-grouped only above 40 rows, and then by frame.
+- A bulk-set subgroup's label says only what tells the sets apart: the values of the properties that differ between them (`sm`, `md`). It names the property (`Disabled=true`) when the bare value reads as a boolean or exists under another property of the set. If two labels would still read the same, each is the raw orphan name. The full signature is the label's tooltip.
+- A group or subgroup header shows the number remaining under it, which for a bulk-set subgroup is the N in `Swap all N`. Once none remain it shows a check, or `N skipped` if any were skipped. It never shows a fraction.
+- Subgroups start open in a component set of 40 rows or fewer. Above that they start closed, apart from the one holding the current occurrence.
 - Collapsing and expanding groups keeps the scroll position and selection state intact.
-- Occurrences within a group are sorted by page order, then layer/document order.
+- Rows are in displayed order: component set, then subgroup in the order each first appears, then page order and layer/document order. Row numbers, Next and Previous, and the advance after a swap or a skip all follow that order.
 
 Each occurrence row stays compact and scannable:
 
-- Queue position index (`1..N`) or a check mark when done or repaired
-- Occurrence layer name
-- `Repaired` or `Still detected` badge when applicable (`Done` is shown in the details header, and done rows are visually dimmed)
-- Page and nearest meaningful parent context (hoisted above rows when shared by every row in that section, or inline when neighbors differ)
-- Distinguishing missing-value chips when occurrences inside a group differ
-- Layer breadcrumb trail (on the location tooltip) and collapsible raw orphan name in details
+- Queue position (`1..N`), or a check mark once repaired or fixed on canvas. A skipped row keeps its number.
+- The layer name, always, including when the layer was never renamed and only repeats its component set's name. The redesign first dropped the name there; rows that were a bare number read as if something were missing, so it stays.
+- Page and nearest meaningful parent context, only when it is not already written once above the rows. A place every row shares is written at the highest level that shares it: under the set's header, else under the subgroup's header.
+- A `Repaired`, `Fixed on canvas` or `Skipped` badge when applicable. Those rows are dimmed.
+- A target cue on the hovered row and the selected row, since clicking a row goes to its layer.
+- A name for screen readers that starts with its number, which is what tells rows with the same layer name apart: `Occurrence 3, Text blocks`, `Occurrence 2, Hero Subhead, Skipped`.
 
 The nearest meaningful parent container should be the nearest useful ancestor, preferring:
 
@@ -147,53 +152,61 @@ The plugin opens compact at `800 by 480` on scan options (and while scanning fro
 
 The primary workspace layout is two-pane with a draggable and keyboard-adjustable splitter:
 
-- Left pane: grouped results list with an excluded/skipped footer and a scan-snapshot note under the list.
-- Right pane: sticky occurrence details header (name button to reveal in list, Done/Repaired tag, queue position `k of N`, `Previous`/`Next`, and `Go to layer`), scrolling comparison body, and sticky decision footer with notice slot, `Mark done`, and swap confirmation controls.
+- Left pane: grouped results list with an excluded/skipped footer. It carries no standing note about the scan.
+- Right pane: a sticky one-line toolbar, a scrolling comparison body, and a sticky one-row decision footer.
+  - The toolbar holds the occurrence's number, which is also the button that shows its row in the list; the frames between the page and the nearest frame, when there are any, with the full trail as tooltip; a `Repaired`, `Fixed on canvas` or `Skipped` tag; `Skip`; and `Previous`/`Next`. It does not repeat the component set, the layer name, the page and frame, or `k of N`.
+  - The footer holds the swap buttons on the right. Its left side holds one thing at a time, the first that applies: a notice; what an armed `Swap all N` will swap to (`Swap 3 to Heading · sm · Desktop?`); `Choose a replacement` or `No replacement available` while nothing is chosen. Otherwise it is empty: the comparison shows the swap and the buttons say its scope. Text there wraps and is never cut off.
 
-At narrow widths, the panes stack cleanly without causing whole-panel scrolling.
+At narrow widths, the panes stack cleanly without causing whole-panel scrolling, and the footer's message takes its own row above the buttons.
 
-Selecting a row immediately navigates to that occurrence in Figma. The plugin selects and zooms to the target node. Include an explicit `Go to layer` control as well, for clarity and keyboard accessibility.
+Selecting a row immediately navigates to that occurrence in Figma. The plugin selects and zooms to the target node. Selecting the current row again does the same, and so does `G`, for keyboard access. There is no separate `Go to layer` button.
 
 ## Queue workflow
 
-Each occurrence has a single done state. It is set from the selected item's `Mark done` control or with `Space`. Rows have no checkbox of their own.
+An occurrence is open until one of three things closes it:
 
-Done means the user is done with that item, whether because they fixed it, deleted it, accepted it, or intentionally chose not to handle it.
+- **Repaired**: the plugin swapped it and it re-inspected clean.
+- **Fixed on canvas**: a re-check found it healthy, or gone, without a plugin swap.
+- **Skipped**: the user set it aside with `Skip` or `Space`. It is still broken.
 
-Not done means the user wants it to remain in the queue.
+Remaining means open: not repaired, not fixed on canvas, and not skipped. Skips are counted apart from repairs, so a queue of skips never reads as finished.
 
-Done rows stay visible, dimmed with a check mark in the row index. Do not move them to a separate completed area in v1.
+`Skip` sits in the details toolbar, apart from the swap buttons: it is triage, not repair. Skipping the current occurrence moves on to the next remaining one, like a swap, and leaves a notice (`Skipped occurrence 2.`) with an `Undo` that takes the skip back and returns to it. Clicking a skipped row opens it in place, where `Skip` reads `Unskip`. Unskipping stays put. An occurrence that is repaired or fixed on canvas has no `Skip`. Rows have no checkbox of their own.
 
-Next should navigate to the next item that is not done. Previous should navigate to the previous one.
+Closed rows stay visible and dimmed. Do not move them to a separate completed area in v1.
 
-If the user clicks Next and the current item was fixed manually or removed, the plugin should mark that item done before moving on.
+Next should navigate to the next remaining occurrence, in displayed order. Previous should navigate to the previous one.
 
-If the current item is still broken and not done, Next should still move forward and leave it not done. The skipped item remains in the queue and can be revisited later.
+If the user clicks Next and the current item was fixed manually or removed, the plugin should mark that item fixed on canvas before moving on.
 
-Same-session done state should be preserved by node id across rescans where possible. Do not persist it across plugin runs in v1.
+If the current item is still broken, Next should still move forward and leave it open. It remains in the queue and can be revisited later.
+
+Skips should be preserved by node id across rescans where possible. A skipped occurrence a scan finds again is still `Skipped`, with no extra badge. Do not persist skips across plugin runs in v1.
+
+When nothing remains but some occurrences are skipped, the details pane says so (`Nothing else to repair`, with how many are skipped and still broken), and Rescan is not promoted to the primary button.
 
 ## Repaired occurrences
 
-An occurrence repaired by a swap stays in the list, dimmed with a check mark and labelled `Repaired`, and counts toward its group's done progress. Next and Previous skip it.
+An occurrence repaired by a swap stays in the list, dimmed with a check mark and labelled `Repaired`, and lowers the number remaining under its group. Next and Previous pass over it.
 
-Opening a repaired occurrence shows what it was swapped to and keeps the sticky header and footer notice slot. It offers no further swap and no done toggle: its done state is the plugin's, not the user's note.
+Opening a repaired occurrence shows what it was swapped to and keeps the sticky toolbar and footer notice slot. It offers no further swap and no `Skip`.
 
-The status line counts repairs against what the scan found, for example `2 of 6 missing variants repaired`. A queue with everything repaired keeps its rows; it must not read as a scan that found nothing.
+The status line counts down what remains of what the scan found, for example `4 of 6 remaining`, and names skips apart: `3 of 6 remaining, 1 skipped`. Before anything is handled it reads `6 missing variants`. A queue with everything repaired keeps its rows; it must not read as a scan that found nothing.
 
-A new scan forgets repairs. A repaired occurrence is then either healthy and no longer found, or found again because its swap was undone, in which case it is an open occurrence, not a done one.
+A new scan forgets repairs. A repaired occurrence is then either healthy and no longer found, or found again because its swap was undone, in which case it is an open occurrence again.
 
 ## Staying in step with the file
 
-The plugin does not listen for document changes. The list is a snapshot of the last scan, and a line under the list says so. It is brought up to date where the user is looking:
+The plugin does not listen for document changes. The list is a snapshot of the last scan, and the Rescan button's tooltip says what Rescan is for. The list is brought up to date where the user is looking:
 
-- Going to an occurrence re-inspects it. One fixed by hand is marked done. A repaired one that is a missing variant again, because its swap was undone, becomes an open occurrence again.
-- A done mark a re-check sets is the plugin's, like a repair, and not the user's note. A later re-check that finds a missing variant again takes it back, and a new scan forgets it. A mark the user sets or clears is theirs and is left alone.
+- Going to an occurrence re-inspects it. One fixed by hand is marked `Fixed on canvas`, and that holds for a skipped one too: the skip was a note about a broken layer. A repaired one that is a missing variant again, because its swap was undone, becomes an open occurrence again.
+- `Fixed on canvas` is the plugin's finding, like a repair, and not the user's note. A later re-check that finds a missing variant again takes it back, and a new scan forgets it. A skip is the user's and is left alone while the occurrence is still broken.
 - Next also re-inspects the occurrence it leaves.
 - Just before a swap, the occurrence is re-inspected, and the swap is refused if it is no longer a missing variant. A hand fix is never overwritten.
 
 Other canvas changes show up on Rescan.
 
-After a clean swap the panel and the canvas move to the next occurrence that is not done.
+After a clean swap the panel and the canvas move to the next remaining occurrence.
 
 ## Rescan behavior
 
@@ -201,11 +214,13 @@ During scanning, show Cancel.
 
 After scan completion, show Rescan.
 
-Rescan should repeat the scan before it, covering the same selection, active page, or chosen pages, while preserving same-session done state for matching node ids where possible.
+Rescan should repeat the scan before it, covering the same selection, active page, or chosen pages, while preserving same-session skips for matching node ids where possible. Rescan becomes the primary button only when nothing remains and nothing is skipped.
 
 When a scan was started with `Current page` scope, switching pages in Figma while the scan or workspace is open automatically scans the newly active page (deferring until any in-flight single or bulk swap settles, and ignoring `Selection`, `Whole file`, `Scan options`, and same-page navigation). What a deferred swap came to is not lost with the old list: its message names the page it happened on and is shown with the new page's results, for example `Repair failed on "WIP": …` or `On "WIP": 2 swapped, 1 failed. Go back to that page to check.`
 
-If a node the user marked done still appears broken after rescan, keep it done but indicate that it is still detected so the user can reconsider.
+If a node the user skipped still appears broken after rescan, keep it `Skipped`. A skip already says the occurrence is broken, so it needs no further badge.
+
+A canceled scan's status line keeps saying so once work starts: `Scan canceled. 7 missing variants found so far, 4 remaining.`
 
 ## Variant repair
 
@@ -224,7 +239,8 @@ Below the `Replace with` table inside `.details-body`, a compact `Preview` stage
 The plugin can suggest a closest valid variant. Single-occurrence swaps (`Swap instance` or `Swap this one`) apply immediately on one click since a single swap is directly reversible with `Cmd+Z`, while bulk swaps (`Swap all N`) require a second click to confirm (`Confirm swap of N` or `Cancel`).
 
 - A variant that matches none of the deleted variant's values is not suggested.
-- The suggestion is chosen for the user only when every value of the deleted variant sits under a property that still has it, and position was not contradicted. If some values are gone, could not be placed, or were paired against their position, the closest variant is marked `Suggested` as a hint, the choice is left empty, and a note explains why.
+- The suggestion is chosen for the user only when every value of the deleted variant sits under a property that still has it, and position was not contradicted. If some values are gone, could not be placed, or were paired against their position, the closest variant is marked `Suggested` as a hint and the choice is left empty. The footer then says `Choose a replacement`. A note above the candidates explains why only when the tags do not already: for an ambiguous value, a best-guess pairing, a value no longer in the set, or nothing to suggest. In the routine case, a deleted value with a closest variant suggested, the `Missing value` and `Suggested` tags say it and there is no note.
+- Choosing a replacement with the mouse keeps keyboard focus on the chosen row, without a focus ring. The ring returns when the keyboard moves focus.
 
 Closest-match scoring should be simple and explainable:
 
@@ -250,7 +266,8 @@ Repair remains explicitly experimental in copy and UI treatment. Before applying
 
 - Current missing variant values reconstructed from the orphan component name.
 - Selected replacement variant values.
-- A short note that Figma's instance-swap behavior is used to preserve overrides.
+
+The panel does not carry a standing note that overrides are preserved. Jason removed it in the redundancy redesign.
 
 After applying a swap, the plugin should re-inspect the occurrence and only count it as repaired if it now reads as healthy. If it cannot be read, say the swap was applied but could not be confirmed.
 
@@ -258,9 +275,10 @@ After applying a swap, the plugin should re-inspect the occurrence and only coun
 
 Support simple queue shortcuts when focus is not inside a form control:
 
-- `N`: next occurrence that is not done
-- `P`: previous occurrence that is not done
-- `Space`: toggle done for current occurrence
+- `N`: next remaining occurrence
+- `P`: previous remaining occurrence
+- `Space`: skip the current occurrence and move on, or unskip it if it is skipped. On a row reached by keyboard it skips or unskips that row and stays put. A held key counts once.
+- `G`: go to the current occurrence's layer again
 - `1` through `9`: pick a numbered replacement candidate when details are active
 
 Avoid ambiguous Enter-key behavior in v1.
@@ -293,7 +311,7 @@ The remaining risk is breadth, not core viability. The repair workflow should be
 
 - Should a later version support hiding done rows?
 - Should a later version support search across group names, pages, parent containers, and paths?
-- Should a later version persist done state per Figma file?
+- Should a later version persist skips per Figma file?
 - Should a later version offer group-level bulk repair after more override/property fixtures are tested?
 
 ## Decisions since the first version
@@ -309,3 +327,9 @@ Decided across May and November 2026:
 - **Automatic rescan when switching pages after a Current page scan** (issue 64). While a `Current page` scan or workspace is open, switching pages in Figma automatically cancels any superseded scan of the previous page (or waits for an in-flight swap to finish without pulling the canvas back) and scans the newly active page, while `Selection` and `Whole file` scopes remain pinned to their chosen targets.
 - **Visual preview for the selected replacement variant** (issue 65). Below the `Replace with` table in `.details-body`, the panel renders a lazy offline `@2x` PNG preview (bounded at `800px` max edge for oversized components) of whichever replacement variant is currently selected, showing component `W × H` dimensions over a theme-aware transparency stage, caching per `componentId` with `URL.revokeObjectURL` cleanup across scans, and updating `#variant-preview-slot` in place so focus, scroll, and armed swaps are never disrupted. To fit the comparison table and preview comfortably without making `Scan options` oversized, `Scan options` starts compact at `800 by 480` while entering the swap workspace expands the default window height to `800 by 960` (with `1200 by 1200` maximum resize bounds) until the user resizes manually.
 - **Immediate single swap vs confirmed bulk swap** (issue 68). Single-occurrence swaps (`Swap instance` on singletons and `Swap this one` on bulk sets) execute immediately on one press (ignoring trailing double-click events so advancing the queue does not swap a second instance under the cursor), while `Swap all N` retains two-step confirmation (`Confirm swap of N` and `Cancel`) with the `400ms` arming guard.
+- **Redundancy redesign: every fact has one owner** (`specs/plan-workspace-redundancy.md`). The workspace stated most facts two to nine times. Now:
+  - The list is sub-grouped by bulk swap set and numbered in displayed order, so `Swap all N` points at N rows that sit together and Next walks down the list.
+  - Rows print their number and layer name, and their place only when it is not written once above them. A first pass dropped the name from layers still named after their set; Jason put it back after seeing rows that were a bare number.
+  - Counts count down what remains. `Mark done` became `Skip`, which moves on, sits in the toolbar and is counted apart from repairs. `Done` and `Still detected` are gone; a hand fix reads `Fixed on canvas`.
+  - The two-row details header became a one-line toolbar, and the three-line footer became one row.
+  - Removed: the `Go to layer` button (`G`, or clicking the row again), the raw orphan name disclosure (now a tooltip and a fallback), the scan note under the list (now the Rescan tooltip), the overrides note, the swap summary, and the note above the candidates in the routine missing-value case.

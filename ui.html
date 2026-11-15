@@ -250,16 +250,6 @@
       font-variant-numeric: tabular-nums;
     }
 
-    .topbar-done {
-      color: var(--figma-color-text-secondary);
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-
-    .topbar-done:empty {
-      display: none;
-    }
-
     .topbar-actions {
       display: flex;
       flex: none;
@@ -614,8 +604,32 @@
       font-weight: var(--font-weight-bold);
     }
 
+    /* With one component set its header is the list's title, not a control:
+       there is nothing to collapse to and the top bar carries the count. */
+    .group-header.static {
+      display: flex;
+      align-items: center;
+      padding-left: var(--space-8);
+    }
+
+    .group.single .group-context {
+      padding-left: var(--space-8);
+    }
+
     .subgroup-header {
       padding-left: var(--space-24);
+    }
+
+    .group.single .subgroup-header {
+      padding-left: var(--space-4);
+    }
+
+    .group.single .subgroup .group-context {
+      padding-left: var(--space-24);
+    }
+
+    .group.single .subgroup .result-row {
+      padding-left: var(--space-20);
     }
 
     .group-name,
@@ -645,8 +659,12 @@
       transform: rotate(-90deg);
     }
 
+    /* How many remain under a header, a check once none do, or how many
+       were skipped. */
     .progress {
+      display: inline-flex;
       flex: none;
+      align-items: center;
       margin-left: auto;
       color: var(--figma-color-text-secondary);
       font-weight: var(--font-weight-regular);
@@ -713,52 +731,35 @@
       text-overflow: ellipsis;
     }
 
-    .row-chips {
-      display: flex;
-      flex: 0 1 auto;
-      gap: var(--space-8);
-      min-width: 0;
-      overflow: hidden;
-    }
-
-    .row-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-4);
-      color: var(--figma-color-text-secondary);
-    }
-
-    .row-chip::before {
-      content: "";
-      flex: none;
-      width: 5px;
-      height: 5px;
-      border-radius: 50%;
-      background: var(--figma-color-text-secondary);
-    }
-
-    .row-chip.warning::before {
-      background: var(--figma-color-text-warning);
-    }
-
-    .row-chip.danger::before {
-      background: var(--figma-color-text-danger);
-    }
-
     .result-row .badge {
       margin-left: auto;
+    }
+
+    /* Clicking a row goes to its layer on the canvas. The target says so on
+       the row under the pointer and on the selected one, which can be
+       clicked again to go back to it. Its room is always kept, so showing
+       it moves nothing. */
+    .row-target {
+      display: inline-flex;
+      flex: none;
+      margin-left: auto;
+      color: var(--figma-color-icon-secondary, var(--figma-color-text-secondary));
+      visibility: hidden;
+    }
+
+    .result-row .badge + .row-target {
+      margin-left: 0;
+    }
+
+    .result-row:hover:not(:disabled) .row-target,
+    .result-row.selected:not(:disabled) .row-target {
+      visibility: visible;
     }
 
     .empty {
       display: grid;
       gap: var(--space-4);
       padding: var(--space-4) var(--space-8);
-      color: var(--figma-color-text-secondary);
-      text-wrap: pretty;
-    }
-
-    .scan-note {
-      padding: var(--space-8) var(--space-8) var(--space-4);
       color: var(--figma-color-text-secondary);
       text-wrap: pretty;
     }
@@ -797,69 +798,49 @@
       text-wrap: pretty;
     }
 
-    /* Details: what the occurrence is, the comparison, then the decision. */
-    .details-header {
-      display: grid;
-      flex: none;
-      gap: var(--space-4);
-      padding: var(--space-8) max(var(--space-8), calc(100% - var(--details-measure))) var(--space-8) var(--space-12);
-      border-bottom: 1px solid var(--figma-color-border);
-    }
-
-    .details-heading,
-    .details-location {
+    /* Details: one line of controls, the comparison, then the decision. The
+       list owns what the occurrence is and where, so the line does not
+       repeat it. */
+    .details-toolbar {
       display: flex;
+      flex: none;
       align-items: center;
       gap: var(--space-8);
       min-width: 0;
-      min-height: var(--control-height);
+      padding: var(--space-6) max(var(--space-8), calc(100% - var(--details-measure))) var(--space-6) var(--space-8);
+      border-bottom: 1px solid var(--figma-color-border);
     }
 
-    /* Pulled left by the button's own padding, so the name lines up with the
-       text under it. */
-    .details-title {
-      min-width: 0;
-      margin-left: calc(var(--space-4) * -1);
-      font-size: inherit;
-      font-weight: var(--font-weight-bold);
-    }
-
-    /* The name is also the way back to the occurrence's row in the list. */
-    .title-button {
-      display: block;
-      max-width: 100%;
-      overflow: hidden;
-      border-color: transparent;
-      padding: 0 var(--space-4);
-      font-weight: inherit;
-      text-overflow: ellipsis;
-    }
-
-    .details-position {
+    /* The occurrence's number, and the way back to its row in the list. */
+    .reveal-button {
       flex: none;
-      margin-left: auto;
+      min-width: var(--control-height);
+      padding: 0 var(--space-4);
       color: var(--figma-color-text-secondary);
       font-variant-numeric: tabular-nums;
+    }
+
+    /* The frames between the page and the frame the list names. One line:
+       the full trail is its tooltip. */
+    .details-path {
+      min-width: 0;
+      overflow: hidden;
+      color: var(--figma-color-text-secondary);
+      text-overflow: ellipsis;
       white-space: nowrap;
+    }
+
+    .details-actions {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: var(--space-4);
+      margin-left: auto;
     }
 
     .details-nav {
       display: flex;
       flex: none;
-    }
-
-    .details-path {
-      display: -webkit-box;
-      min-width: 0;
-      overflow: hidden;
-      overflow-wrap: anywhere;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-    }
-
-    .details-location button {
-      flex: none;
-      margin-left: auto;
     }
 
     .details-body {
@@ -894,11 +875,6 @@
       display: grid;
       gap: var(--space-4);
       padding: 0 var(--space-8);
-    }
-
-    .repaired-panel h3 {
-      font-size: inherit;
-      font-weight: var(--font-weight-bold);
     }
 
     .repaired-panel p {
@@ -989,6 +965,20 @@
       color: var(--figma-color-text-danger);
     }
 
+    /* The name Figma kept for the deleted variant, shown in place of its
+       values when they could not be read out of it. */
+    .raw-name {
+      min-width: 0;
+      padding: 0 var(--space-8);
+      font-family: var(--font-family-code);
+      overflow-wrap: anywhere;
+    }
+
+    .compare-row .raw-name {
+      grid-column: 2 / -1;
+      padding: 0;
+    }
+
     .compare-cell {
       display: flex;
       align-items: center;
@@ -1028,6 +1018,14 @@
     .variant-table-row.selected,
     .variant-table-row.selected:hover {
       background: var(--figma-color-bg-selected, var(--figma-color-bg-secondary));
+    }
+
+    /* Choosing a row redraws it and focuses the new one from script, which
+       the browser rings like keyboard focus. After a click the filled radio
+       and the tint already say what is chosen, so the ring is kept for when
+       the keyboard moved focus: see setFocusCameFromKeyboard(). */
+    body:not(.keyboard-focus) .variant-table-row:focus-visible {
+      outline: none;
     }
 
     .variant-radio {
@@ -1182,36 +1180,17 @@
       }
     }
 
-    .raw-orphan {
-      padding: 0 var(--space-8);
-      color: var(--figma-color-text-secondary);
-    }
-
-    .raw-orphan summary {
-      width: fit-content;
-      border-radius: var(--border-radius-4);
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .raw-orphan code {
-      display: block;
-      margin-top: var(--space-4);
-      border-radius: var(--border-radius-4);
-      padding: var(--space-6) var(--space-8);
-      background: var(--figma-color-bg-secondary);
-      color: var(--figma-color-text);
-      font-family: var(--font-family-code);
-      overflow-wrap: anywhere;
-      white-space: pre-wrap;
-    }
-
-    /* The decision: what the swap will change, then the buttons. The right
-       padding keeps the buttons clear of the panel's resize grip. */
+    /* The decision, in one row. On the left, the one thing there is to say:
+       a notice, what an armed swap will do, or why the buttons are off. On
+       the right, the swap buttons. The comparison above shows the swap and
+       the buttons say its scope, so most of the time the left is empty. The
+       right padding keeps the buttons clear of the panel's resize grip. */
     .details-footer {
-      display: grid;
+      display: flex;
       flex: none;
-      gap: var(--space-8);
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-8) var(--space-12);
       padding: var(--space-8) max(var(--space-24), calc(100% - var(--details-measure))) var(--space-12) var(--space-12);
       border-top: 1px solid var(--figma-color-border);
     }
@@ -1220,35 +1199,34 @@
       display: none;
     }
 
-    #notice-slot:empty {
-      display: none;
-    }
-
-    .decision {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--space-8) var(--space-12);
-      min-width: 0;
-    }
-
-    .decision-text {
-      display: grid;
+    /* Text here wraps and is never cut off: the footer grows taller and the
+       buttons stay on the right. */
+    .footer-slot {
       flex: 1 1 160px;
       min-width: 0;
     }
 
-    .decision-summary {
-      overflow-wrap: anywhere;
+    .footer-slot:empty {
+      display: none;
     }
 
-    .decision-summary.pending,
-    .decision-caption {
+    .footer-prompt {
+      overflow-wrap: anywhere;
+      text-wrap: pretty;
+    }
+
+    .footer-prompt.pending {
       color: var(--figma-color-text-secondary);
     }
 
-    .decision-caption {
-      text-wrap: pretty;
+    /* The one thing a notice can do, such as take a skip back. */
+    .notice-action {
+      flex: none;
+      height: auto;
+      margin-left: auto;
+      padding: 0 var(--space-4);
+      color: var(--figma-color-text);
+      text-decoration: underline;
     }
 
     .decision-actions {
@@ -1295,6 +1273,11 @@
       .panel-splitter::before {
         display: none;
       }
+
+      /* Too narrow for a message beside the buttons: it takes its own row. */
+      .footer-slot {
+        flex-basis: 100%;
+      }
     }
   </style>
 </head>
@@ -1305,7 +1288,6 @@
            through #announcer instead. -->
       <div class="topbar-summary">
         <span class="status" id="status"></span>
-        <span class="topbar-done" id="done-count"></span>
       </div>
       <div class="topbar-actions" id="topbar-actions"></div>
     </header>
@@ -1327,11 +1309,18 @@
     // order, done state, or counts in here.
     const PanelLogic = (function () {
       // Queue order is list order. The main thread sorts findings by component
-      // set, page order, then document order before the panel receives them.
+      // set, page order, then document order. displayOrder() then gathers each
+      // component set's rows into the subgroups the list draws, so a row's
+      // number, Next, Previous, and the advance after a swap or a skip all walk
+      // down the list as it is shown.
+      //
+      // `doneById` holds every occurrence that is no longer open, whatever
+      // closed it: a swap, a fix on the canvas, or a skip. statusOf() says
+      // which.
 
       // Walks from the active occurrence in `direction`, wrapping around, to
-      // the next one not marked done. Returns the active id again when it is
-      // the only unresolved one, and null when every occurrence is done.
+      // the next one that is still open. Returns the active id again when it
+      // is the only open one, and null when none is open.
       function stepToUnresolved(findings, doneById, activeId, direction) {
         if (findings.length === 0) {
           return null;
@@ -1363,15 +1352,47 @@
         return null;
       }
 
-      // An occurrence the user marked done that a scan finds again is flagged
-      // "still detected": done is the user's note, not proof of a repair.
-      function withStillDetected(finding, doneById) {
-        return Object.assign({}, finding, {
-          stillDetected: Boolean(doneById[finding.id])
-        });
+      // What has become of an occurrence. A swap by the plugin repaired it; a
+      // re-check that found it healthy means it was fixed on the canvas; the
+      // user skipping it leaves it broken. `maps` is { repairedById,
+      // checkDoneById, doneById }.
+      function statusOf(id, maps) {
+        if (maps.repairedById && maps.repairedById[id]) {
+          return "repaired";
+        }
+        if (maps.checkDoneById && maps.checkDoneById[id]) {
+          return "fixed";
+        }
+        if (maps.doneById && maps.doneById[id]) {
+          return "skipped";
+        }
+        return "open";
       }
 
-      function groupFindings(findings, doneById) {
+      const STATUS_LABELS = { repaired: "Repaired", fixed: "Fixed on canvas", skipped: "Skipped" };
+
+      function statusLabel(status) {
+        return STATUS_LABELS[status] || "";
+      }
+
+      // How many of `items` are still open, and how many the user skipped. A
+      // skipped occurrence is still broken, so it is counted apart and never
+      // as work that is finished.
+      function countStatuses(items, maps) {
+        let remaining = 0;
+        let skipped = 0;
+        for (const item of items) {
+          const status = statusOf(item.id, maps);
+          if (status === "open") {
+            remaining += 1;
+          } else if (status === "skipped") {
+            skipped += 1;
+          }
+        }
+        return { total: items.length, remaining, skipped };
+      }
+
+      function groupFindings(findings) {
         const groups = new Map();
         for (const item of findings) {
           const name = item.componentSet.name;
@@ -1381,30 +1402,45 @@
           groups.get(name).push(item);
         }
 
-        return Array.from(groups.entries()).map(([name, items]) => ({
-          name,
-          items,
-          doneCount: items.filter((item) => doneById[item.id]).length
-        }));
+        return Array.from(groups.entries()).map(([name, items]) => ({ name, items }));
       }
 
       function formatCount(value) {
         return Number(value || 0).toLocaleString("en-US");
       }
 
-      // The status line's summary of the queue. Repaired occurrences stay in
-      // the list, so the total is what the scan found and repairs are counted
-      // against it. A canceled scan's list is incomplete; keep saying so, or
-      // the count reads as the whole answer.
-      function queueStatus(total, repairedCount, partial) {
+      // The status line's summary of the queue: what the scan found, then,
+      // once anything has been handled, how much of it remains. Skips are
+      // named apart from what remains. A canceled scan's list is incomplete;
+      // keep saying so, or the count reads as the whole answer.
+      function queueStatus(counts, partial) {
+        const { total, remaining, skipped } = counts;
         const found = `${formatCount(total)} missing variant${total === 1 ? "" : "s"}`;
+        const skippedPart = skipped > 0 ? `, ${formatCount(skipped)} skipped` : "";
+        const untouched = remaining === total;
         if (partial) {
-          return `Scan canceled. ${found} found so far${repairedCount > 0 ? `, ${formatCount(repairedCount)} repaired` : ""}.`;
+          return `Scan canceled. ${found} found so far${untouched ? "" : `, ${formatCount(remaining)} remaining${skippedPart}`}.`;
         }
-        if (repairedCount > 0) {
-          return `${formatCount(repairedCount)} of ${found} repaired`;
+        if (untouched) {
+          return found;
         }
-        return found;
+        return `${formatCount(remaining)} of ${formatCount(total)} remaining${skippedPart}`;
+      }
+
+      // What a group's or subgroup's header shows beside its name: the number
+      // remaining, which is the N in "Swap all N" for a bulk swap set; a check
+      // once everything is repaired or fixed; or how many were skipped when
+      // only skips are left. Never a fraction: "2/3" reads as two of three done.
+      function headerCount(counts) {
+        if (counts.remaining > 0) {
+          const text = formatCount(counts.remaining);
+          return { kind: "remaining", text, spoken: `${text} remaining` };
+        }
+        if (counts.skipped > 0) {
+          const text = `${formatCount(counts.skipped)} skipped`;
+          return { kind: "skipped", text, spoken: text };
+        }
+        return { kind: "check", text: "", spoken: "None remaining" };
       }
 
       // The frame or section an occurrence sits in. An instance placed
@@ -1416,6 +1452,46 @@
           return "";
         }
         return parent.name || "";
+      }
+
+      // Where an occurrence sits: its page and the frame or section around it.
+      function placeLabel(item) {
+        const parentName = parentLabel(item);
+        return parentName ? `${item.pageName} / ${parentName}` : item.pageName;
+      }
+
+      // What a row says besides its number: its layer's name, then its place
+      // when that is not written once above the rows. The name is there even
+      // when the layer was never renamed and only repeats its component
+      // set's name. A row that is a bare number reads as if something were
+      // missing, so the name stays.
+      function rowLabel(item, placeIsShared) {
+        return { title: item.name, meta: placeIsShared ? "" : placeLabel(item) };
+      }
+
+      // A row's name for a screen reader. The number is the one thing every
+      // row has, so it comes first.
+      function rowSpokenName(position, title, status) {
+        return [`Occurrence ${formatCount(position)}`, title, statusLabel(status)].filter(Boolean).join(", ");
+      }
+
+      // The frames between an occurrence's page and its nearest frame. The
+      // list already shows the page and the nearest frame, so this is only
+      // what lies between them, and it is empty for most occurrences.
+      // `trail` is the whole way down, from the page to the nearest frame.
+      function subPath(item) {
+        const crumbs = Array.isArray(item.breadcrumb) ? item.breadcrumb : [];
+        const pageIndex = crumbs.findIndex((part) => part.type === "PAGE" || part.id === item.pageId);
+        const parentId = item.parentContext ? item.parentContext.id : null;
+        const parentIndex = crumbs.findIndex((part) => part.id === parentId);
+        if (pageIndex === -1 || parentIndex <= pageIndex) {
+          return { text: "", trail: "" };
+        }
+        const names = (parts) => parts.map((part) => part.name).filter(Boolean).join(" / ");
+        return {
+          text: names(crumbs.slice(pageIndex + 1, parentIndex)),
+          trail: names(crumbs.slice(pageIndex, parentIndex + 1))
+        };
       }
 
       // Which occurrence is active when a scan finishes: the one the user was
@@ -1554,31 +1630,152 @@
         return findings.filter((candidate) => !done[candidate.id] && bulkSwapSignature(candidate) === signature);
       }
 
-      // Shows differing property chips on queue rows whenever a component-set
-      // group contains two or more distinct bulk swap sets, including surviving
-      // properties (rendered with the neutral dot) that set two sets apart.
-      function distinguishingRowChips(item, groupItems) {
-        if (!groupItems || groupItems.length <= 1) {
+      // A list this long is split by frame even when it is one bulk swap set.
+      const SUBGROUP_ROWS_ABOVE = 40;
+
+      const BOOLEAN_WORDS = new Set(["true", "false", "on", "off", "yes", "no"]);
+
+      // How a component set's rows are divided in the list, or null when they
+      // are not. With two or more bulk swap sets the rows are gathered by set,
+      // so "Swap all 3" points at three rows that sit together. A single bulk
+      // swap set is only split once it is long, and then by frame. Subgroups
+      // come in the order their first row appears.
+      function subgroupsOf(groupName, items) {
+        const bySignature = new Map();
+        for (const item of items) {
+          const signature = bulkSwapSignature(item);
+          if (!bySignature.has(signature)) {
+            bySignature.set(signature, []);
+          }
+          bySignature.get(signature).push(item);
+        }
+
+        if (bySignature.size >= 2) {
+          const sets = Array.from(bySignature.entries());
+          const labels = bulkSubgroupLabels(sets.map(([, setItems]) => setItems[0]));
+          return sets.map(([signature, setItems], index) => ({
+            key: `${groupName}::${signature}`,
+            kind: "bulk",
+            label: labels[index].label,
+            title: labels[index].title,
+            items: setItems
+          }));
+        }
+
+        if (items.length <= SUBGROUP_ROWS_ABOVE) {
           return null;
         }
-        const distinctSets = new Set(groupItems.map(bulkSwapSignature));
-        if (distinctSets.size <= 1) {
-          return null;
+
+        const byFrame = new Map();
+        for (const item of items) {
+          const parentName = item.parentContext ? item.parentContext.name : "";
+          const label = parentName || "Missing variant";
+          const key = `${groupName}::${label}::${parentName || ""}`;
+          if (!byFrame.has(key)) {
+            byFrame.set(key, { key, kind: "frame", label, title: label, items: [] });
+          }
+          byFrame.get(key).items.push(item);
         }
-        const chips = bulkChipList(item);
-        if (chips.length === 0) {
-          return null;
-        }
-        const groupKeySets = groupItems.map((other) => new Set(bulkChipList(other).map(bulkChipKey)));
-        const differing = chips.filter((chip) => {
-          const key = bulkChipKey(chip);
-          return groupKeySets.some((otherKeys) => !otherKeys.has(key));
+        return Array.from(byFrame.values());
+      }
+
+      // The labels for a component set's bulk swap sets, given one occurrence
+      // from each. A label says only what tells the sets apart: the values of
+      // the properties that differ between them. The values they share are in
+      // the details, and repeating them on every header hides the difference.
+      function bulkSubgroupLabels(representatives) {
+        const chipLists = representatives.map((item) => bulkChipList(item));
+        const slot = (chip, index) => chip.name || `#${index}`;
+
+        // Every value each property has, in this set's variants and in the
+        // deleted ones, to tell when a bare value could belong to two.
+        const valuesByProperty = new Map();
+        const note = (name, value) => {
+          if (!name) {
+            return;
+          }
+          if (!valuesByProperty.has(name)) {
+            valuesByProperty.set(name, new Set());
+          }
+          valuesByProperty.get(name).add(String(value));
+        };
+        representatives.forEach((item, index) => {
+          chipLists[index].forEach((chip) => note(chip.name, chip.value));
+          for (const variant of item.siblingVariants || []) {
+            for (const [name, value] of Object.entries(variant.variantProperties || {})) {
+              note(name, value);
+            }
+          }
         });
-        if (differing.length > 0) {
-          return differing;
+        const isAmbiguous = (chip) => {
+          const value = String(chip.value);
+          if (BOOLEAN_WORDS.has(value.toLowerCase())) {
+            return true;
+          }
+          for (const [name, values] of valuesByProperty) {
+            if (name !== chip.name && values.has(value)) {
+              return true;
+            }
+          }
+          return false;
+        };
+
+        const valuesBySlot = new Map();
+        chipLists.forEach((chips) => {
+          chips.forEach((chip, index) => {
+            const key = slot(chip, index);
+            if (!valuesBySlot.has(key)) {
+              valuesBySlot.set(key, []);
+            }
+            valuesBySlot.get(key).push(String(chip.value));
+          });
+        });
+        const differs = (key) => {
+          const values = valuesBySlot.get(key) || [];
+          return values.length !== representatives.length || new Set(values).size > 1;
+        };
+
+        const drafts = representatives.map((item, repIndex) => {
+          const chips = chipLists[repIndex];
+          const label = chips
+            .filter((chip, index) => differs(slot(chip, index)))
+            .map((chip) => (chip.name && isAmbiguous(chip) ? bulkChipText(chip) : String(chip.value)))
+            .join(" · ");
+          const rawName = item.rawOrphanName || "Missing variant";
+          return { label, rawName, title: chips.length > 0 ? chips.map(bulkChipText).join(", ") : rawName };
+        });
+
+        // Two sets can differ in ways their values do not show, such as which
+        // value is the missing one. Fall back to the name Figma kept.
+        const seen = new Map();
+        for (const draft of drafts) {
+          seen.set(draft.label, (seen.get(draft.label) || 0) + 1);
         }
-        const unresolved = chips.filter((chip) => chip.status !== "ok" || chip.offPosition);
-        return unresolved.length > 0 ? unresolved : chips;
+        return drafts.map((draft) => ({
+          label: draft.label && seen.get(draft.label) === 1 ? draft.label : draft.rawName,
+          title: draft.title
+        }));
+      }
+
+      // The findings in the order the list draws them: component set by
+      // component set, and within each, subgroup by subgroup. Everything that
+      // has an order reads it from here, so a row's number is its place in the
+      // list and Next goes to the row below.
+      function displayOrder(findings) {
+        // No spread syntax here or anywhere in the shipped sources: Figma's
+        // parser does not take it.
+        let ordered = [];
+        for (const group of groupFindings(findings)) {
+          const subgroups = subgroupsOf(group.name, group.items);
+          if (subgroups) {
+            for (const subgroup of subgroups) {
+              ordered = ordered.concat(subgroup.items);
+            }
+          } else {
+            ordered = ordered.concat(group.items);
+          }
+        }
+        return ordered;
       }
 
       function applyBulkRepairResults(findings, maps, results, componentId) {
@@ -1587,12 +1784,7 @@
         const repairedById = Object.assign({}, srcMaps.repairedById);
         const doneById = Object.assign({}, srcMaps.doneById);
         const checkDoneById = Object.assign({}, srcMaps.checkDoneById);
-        const keepNotDoneById = Object.assign({}, srcMaps.keepNotDoneById);
-        const indexById = new Map();
-        const nextFindings = list.map((finding, index) => {
-          indexById.set(finding.id, index);
-          return finding;
-        });
+        const findingById = new Map(list.map((finding) => [finding.id, finding]));
 
         const resolvedIds = [];
         const refusedHealthyIds = [];
@@ -1602,8 +1794,7 @@
         let errorCount = 0;
 
         for (const result of results || []) {
-          const index = indexById.get(result.nodeId);
-          const item = index !== undefined ? nextFindings[index] : null;
+          const item = findingById.get(result.nodeId) || null;
           if (result.ok && !result.stillMissingVariant && !result.unverified) {
             const variant = item
               ? (item.siblingVariants || []).find((candidate) => candidate.id === componentId)
@@ -1611,21 +1802,15 @@
             repairedById[result.nodeId] = { variantName: variant ? variant.name : "the chosen variant" };
             doneById[result.nodeId] = true;
             delete checkDoneById[result.nodeId];
-            delete keepNotDoneById[result.nodeId];
-            if (item && item.stillDetected) {
-              nextFindings[index] = Object.assign({}, item, { stillDetected: false });
-            }
             resolvedIds.push(result.nodeId);
             continue;
           }
 
           if (!result.ok && result.refused && result.classification === "healthy-or-nonvariant-instance") {
+            // Already healthy, so someone fixed it on the canvas.
             if (item) {
-              nextFindings[index] = Object.assign({}, item, { stillDetected: false });
-              if (!doneById[item.id] && !keepNotDoneById[item.id]) {
-                doneById[item.id] = true;
-                checkDoneById[item.id] = true;
-              }
+              doneById[item.id] = true;
+              checkDoneById[item.id] = true;
             }
             refusedHealthyIds.push(result.nodeId);
             continue;
@@ -1642,11 +1827,9 @@
         }
 
         return {
-          findings: nextFindings,
           repairedById,
           doneById,
           checkDoneById,
-          keepNotDoneById,
           resolvedIds,
           refusedHealthyIds,
           reviewIds,
@@ -1666,16 +1849,24 @@
         bulkSwapSignature,
         checkVerdict,
         chooseActiveAfterScan,
-        distinguishingRowChips,
+        countStatuses,
+        displayOrder,
         formatCount,
         groupFindings,
+        headerCount,
         parentLabel,
+        placeLabel,
         queueStatus,
+        rowLabel,
+        rowSpokenName,
+        statusLabel,
+        statusOf,
+        subgroupsOf,
+        subPath,
         summarizeExclusions,
         nextUnresolvedAfter,
         stepToUnresolved,
-        tierCandidates,
-        withStillDetected
+        tierCandidates
       };
     })();
   </script>
@@ -1687,7 +1878,6 @@
     const topbarActions = document.getElementById("topbar-actions");
     const resizeGrip = document.getElementById("resize-grip");
     const announcer = document.getElementById("announcer");
-    const doneCountLabel = document.getElementById("done-count");
 
     const windowSize = {
       minWidth: 520,
@@ -1725,17 +1915,16 @@
       scanPartial: false,
       findings: [],
       diagnostics: [],
+      // Every occurrence that is no longer open, whatever closed it. One that
+      // is here and in neither map below was skipped by the user: still
+      // broken, set aside, and kept across rescans.
       doneById: {},
-      // Occurrences the user marked not done by hand. The background check
-      // does not mark these done again.
-      keepNotDoneById: {},
-      // Resolved occurrences: repaired by a swap in this session and
-      // re-inspected clean. They stay in the list as "Repaired", so group
-      // progress reads true. Maps id to what it was swapped to.
+      // Repaired by a swap in this session and re-inspected clean. They stay
+      // in the list as "Repaired". Maps id to what it was swapped to.
       repairedById: {},
-      // Done marks a re-check set, because the occurrence read as healthy or
-      // gone. Like a repair, such a mark is the plugin's and not the user's
-      // note: a later re-check may withdraw it, and a new scan forgets it.
+      // Fixed on the canvas: a re-check found the occurrence healthy or gone.
+      // Like a repair, this is the plugin's finding and not the user's note:
+      // a later re-check may withdraw it, and a new scan forgets it.
       checkDoneById: {},
       activeId: null,
       // The occurrence that was active when the current scan started.
@@ -1770,8 +1959,8 @@
       goToSeq: 0,
       statusHeldThroughGoTo: 0,
       diagnosticsExpanded: false,
-      rawOrphanOpen: false,
-      // The message about the last swap, check, or Go to: { text, tone }.
+      // The message about the last swap, check, skip, or Go to: { text, tone },
+      // plus { undoSkipId } when it can take a skip back.
       notice: null,
       // The occurrence whose lower tier of replacements the user unfolded.
       moreVariantsFor: null,
@@ -1780,6 +1969,10 @@
 
     // How wide the results pane may be, as a percentage of the workspace.
     const RESULTS_WIDTH = { min: 20, max: 60, keyStep: 2 };
+
+    // A component set with more rows than this starts with its subgroups
+    // closed, apart from the one the user is in.
+    const SUBGROUPS_CLOSED_ABOVE = 40;
 
     // A redraw rebuilds the controls, so focus is carried over by something
     // that survives it: the control's id, or the data attribute that names its
@@ -1942,27 +2135,31 @@
     // a group) rather than left behind by a click.
     let focusCameFromKeyboard = false;
     let swallowSpaceKeyup = false;
+    // The body carries the same fact for the stylesheet. Choosing a
+    // replacement with the mouse redraws its row and focuses the new one from
+    // script, which the browser would ring like keyboard focus. The ring on a
+    // replacement row is drawn only while this class is set.
+    function setFocusCameFromKeyboard(value) {
+      focusCameFromKeyboard = value;
+      document.body.classList.toggle("keyboard-focus", value);
+    }
     document.addEventListener("pointerdown", () => {
-      focusCameFromKeyboard = false;
-    }, true);
-
-    // True from the click that sent a single swap until the next fresh press.
-    // The swap redraws the footer, so the later clicks of that same
-    // multi-click land on whatever now sits under the pointer. They belong to
-    // the gesture however slowly they arrive, so this is not a timer.
-    let singleSwapGesture = false;
-    document.addEventListener("click", (event) => {
-      // `detail` counts the clicks of one gesture. 1 starts a new gesture, and
-      // a click made with the keyboard carries 0.
-      if (event.detail <= 1) {
-        singleSwapGesture = false;
-      }
+      setFocusCameFromKeyboard(false);
     }, true);
     document.addEventListener("keydown", (event) => {
       if (event.key === "Tab" || event.key.indexOf("Arrow") === 0) {
-        focusCameFromKeyboard = true;
+        setFocusCameFromKeyboard(true);
       }
     }, true);
+
+    // A notice is redrawn in place, without rewiring the workspace, so its
+    // action is handled from here.
+    main.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target && target.closest("#notice-undo")) {
+        undoSkip();
+      }
+    });
 
     document.addEventListener("keydown", (event) => {
       // The shortcuts belong to the workspace. During a scan findings are
@@ -1989,29 +2186,45 @@
         previousItem();
       }
 
+      // Re-centers the canvas on the current occurrence and re-checks it, as
+      // clicking its row again does. Useful after panning away, or after an
+      // undo on the canvas.
+      if (event.key.toLowerCase() === "g" && state.activeId) {
+        event.preventDefault();
+        activate(state.activeId, true);
+      }
+
       if (event.code === "Space") {
         const target = event.target instanceof Element ? event.target : null;
         // Space belongs to the focused control only when the keyboard put
         // focus there. A click also leaves focus on the button it pressed,
         // and that focus survives redraws: someone who clicks "Swap instance"
-        // and then presses Space means "mark done", not "apply".
+        // and then presses Space means "skip", not "apply".
         const control = focusCameFromKeyboard && target
           ? target.closest("[data-row-id], button, summary, a[href], [role='radio'], [role='separator']")
           : null;
-        if (control && control.hasAttribute("data-row-id")) {
-          // On a row reached by keyboard Space checks that row off, like a
-          // list item; Enter goes to it.
-          event.preventDefault();
-          swallowSpaceKeyup = true;
-          toggleDone(control.dataset.rowId);
-        } else if (!control) {
-          // No control chosen by keyboard: Space marks the active occurrence.
-          event.preventDefault();
-          swallowSpaceKeyup = true;
-          toggleDone(state.activeId);
+        const onRow = Boolean(control) && control.hasAttribute("data-row-id");
+        if (control && !onRow) {
+          // The control keeps Space: it presses a button, opens a
+          // disclosure, or chooses a replacement.
+          return;
         }
-        // Otherwise the control keeps Space: it presses a button, opens a
-        // disclosure, or chooses a replacement.
+        event.preventDefault();
+        // A skip moves on to the next occurrence, so a held key would skip
+        // its way down the whole queue. One press, one skip.
+        if (event.repeat) {
+          return;
+        }
+        swallowSpaceKeyup = true;
+        // On a row reached by keyboard Space skips that row and stays put,
+        // like checking off a list item, so a second press takes it back;
+        // Enter goes to the row. That holds for the current occurrence's row
+        // too. Otherwise Space skips the current occurrence and moves on.
+        if (onRow) {
+          toggleSkip(control.dataset.rowId, { stay: true });
+        } else {
+          toggleSkip(state.activeId);
+        }
       }
     });
 
@@ -2032,11 +2245,12 @@
     }
 
     // Shows a message the user needs to hear as well as see: the result of a
-    // swap, a check, or a Go to that failed. It appears in the details
-    // footer, beside the controls that caused it, and is spoken once. `tone`
-    // is "info", "warning", or "danger".
-    function reportStatus(text, tone) {
-      state.notice = { text, tone: tone || "info" };
+    // swap, a check, a skip, or a Go to that failed. It appears in the
+    // details footer, beside the controls that caused it, and is spoken
+    // once. `tone` is "info", "warning", or "danger". `extra` adds what the
+    // notice can do: { undoSkipId } gives it an Undo for that skip.
+    function reportStatus(text, tone, extra) {
+      state.notice = Object.assign({ text, tone: tone || "info" }, extra);
       drawNotice();
       announce(text);
     }
@@ -2046,12 +2260,13 @@
       drawNotice();
     }
 
-    // Puts the notice into the footer that is on screen now. Some messages
-    // arrive with no redraw to carry them; a redraw draws it from state.
+    // Redraws the footer's left slot in place: the notice, or what stands
+    // there when there is none. Some messages arrive with no redraw to carry
+    // them; a redraw draws the slot from state.
     function drawNotice() {
       const slot = document.getElementById("notice-slot");
       if (slot) {
-        slot.innerHTML = renderNotice();
+        slot.innerHTML = renderFooterSlot(activeItem());
         const noticeFooter = slot.closest(".details-footer.notice-only");
         if (noticeFooter) {
           noticeFooter.hidden = !state.notice;
@@ -2176,9 +2391,6 @@
           return { attribute, value: element.getAttribute(attribute) };
         }
       }
-      if (element.matches(".raw-orphan summary")) {
-        return { selector: ".raw-orphan summary" };
-      }
       return null;
     }
 
@@ -2241,18 +2453,18 @@
 
     function renderTopbar() {
       const hasResults = state.findings.length > 0 || state.scanStatus === "complete";
-      const doneCount = state.findings.filter((item) => state.doneById[item.id] && !state.repairedById[item.id]).length;
       // The bar leads with how much is left; the utilities sit to the right.
       status.textContent = hasResults ? findingsStatusText() : "";
-      doneCountLabel.textContent = doneCount > 0 ? `${formatCount(doneCount)} marked done` : "";
       // The swap is the next step while there is something to repair, so it
-      // alone is filled. Rescan takes over once every row is repaired or the
-      // queue is empty.
+      // alone is filled. Rescan takes over once nothing remains. A skipped
+      // occurrence is still broken, so skips alone do not hand over to Rescan.
       const isBulkBusy = Boolean(state.activeBulkRepair);
-      const rescanClass = !activeItem() || Boolean(state.repairedById[state.activeId]) ? ` class="primary"` : "";
+      const counts = queueCounts();
+      const rescanClass = counts.remaining === 0 && counts.skipped === 0 ? ` class="primary"` : "";
+      // The list is a snapshot of the last scan. This is where that is said.
       topbarActions.innerHTML = `
         ${hasResults ? `<button class="quiet" id="back" type="button">Scan options</button>` : ""}
-        ${state.scanStatus === "complete" ? `<button${rescanClass} id="rescan" type="button"${isBulkBusy ? " disabled" : ""}>Rescan</button>` : ""}
+        ${state.scanStatus === "complete" ? `<button${rescanClass} id="rescan" type="button" title="Re-check scanned scope for canvas changes"${isBulkBusy ? " disabled" : ""}>Rescan</button>` : ""}
       `;
 
       bind("back", () => {
@@ -2279,10 +2491,10 @@
     }
 
     // A new scan finds out afresh what is missing. An occurrence the plugin
-    // repaired, or a re-check ticked off, is either healthy and not found, or
-    // found again because the fix was undone. Either way its "done" was the
-    // plugin's, not the user's note, and must not come back as "Done" and
-    // "Still detected".
+    // repaired, or a re-check found fixed, is either healthy and not found, or
+    // found again because the fix was undone. Either way that was the
+    // plugin's finding, not the user's note, and must not come back as a
+    // skip. Skips are the user's and are kept.
     function forgetRepairs() {
       for (const id of Object.keys(state.repairedById).concat(Object.keys(state.checkDoneById))) {
         delete state.doneById[id];
@@ -2532,12 +2744,6 @@
       // The details pane keeps its place only while it shows the same occurrence.
       const sameDetails = previousDetailsBody && previousDetailsBody.dataset.itemId === String(state.activeId);
       const detailsScrollTop = sameDetails ? previousDetailsBody.scrollTop : 0;
-      // Read the disclosure from the page, not from its toggle event: the
-      // event arrives later and can lose a race with a quick next click.
-      const previousRawOrphan = document.querySelector(".raw-orphan");
-      if (previousRawOrphan) {
-        state.rawOrphanOpen = previousRawOrphan.open;
-      }
       const groups = groupFindings();
       // Room for the widest queue position, so the row names line up.
       const indexWidth = formatCount(state.findings.length).length;
@@ -2545,7 +2751,7 @@
         <div class="workspace" style="--results-width: ${state.resultsWidth}%">
           <section class="queue" aria-label="Missing variants">
             ${renderQueueToolbar(groups)}
-            <div class="results" id="results" style="--index-width: ${indexWidth}ch">${renderGroups(groups)}${renderScanNote()}</div>
+            <div class="results" id="results" style="--index-width: ${indexWidth}ch">${renderGroups(groups)}</div>
             ${renderDiagnostics()}
           </section>
           <div class="panel-splitter" id="panel-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize panels" aria-valuemin="${RESULTS_WIDTH.min}" aria-valuemax="${RESULTS_WIDTH.max}" aria-valuenow="${Math.round(state.resultsWidth)}" title="Drag, or use the arrow keys, to resize panels"></div>
@@ -2571,14 +2777,30 @@
       if (state.scanStatus !== "complete" && state.findings.length === 0) {
         return status.textContent || "";
       }
-      const repairedCount = state.findings.filter((item) => state.repairedById[item.id]).length;
-      return PanelLogic.queueStatus(state.findings.length, repairedCount, state.scanPartial);
+      return PanelLogic.queueStatus(queueCounts(), state.scanPartial);
+    }
+
+    // The maps that say what has become of each occurrence.
+    function statusMaps() {
+      return { repairedById: state.repairedById, checkDoneById: state.checkDoneById, doneById: state.doneById };
+    }
+
+    // "repaired", "fixed", "skipped", or "open".
+    function statusOf(id) {
+      return PanelLogic.statusOf(id, statusMaps());
+    }
+
+    function countsOf(items) {
+      return PanelLogic.countStatuses(items, statusMaps());
+    }
+
+    function queueCounts() {
+      return countsOf(state.findings);
     }
 
     // Where an occurrence sits: its page and the frame or section around it.
     function rowMeta(item) {
-      const parentName = PanelLogic.parentLabel(item);
-      return parentName ? `${item.pageName} · ${parentName}` : item.pageName;
+      return PanelLogic.placeLabel(item);
     }
 
     // The place every one of these rows shares, or "" when they differ or
@@ -2589,15 +2811,6 @@
       }
       const first = rowMeta(items[0]);
       return items.every((item) => rowMeta(item) === first) ? first : "";
-    }
-
-    // The details header's second line. A layer that has been renamed no
-    // longer says which component set it is an instance of, so that comes
-    // first; a layer still named after its set does not repeat it.
-    function locationLabel(item) {
-      const parentName = PanelLogic.parentLabel(item);
-      const place = [item.pageName, parentName].filter(Boolean).join(" / ");
-      return item.name === item.componentSet.name ? place : `Instance of ${item.componentSet.name} · ${place}`;
     }
 
     function formatCount(value) {
@@ -2618,58 +2831,17 @@
       return order;
     }
 
-    function unresolvedChips(item) {
-      return missingChipsOf(item).filter((chip) => chip.status !== "ok" || chip.offPosition);
-    }
-
-    function chipLabel(chip) {
-      return chip.name ? `${chip.name}=${chip.value}` : chip.value;
-    }
-
-    function missingSignature(item) {
-      const chips = unresolvedChips(item);
-      if (chips.length === 0) {
-        return "Missing variant";
-      }
-      return chips.map(chipLabel).sort().join(", ");
-    }
-
-    function subgroupKey(groupName, signature, parentName) {
-      return `${groupName}::${signature}::${parentName || ""}`;
-    }
-
+    // A group's subgroups, or null when its rows are not divided. A short
+    // group's subgroups start open, since they are the list; a long group's
+    // start closed, apart from the one the user is in.
     function buildSubgroups(group) {
-      if (group.items.length <= 40) {
+      const subgroups = PanelLogic.subgroupsOf(group.name, group.items);
+      if (!subgroups) {
         return null;
       }
-
-      const signatureCounts = new Map();
-      for (const item of group.items) {
-        const signature = missingSignature(item);
-        signatureCounts.set(signature, (signatureCounts.get(signature) || 0) + 1);
-      }
-
-      const subgroups = new Map();
-      for (const item of group.items) {
-        const signature = missingSignature(item);
-        const parentName = item.parentContext ? item.parentContext.name : "";
-        const label = signatureCounts.get(signature) === group.items.length
-          ? (parentName || signature)
-          : signature;
-        const key = subgroupKey(group.name, label, signatureCounts.get(signature) === group.items.length ? parentName : "");
-        if (!subgroups.has(key)) {
-          subgroups.set(key, {
-            key,
-            label,
-            items: []
-          });
-        }
-        subgroups.get(key).items.push(item);
-      }
-
-      return Array.from(subgroups.values()).map((subgroup) => Object.assign({}, subgroup, {
-        doneCount: subgroup.items.filter((item) => state.doneById[item.id]).length,
-        active: subgroup.items.some((item) => item.id === state.activeId)
+      const startCollapsed = group.items.length > SUBGROUPS_CLOSED_ABOVE;
+      return subgroups.map((subgroup) => Object.assign({}, subgroup, {
+        startCollapsed: startCollapsed && !subgroup.items.some((item) => item.id === state.activeId)
       }));
     }
 
@@ -2706,20 +2878,6 @@
       return icon(`<path d="M5 3l3 3 3-3M5 13l3-3 3 3"/>`);
     }
 
-    function distinguishingMissingChips(item, groupItems) {
-      return PanelLogic.distinguishingRowChips(item, groupItems);
-    }
-
-    function rowChipTone(chip) {
-      if (chip.status === "not-in-set") {
-        return " danger";
-      }
-      if (chip.status === "ok" && !chip.offPosition) {
-        return "";
-      }
-      return " warning";
-    }
-
     function renderQueueToolbar(groups) {
       // With one group there is nothing to collapse to.
       if (groups.length < 2) {
@@ -2738,89 +2896,104 @@
         return `<div class="empty"><span>No missing variants to repair.</span><span>Rescan to check the file again.</span></div>`;
       }
 
-      // Each row shows its place in the queue: the same number the details
-      // header shows and the announcer reads.
-      const positions = {};
-      state.findings.forEach((item, index) => {
-        positions[item.id] = index + 1;
-      });
-      return groups.map((group) => renderGroup(group, positions)).join("");
+      // With one component set its header is the list's title: there is
+      // nothing to collapse to, and the top bar already carries the count.
+      const single = groups.length === 1;
+      return groups.map((group) => renderGroup(group, single)).join("");
     }
 
-    function renderGroup(group, positions) {
+    // An occurrence's place in the queue, from 1. The list is in displayed
+    // order, so this is also its place in the list.
+    function positionOf(id) {
+      return state.findings.findIndex((item) => item.id === id) + 1;
+    }
+
+    // The count beside a header's name: how many remain, a check once all
+    // are repaired or fixed, or how many were skipped when only skips are
+    // left. The words a screen reader needs are not the ones on screen.
+    function renderHeaderCount(items) {
+      const count = PanelLogic.headerCount(countsOf(items));
+      const shown = count.kind === "check" ? iconCheck() : `<span aria-hidden="true">${escapeHtml(count.text)}</span>`;
+      return `<span class="progress" data-count-kind="${count.kind}">${shown}<span class="visually-hidden">${escapeHtml(count.spoken)}</span></span>`;
+    }
+
+    function renderGroup(group, single) {
       const subgroups = buildSubgroups(group);
-      const groupCollapsed = Boolean(state.collapsedGroups[group.name]);
-      return `
-        <section class="group">
-          <button class="group-header" type="button" data-group-name="${escapeHtml(group.name)}" aria-expanded="${groupCollapsed ? "false" : "true"}">
+      const groupCollapsed = !single && Boolean(state.collapsedGroups[group.name]);
+      // A place every row shares is written once, at the highest level that
+      // shares it: here if the whole set does, else under a subgroup's header.
+      const place = sharedRowMeta(group.items);
+      const header = single
+        ? `<div class="group-header static"><span class="group-name">${escapeHtml(group.name)}</span></div>`
+        : `<button class="group-header" type="button" data-group-name="${escapeHtml(group.name)}" aria-expanded="${groupCollapsed ? "false" : "true"}">
             <span class="group-caret ${groupCollapsed ? "is-collapsed" : ""}" aria-hidden="true">${chevronIcon()}</span>
             <span class="group-name">${escapeHtml(group.name)}</span>
-            <span class="progress">${formatCount(group.doneCount)}/${formatCount(group.items.length)} done</span>
-          </button>
-          ${groupCollapsed ? "" : subgroups ? renderSubgroups(subgroups, group.items, positions) : renderRows(group.items, group.items, positions, "")}
-        </section>
+            ${renderHeaderCount(group.items)}
+          </button>`;
+      const body = groupCollapsed ? "" : `
+        ${place ? `<div class="group-context">${escapeHtml(place)}</div>` : ""}
+        ${subgroups ? renderSubgroups(subgroups, Boolean(place)) : renderRows(group.items, Boolean(place))}
       `;
+      return `<section class="group${single ? " single" : ""}">${header}${body}</section>`;
     }
 
-    function renderSubgroups(subgroups, groupItems, positions) {
+    function renderSubgroups(subgroups, placeIsShared) {
       return subgroups.map((subgroup) => {
-        const collapsed = isSubgroupCollapsed(subgroup.key);
+        const collapsed = isSubgroupCollapsed(subgroup);
+        // A subgroup named after the frame its rows sit in already says so.
+        const frameSuffix = ` / ${subgroup.label}`;
+        const shared = placeIsShared ? "" : sharedRowMeta(subgroup.items);
+        const place = subgroup.kind === "frame" && shared.endsWith(frameSuffix) ? shared.slice(0, -frameSuffix.length) : shared;
         return `
           <section class="subgroup">
-            <button class="subgroup-header" type="button" data-subgroup-key="${escapeHtml(subgroup.key)}" aria-expanded="${collapsed ? "false" : "true"}">
+            <button class="subgroup-header" type="button" data-subgroup-key="${escapeHtml(subgroup.key)}" aria-expanded="${collapsed ? "false" : "true"}" title="${escapeHtml(subgroup.title)}">
               <span class="group-caret ${collapsed ? "is-collapsed" : ""}" aria-hidden="true">${chevronIcon()}</span>
               <span class="subgroup-title">${escapeHtml(subgroup.label)}</span>
-              <span class="progress">${formatCount(subgroup.doneCount)}/${formatCount(subgroup.items.length)} done</span>
+              ${renderHeaderCount(subgroup.items)}
             </button>
-            ${collapsed ? "" : renderRows(subgroup.items, groupItems, positions, subgroup.label)}
+            ${collapsed ? "" : `
+              ${place ? `<div class="group-context">${escapeHtml(place)}</div>` : ""}
+              ${renderRows(subgroup.items, placeIsShared || Boolean(shared))}
+            `}
           </section>
         `;
       }).join("");
     }
 
-    // Subgroups start collapsed, so a key that was never set means
-    // "collapsed". Drawing and toggling both read the state from here.
-    function isSubgroupCollapsed(key) {
-      const stored = state.collapsedSubgroups[key];
-      return stored === undefined ? true : stored;
+    // Whether a subgroup is drawn closed: what the user last chose, or how
+    // it starts when they have not touched it.
+    function isSubgroupCollapsed(subgroup) {
+      const stored = state.collapsedSubgroups[subgroup.key];
+      return stored === undefined ? subgroup.startCollapsed : stored;
     }
 
-    // Draws a list of rows. Where every row is in the same place, the place
-    // is written once above them and left off each row: a row shows only
-    // what tells it apart from its neighbors.
-    function renderRows(items, groupItems, positions, ownerLabel) {
-      const shared = sharedRowMeta(items);
-      // A subgroup named after the frame its rows sit in already says so.
-      const frameSuffix = ` · ${ownerLabel}`;
-      const context = shared && ownerLabel && shared.endsWith(frameSuffix) ? shared.slice(0, -frameSuffix.length) : shared;
-      return `
-        ${context ? `<div class="group-context">${escapeHtml(context)}</div>` : ""}
-        ${items.map((item) => renderResultRow(item, groupItems, positions, Boolean(shared))).join("")}
-      `;
+    // Draws a list of rows. `placeIsShared` says the rows' place is already
+    // written once above them, so no row repeats it.
+    function renderRows(items, placeIsShared) {
+      return items.map((item) => renderResultRow(item, placeIsShared)).join("");
     }
 
-    function renderResultRow(item, groupItems, positions, metaIsShared) {
-      const isRepaired = Boolean(state.repairedById[item.id]);
-      const isDone = Boolean(state.doneById[item.id]);
+    // A row is its number and its layer's name, plus its place when that is
+    // not written once above it. Its name for a screen reader starts with
+    // the number.
+    function renderResultRow(item, placeIsShared) {
+      const status = statusOf(item.id);
       const isActive = item.id === state.activeId;
       const isBulkBusy = Boolean(state.activeBulkRepair);
-      // The chips say what is missing or what sets rows apart, which no
-      // longer applies once repaired.
-      const distinguishing = isRepaired ? null : distinguishingMissingChips(item, groupItems);
-      const chipsLine = distinguishing
-        ? `<span class="row-chips">${distinguishing.map((chip) => `<span class="row-chip${rowChipTone(chip)}">${escapeHtml(chipLabel(chip))}</span>`).join("")}</span>`
-        : "";
-      const badge = isRepaired
-        ? `<span class="badge">Repaired</span>`
-        : item.stillDetected && isDone ? `<span class="badge warning">Still detected</span>` : "";
+      const position = positionOf(item.id);
+      const label = PanelLogic.rowLabel(item, placeIsShared);
+      const spoken = PanelLogic.rowSpokenName(position, [label.title, label.meta].filter(Boolean).join(", "), status);
+      // A skipped occurrence is still to do, so it keeps its number. Only one
+      // that is repaired or fixed trades it for a check.
+      const closed = status === "repaired" || status === "fixed";
+      const badge = status === "open" ? "" : `<span class="badge">${escapeHtml(PanelLogic.statusLabel(status))}</span>`;
       return `
-        <button class="result-row ${isActive ? "selected" : ""} ${isDone ? "done" : ""}" type="button" data-row-id="${escapeHtml(item.id)}"${isActive ? ` aria-current="true"` : ""}${isBulkBusy ? " disabled" : ""}>
-          <span class="row-index" aria-hidden="true">${isDone ? iconCheck() : formatCount(positions[item.id])}</span>
-          <span class="row-title">${escapeHtml(item.name)}</span>
-          ${isDone ? `<span class="visually-hidden">${isRepaired ? "Repaired" : "Done"}</span>` : ""}
-          ${metaIsShared ? "" : `<span class="row-meta">${escapeHtml(rowMeta(item))}</span>`}
-          ${chipsLine}
+        <button class="result-row ${isActive ? "selected" : ""} ${status === "open" ? "" : "done"}" type="button" data-row-id="${escapeHtml(item.id)}" data-layer-name="${escapeHtml(item.name)}" data-status="${status}" aria-label="${escapeHtml(spoken)}"${isActive ? ` aria-current="true" title="Go to layer (G)"` : ""}${isBulkBusy ? " disabled" : ""}>
+          <span class="row-index" aria-hidden="true">${closed ? iconCheck() : formatCount(position)}</span>
+          ${label.title ? `<span class="row-title">${escapeHtml(label.title)}</span>` : ""}
+          ${label.meta ? `<span class="row-meta">${escapeHtml(label.meta)}</span>` : ""}
           ${badge}
+          <span class="row-target" aria-hidden="true">${iconTarget()}</span>
         </button>
       `;
     }
@@ -2828,13 +3001,21 @@
     function renderDetails() {
       const item = activeItem();
       if (!item) {
-        // Nothing is active once every occurrence is repaired or marked done.
+        // Nothing is active once no occurrence is open. Skipped occurrences
+        // are still broken, so the pane must not read as finished.
         const listed = state.findings.length > 0;
+        const skipped = queueCounts().skipped;
+        const heading = skipped > 0 ? "Nothing else to repair" : "Nothing left to repair";
+        const body = skipped > 0
+          ? `${formatCount(skipped)} occurrence${skipped === 1 ? " is" : "s are"} skipped and still broken. Open one to repair it, or Rescan to check the file again.`
+          : listed
+            ? "Every occurrence listed is repaired or fixed. Rescan to check the file again."
+            : "Rescan to check the file again, or go back to scan options to scan somewhere else.";
         return `
           <div class="details-empty">
-            <h2>Nothing left to repair</h2>
-            <p>${listed ? "Every occurrence still listed is marked done. Rescan to check the file again." : "Rescan to check the file again, or go back to scan options to scan somewhere else."}</p>
-            <div id="notice-slot">${renderNotice()}</div>
+            <h2>${heading}</h2>
+            <p>${body}</p>
+            <div class="footer-slot" id="notice-slot">${renderFooterSlot(null)}</div>
           </div>
         `;
       }
@@ -2842,41 +3023,30 @@
       const repaired = state.repairedById[item.id];
       if (repaired) {
         // Nothing left to decide: say what was done and how to take it back.
+        // The toolbar's tag already says "Repaired".
         return `
-          ${renderDetailsHeader(item)}
+          ${renderDetailsToolbar(item)}
           <div class="details-body" data-item-id="${escapeHtml(item.id)}">
             <div class="repaired-panel">
-              <h3>Repaired</h3>
               <div class="repaired-summary">Swapped to <strong>${escapeHtml(repaired.variantName)}</strong>.</div>
-              <p>Undo it on the canvas with Cmd+Z, like any other change. Press "Go to layer" afterwards and this row reopens.</p>
+              <p>Undo it on the canvas with Cmd+Z, like any other change. Then click this row again, or press G, and it reopens.</p>
             </div>
-            <details class="raw-orphan" ${state.rawOrphanOpen ? "open" : ""}>
-              <summary>Raw orphan component name</summary>
-              <code>${escapeHtml(item.rawOrphanName)}</code>
-            </details>
           </div>
           <div class="details-footer notice-only"${state.notice ? "" : " hidden"}>
-            <div id="notice-slot">${renderNotice()}</div>
+            <div class="footer-slot" id="notice-slot">${renderFooterSlot(item)}</div>
           </div>
         `;
       }
 
       return `
-        ${renderDetailsHeader(item)}
+        ${renderDetailsToolbar(item)}
         <div class="details-body" data-item-id="${escapeHtml(item.id)}">
           ${renderComparison(item)}
           ${renderVariantPreview(item)}
-          <details class="raw-orphan" ${state.rawOrphanOpen ? "open" : ""}>
-            <summary>Raw orphan component name</summary>
-            <code>${escapeHtml(item.rawOrphanName)}</code>
-          </details>
         </div>
         <div class="details-footer">
-          <div id="notice-slot">${renderNotice()}</div>
-          <div class="decision">
-            <div class="decision-text">${renderDecisionText(item)}</div>
-            <div class="decision-actions">${renderConfirmSwapRow(item)}</div>
-          </div>
+          <div class="footer-slot" id="notice-slot">${renderFooterSlot(item)}</div>
+          <div class="decision-actions">${renderConfirmSwapRow(item)}</div>
         </div>
       `;
     }
@@ -3042,33 +3212,38 @@
       }
     }
 
-    // What the occurrence is and where, with the controls that act on its
-    // place: its position in the queue, previous and next, and Go to. The
-    // details pane does not scroll with the list, so this stays in view
-    // however far the list is scrolled.
-    function renderDetailsHeader(item) {
-      const position = state.findings.findIndex((finding) => finding.id === item.id) + 1;
-      const trail = (item.breadcrumb || []).map((part) => part.name).join(" / ");
-      const isRepaired = Boolean(state.repairedById[item.id]);
+    // One line above the comparison. The list owns what the occurrence is
+    // and where, so this line does not repeat it. It holds what the list
+    // cannot: the way back to the row when the list is scrolled or collapsed
+    // away from it, any frames between the page and the frame the list
+    // names, what has become of the occurrence, and the controls that move
+    // through the queue. The details pane does not scroll with the list, so
+    // this stays in view however far the list is scrolled.
+    function renderDetailsToolbar(item) {
+      const position = positionOf(item.id);
+      const status = statusOf(item.id);
       const isBulkBusy = Boolean(state.activeBulkRepair);
-      const statusTag = isRepaired
-        ? `<span class="tag done-tag">Repaired</span>`
-        : state.doneById[item.id] ? `<span class="tag done-tag">Done</span>` : "";
+      const path = PanelLogic.subPath(item);
+      const statusTag = status === "open" ? "" : `<span class="tag status-tag">${escapeHtml(PanelLogic.statusLabel(status))}</span>`;
+      // Skipping is triage, not repair, so it sits here and not with the
+      // swap buttons. An occurrence that is repaired or fixed has nothing
+      // left to skip.
+      const skipLabel = status === "skipped" ? "Unskip" : "Skip";
+      const skipButton = status === "repaired" || status === "fixed"
+        ? ""
+        : `<button class="quiet" id="skip" type="button" title="${skipLabel} (Space)"${isBulkBusy ? " disabled" : ""}>${skipLabel}</button>`;
       return `
-        <div class="details-header">
-          <div class="details-heading">
-            <h2 class="details-title"><button class="title-button" id="reveal-active" type="button" title="Show in the list">${escapeHtml(item.name)}</button></h2>
-            ${statusTag}
-            <span class="details-position">${formatCount(position)} of ${formatCount(state.findings.length)}</span>
+        <div class="details-toolbar">
+          <button class="quiet reveal-button" id="reveal-active" type="button" title="Show in the list" aria-label="${escapeHtml(`Occurrence ${formatCount(position)}, show in the list`)}">${formatCount(position)}</button>
+          ${path.text ? `<span class="details-path" title="${escapeHtml(path.trail)}">${escapeHtml(path.text)}</span>` : ""}
+          ${statusTag}
+          <span class="details-actions">
+            ${skipButton}
             <span class="details-nav">
               <button class="icon-button" id="nav-previous" type="button" aria-label="Previous occurrence" title="Previous (P)"${isBulkBusy ? " disabled" : ""}>${iconChevronLeft()}</button>
               <button class="icon-button" id="nav-next" type="button" aria-label="Next occurrence" title="Next (N)"${isBulkBusy ? " disabled" : ""}>${iconChevronRight()}</button>
             </span>
-          </div>
-          <div class="details-location">
-            <span class="details-path" title="${escapeHtml(trail)}">${escapeHtml(locationLabel(item))}</span>
-            <button class="quiet" id="go-to" type="button"${isBulkBusy ? " disabled" : ""}>${iconTarget()}<span>Go to layer</span></button>
-          </div>
+          </span>
         </div>
       `;
     }
@@ -3123,7 +3298,13 @@
     function renderComparison(item) {
       const columns = comparisonColumns(item);
       if (columns.length === 0) {
-        return `<p class="muted compare-caption">No sibling variants available.</p>`;
+        // Nothing to lay out in columns. The name Figma kept for the deleted
+        // variant is all there is to say about it.
+        return `
+          <div class="compare-caption">Missing variant</div>
+          ${item.rawOrphanName ? `<p class="raw-name">${escapeHtml(item.rawOrphanName)}</p>` : ""}
+          <p class="muted compare-caption">No sibling variants available.</p>
+        `;
       }
       const chips = missingChipsOf(item);
       const referenceByKey = {};
@@ -3137,7 +3318,7 @@
         <div class="compare" style="--compare-count: ${columns.length}">
           <div class="compare-caption">Missing variant</div>
           <div class="compare-row compare-head" aria-hidden="true"><span></span>${head}<span></span></div>
-          ${renderReferenceRow(chips, columns)}
+          ${renderReferenceRow(chips, columns, item.rawOrphanName)}
           <div class="compare-caption">Replace with</div>
           ${renderSuggestionNote(item)}
           ${renderVariantTable(item, columns, referenceByKey)}
@@ -3146,8 +3327,19 @@
     }
 
     // The missing variant's own row. Only a value that is gone or guessed is
-    // marked; a value with no mark is still available in the set.
-    function renderReferenceRow(chips, columns) {
+    // marked; a value with no mark is still available in the set. The name
+    // Figma kept for the deleted variant is the row's tooltip, and stands in
+    // for the values when they could not be read out of it.
+    function renderReferenceRow(chips, columns, rawName) {
+      const rawTitle = rawName ? ` title="${escapeHtml(rawName)}"` : "";
+      if (chips.length === 0) {
+        return `
+          <div class="compare-row reference-row" role="group" aria-label="${escapeHtml(`Missing variant. ${rawName || "Its values could not be read."}`)}"${rawTitle}>
+            <span class="row-mark">${iconWarning()}</span>
+            <span class="raw-name">${escapeHtml(rawName || "Its values could not be read.")}</span>
+          </div>
+        `;
+      }
       const hasDanger = chips.some((chip) => chip.status === "not-in-set");
       const hasIssue = hasDanger || chips.some((chip) => chip.status !== "ok" || chip.offPosition);
       const cells = columns.map((column) => {
@@ -3172,7 +3364,7 @@
         return `${label} ${chip.value}, ${statusLabel.toLowerCase()}`;
       }).join(". ");
       return `
-        <div class="compare-row reference-row" role="group" aria-label="${escapeHtml(`Missing variant. ${spoken}.`)}">
+        <div class="compare-row reference-row" role="group" aria-label="${escapeHtml(`Missing variant. ${spoken}.`)}"${rawTitle}>
           <span class="row-mark ${hasDanger ? "danger" : ""}">${hasIssue ? iconWarning() : ""}</span>
           ${cells}
           <span></span>
@@ -3180,14 +3372,23 @@
       `;
     }
 
-    // Shown when the panel has not chosen a replacement for the user: either
-    // nothing is suggested, or the suggestion is only a hint because parts of
-    // the deleted variant are gone from the set or could not be placed cleanly.
+    // Shown when the panel has not chosen a replacement for the user and the
+    // row above does not already say why. The routine case, a value that was
+    // deleted with a closest variant suggested, is told by the "Missing
+    // value" tag and the "Suggested" tag; a note there would repeat both on
+    // nearly every occurrence. The note is kept for what the tags cannot
+    // carry: a value that could not be placed, a pairing that is a guess, a
+    // value that is gone from the set, or nothing to suggest.
     function renderSuggestionNote(item) {
       if ((item.siblingVariants || []).length === 0 || (item.suggestedVariantId && item.preselectSuggestion !== false)) {
         return "";
       }
       const chips = item.missingVariantChips || [];
+      const routine = item.suggestedVariantId
+        && chips.every((chip) => !chip.offPosition && (chip.status === "ok" || chip.status === "missing-value"));
+      if (routine) {
+        return "";
+      }
       const notInSet = chips.filter((chip) => chip.status === "not-in-set").map((chip) => chip.value);
       const missing = chips.filter((chip) => chip.status === "missing-value").map((chip) => `${chip.name}=${chip.value}`);
       const unclear = chips.filter((chip) => chip.status === "ambiguous").map((chip) => chip.value);
@@ -3310,47 +3511,58 @@
       return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
     }
 
-    // The swap in words: each value the chosen replacement changes. Null
-    // while nothing is chosen.
-    function swapSummary(item) {
-      const variant = (item.siblingVariants || []).find((candidate) => candidate.id === state.selectedVariantId);
-      if (!variant) {
-        return null;
-      }
-      const changes = [];
-      for (const chip of missingChipsOf(item)) {
-        if (!chip.name) {
-          continue;
-        }
-        const next = (variant.variantProperties || {})[chip.name];
-        if (next != null && next !== chip.value) {
-          changes.push({ name: chip.name, from: chip.value, to: next });
-        }
-      }
-      if (changes.length === 0) {
-        return variant.name;
-      }
-      if (changes.length === 1) {
-        return `${changes[0].from} → ${changes[0].to}`;
-      }
-      return changes.map((change) => `${change.name}: ${change.from} → ${change.to}`).join(" · ");
-    }
-
     function bulkTargetsFor(item) {
       return PanelLogic.bulkSwapSet(state.findings, state.doneById, item);
     }
 
-    function renderDecisionText(item) {
-      const summary = swapSummary(item);
-      const fallback = (item.siblingVariants || []).length === 0 ? "No replacement available" : "Choose a replacement";
-      const bulkCount = bulkTargetsFor(item).length;
-      const caption = bulkCount >= 2
-        ? `This occurrence or all ${formatCount(bulkCount)} unresolved in this set. Overrides kept where Figma can.`
-        : "This instance only. Overrides kept where Figma can.";
-      return `
-        <div class="decision-summary ${summary ? "" : "pending"}" id="decision-summary">${escapeHtml(summary || fallback)}</div>
-        <div class="decision-caption">${caption}</div>
-      `;
+    // Whether "Swap all N" is armed for this occurrence and waiting on
+    // "Confirm swap of N".
+    function isBulkArmed(item) {
+      return Boolean(state.pendingSwap)
+        && state.pendingSwap.mode === "bulk"
+        && state.pendingSwap.nodeId === item.id
+        && state.pendingSwap.variantId === state.selectedVariantId
+        && bulkTargetsFor(item).length >= 2;
+    }
+
+    // The chosen replacement in words: its values in the set's property
+    // order, as the comparison's columns show them.
+    function chosenVariantLabel(item) {
+      const variant = (item.siblingVariants || []).find((candidate) => candidate.id === state.selectedVariantId);
+      if (!variant) {
+        return "";
+      }
+      const properties = variant.variantProperties || {};
+      const values = collectVariantPropertyNames(item.siblingVariants)
+        .map((name) => properties[name])
+        .filter((value) => value !== undefined && value !== null);
+      return values.length > 0 ? values.join(" · ") : variant.name;
+    }
+
+    // The left of the footer, beside the swap buttons. It holds one thing at
+    // a time, the first of these that applies:
+    //   1. a notice: what the last swap, check, skip or Go to came to;
+    //   2. what an armed "Swap all N" will swap to, since the chosen row may
+    //      be scrolled out of view and the buttons do not name it;
+    //   3. why the swap buttons are off, while nothing is chosen.
+    // Otherwise it is empty: the comparison shows the swap and the buttons
+    // say its scope.
+    function renderFooterSlot(item) {
+      if (state.notice) {
+        return renderNotice();
+      }
+      if (!item || state.repairedById[item.id]) {
+        return "";
+      }
+      if (isBulkArmed(item)) {
+        const count = formatCount(bulkTargetsFor(item).length);
+        return `<div class="footer-prompt" id="swap-target">${escapeHtml(`Swap ${count} to ${chosenVariantLabel(item)}?`)}</div>`;
+      }
+      if (!state.selectedVariantId) {
+        const prompt = (item.siblingVariants || []).length === 0 ? "No replacement available" : "Choose a replacement";
+        return `<div class="footer-prompt pending" id="footer-prompt">${prompt}</div>`;
+      }
+      return "";
     }
 
     // The footer's buttons. Single-occurrence swaps ("Swap instance" or "Swap
@@ -3361,9 +3573,7 @@
     function renderConfirmSwapRow(item) {
       const isBulkBusy = Boolean(state.activeBulkRepair);
       const isSingleBusy = Boolean(state.swapRequestId && state.swapNodeId === item.id);
-      const isBusy = isBulkBusy || isSingleBusy;
       const bulkCount = bulkTargetsFor(item).length;
-      const toggleDoneButton = `<button class="quiet" id="toggle-done" type="button"${isBusy ? " disabled" : ""}>${iconCheck()}<span>${state.doneById[item.id] ? "Mark not done" : "Mark done"}</span></button>`;
 
       if (isBulkBusy) {
         const progress = state.activeBulkRepair;
@@ -3379,28 +3589,21 @@
         // place avoids footer layout jumps during one-click swaps.
         if (bulkCount >= 2) {
           return `
-            ${toggleDoneButton}
             <button id="repair" type="button" aria-disabled="true">Applying…</button>
             <button class="primary swap-button" id="repair-bulk" type="button" disabled>Swap all ${formatCount(bulkCount)}</button>
           `;
         }
-        return `${toggleDoneButton}<button class="primary swap-button" id="repair" type="button" aria-disabled="true">Applying…</button>`;
+        return `<button class="primary swap-button" id="repair" type="button" aria-disabled="true">Applying…</button>`;
       }
 
       if (!state.selectedVariantId) {
         if (bulkCount >= 2) {
-          return `${toggleDoneButton}<button id="repair" type="button" disabled>Swap this one</button><button class="primary swap-button" id="repair-bulk" type="button" disabled>Swap all ${formatCount(bulkCount)}</button>`;
+          return `<button id="repair" type="button" disabled>Swap this one</button><button class="primary swap-button" id="repair-bulk" type="button" disabled>Swap all ${formatCount(bulkCount)}</button>`;
         }
-        return `${toggleDoneButton}<button class="primary swap-button" id="repair" type="button" disabled>Swap instance</button>`;
+        return `<button class="primary swap-button" id="repair" type="button" disabled>Swap instance</button>`;
       }
 
-      const pendingBulk = state.pendingSwap
-        && state.pendingSwap.mode === "bulk"
-        && state.pendingSwap.nodeId === item.id
-        && state.pendingSwap.variantId === state.selectedVariantId
-        && bulkCount >= 2;
-
-      if (pendingBulk) {
+      if (isBulkArmed(item)) {
         return `
           <button id="cancel-swap" type="button">Cancel</button>
           <button class="primary swap-button" id="repair-bulk" type="button">Confirm swap of ${formatCount(bulkCount)}</button>
@@ -3409,34 +3612,30 @@
 
       if (bulkCount >= 2) {
         return `
-          ${toggleDoneButton}
           <button id="repair" type="button">Swap this one</button>
           <button class="primary swap-button" id="repair-bulk" type="button">Swap all ${formatCount(bulkCount)}</button>
         `;
       }
 
-      const toggleDone = toggleDoneButton;
-      return `${toggleDone}<button class="primary swap-button" id="repair" type="button">Swap instance</button>`;
+      return `<button class="primary swap-button" id="repair" type="button">Swap instance</button>`;
     }
 
     // A message about the last thing that happened: the result of a swap, a
-    // background check, or a Go to that failed. Drawn in the details footer,
-    // beside the controls that caused it.
+    // background check, a skip, or a Go to that failed. Drawn in the details
+    // footer, beside the controls that caused it. A notice can carry one
+    // action that takes the thing back.
     function renderNotice() {
       if (!state.notice) {
         return "";
       }
       const tone = state.notice.tone;
-      return `<div class="notice ${tone}" id="notice">${tone === "info" ? iconCheck() : iconWarning()}<span>${escapeHtml(state.notice.text)}</span></div>`;
-    }
-
-    // The panel does not watch the file. Say what the list is, and when it is
-    // brought up to date.
-    function renderScanNote() {
-      if (state.findings.length === 0) {
-        return "";
-      }
-      return `<p class="scan-note">This list is from the last scan. Each occurrence is re-checked when you go to it. After other canvas changes, press Rescan.</p>`;
+      const undo = state.notice.undoSkipId
+        ? `<button class="link notice-action" id="notice-undo" type="button">Undo</button>`
+        : "";
+      // A check says something was done. A skip did nothing to the file, so
+      // its message carries no icon.
+      const mark = state.notice.undoSkipId ? "" : tone === "info" ? iconCheck() : iconWarning();
+      return `<div class="notice ${tone}" id="notice">${mark}<span>${escapeHtml(state.notice.text)}</span>${undo}</div>`;
     }
 
     function renderDiagnostics() {
@@ -3501,8 +3700,9 @@
 
       for (const header of main.querySelectorAll("[data-subgroup-key]")) {
         header.addEventListener("click", () => {
-          const key = header.dataset.subgroupKey;
-          state.collapsedSubgroups[key] = !isSubgroupCollapsed(key);
+          // The header says how it is drawn now, whether the user chose that
+          // or it started that way.
+          state.collapsedSubgroups[header.dataset.subgroupKey] = header.getAttribute("aria-expanded") === "true";
           render();
         });
       }
@@ -3529,20 +3729,11 @@
         });
       }
 
-      bind("go-to", () => activate(state.activeId, true));
-      bind("toggle-done", (event) => {
-        // A later click of the multi-click that sent a single swap. The
-        // queue has moved on and "Mark done" may now sit where the swap
-        // button was; marking the next occurrence done is not what was meant.
-        if (singleSwapGesture && Boolean(event) && event.detail > 1) {
-          return;
-        }
-        toggleDone(state.activeId);
-      });
+      bind("skip", () => toggleSkip(state.activeId));
       bind("nav-previous", () => previousItem());
       bind("nav-next", () => nextItem());
-      // The details header's name is the way back to the active row when the
-      // list has been scrolled or collapsed away from it.
+      // The toolbar's number is the way back to the active row when the list
+      // has been scrolled or collapsed away from it.
       bind("reveal-active", () => {
         expandActiveContainers();
         render({ revealActive: true });
@@ -3593,6 +3784,11 @@
         }
       }
       render();
+      // The redraw replaced the row that was pressed. Focus goes to its
+      // stand-in, so Tab carries on from the choice and not from the top of
+      // the panel. After a click the browser would ring that focus as if the
+      // keyboard had put it there; the `keyboard-focus` class on the body
+      // keeps the ring for when it did.
       const chosen = Array.from(main.querySelectorAll("[data-variant-id]")).find((button) => button.dataset.variantId === id);
       if (chosen) {
         chosen.focus({ preventScroll: true });
@@ -3821,17 +4017,7 @@
       if (!payload.ok) {
         return { text: `Bulk swap failed on ${where}: ${payload.error}`, tone: "danger" };
       }
-      const outcome = PanelLogic.applyBulkRepairResults(
-        state.findings,
-        {
-          repairedById: state.repairedById,
-          doneById: state.doneById,
-          checkDoneById: state.checkDoneById,
-          keepNotDoneById: state.keepNotDoneById
-        },
-        payload.results,
-        payload.componentId
-      );
+      const outcome = PanelLogic.applyBulkRepairResults(state.findings, statusMaps(), payload.results, payload.componentId);
       return bulkSummaryNotice(outcome.counts, where);
     }
 
@@ -3921,32 +4107,31 @@
         if (!state.findings.some((item) => item.id === finding.id)) {
           // Findings stream in the order the scan meets them. Nothing is
           // active until the scan ends and the list is in its final order.
-          state.findings.push(applyDoneState(finding));
+          state.findings.push(finding);
         }
       }
     }
 
+    // A finished scan's findings, put in the order the list draws them. An
+    // occurrence the user skipped earlier and the scan finds again is still
+    // skipped: a skip is the user's note that it is broken and set aside.
     function reconcileFindings(findings) {
-      const nextFindings = findings.map(applyDoneState);
+      const nextFindings = PanelLogic.displayOrder(findings);
       state.activeId = PanelLogic.chooseActiveAfterScan(nextFindings, state.doneById, state.previousActiveId);
       return nextFindings;
     }
 
-    function applyDoneState(finding) {
-      return PanelLogic.withStillDetected(finding, state.doneById);
-    }
-
     function groupFindings() {
-      return PanelLogic.groupFindings(state.findings, state.doneById);
+      return PanelLogic.groupFindings(state.findings);
     }
 
     function activate(id, navigate) {
       if (state.activeBulkRepair) {
         return;
       }
-      // Going back to the occurrence that is already active (its row, or
-      // "Go to layer") is navigation, not a new decision: the replacement the
-      // user chose, and an armed swap, stay as they are.
+      // Going back to the occurrence that is already active (its row, or G)
+      // is navigation, not a new decision: the replacement the user chose,
+      // and an armed swap, stay as they are.
       if (id !== state.activeId) {
         state.activeId = id;
         selectSuggestedVariantForActive();
@@ -3971,8 +4156,9 @@
       if (!item) {
         return;
       }
-      const position = state.findings.findIndex((finding) => finding.id === item.id) + 1;
-      announce(`${item.name}, ${formatCount(position)} of ${formatCount(state.findings.length)}${state.doneById[item.id] ? ", done" : ""}.`);
+      const status = statusOf(item.id);
+      const suffix = status === "open" ? "" : `, ${PanelLogic.statusLabel(status).toLowerCase()}`;
+      announce(`${item.name}, ${formatCount(positionOf(item.id))} of ${formatCount(state.findings.length)}${suffix}.`);
     }
 
     function requestGoTo(nodeId) {
@@ -3982,8 +4168,8 @@
 
     // Writes a status message that the Go to requests sent so far will not
     // overwrite when they answer. The next Go to the user asks for will.
-    function holdStatus(text, tone) {
-      reportStatus(text, tone);
+    function holdStatus(text, tone, extra) {
+      reportStatus(text, tone, extra);
       state.statusHeldThroughGoTo = state.goToSeq;
     }
 
@@ -3999,29 +4185,73 @@
       state.selectedVariantId = preselect ? item.suggestedVariantId : null;
     }
 
-    function toggleDone(id) {
-      if (state.activeBulkRepair || !id || state.repairedById[id]) {
+    // Skips an open occurrence, or takes a skip back. A skip sets the
+    // occurrence aside without repairing it: it is still broken, bulk swap
+    // and Next pass over it, and it stays skipped across a rescan. An
+    // occurrence that is repaired or fixed has nothing to skip.
+    //
+    // Skipping the current occurrence moves on to the next, unless
+    // `options.stay` says the skip was made on the row itself, where the
+    // user is working down the list and not through the queue.
+    function toggleSkip(id, options) {
+      const stay = Boolean(options && options.stay);
+      const item = state.findings.find((finding) => finding.id === id);
+      if (state.activeBulkRepair || !item) {
         return;
       }
-      const nowDone = !state.doneById[id];
-      state.doneById[id] = nowDone;
-      // Whatever a re-check thought, the mark is the user's from here on.
-      delete state.checkDoneById[id];
-      // An explicit "not done" is the user's decision; remember it so the
-      // background check does not overrule it.
-      if (nowDone) {
-        delete state.keepNotDoneById[id];
-      } else {
-        state.keepNotDoneById[id] = true;
+      const status = statusOf(id);
+      if (status === "repaired" || status === "fixed") {
+        return;
       }
+      // The set an armed bulk swap named has just changed size.
       if (state.pendingSwap && state.pendingSwap.mode === "bulk") {
         state.pendingSwap = null;
       }
-      render();
-      const item = state.findings.find((finding) => finding.id === id);
-      if (item) {
-        announce(`${item.name} marked ${nowDone ? "done" : "not done"}.`);
+      const position = formatCount(positionOf(id));
+
+      if (status === "skipped") {
+        // Unskipping stays put: the user is looking at this occurrence, or
+        // chose its row, to do something with it.
+        delete state.doneById[id];
+        if (state.notice && state.notice.undoSkipId === id) {
+          state.notice = null;
+        }
+        render();
+        announce(`Occurrence ${position} is no longer skipped.`);
+        return;
       }
+
+      state.doneById[id] = true;
+      if (id === state.activeId && !stay) {
+        // Like a swap, a skip moves on to the next occurrence there is still
+        // something to do with. With none left the pane says so.
+        const nextId = nextUnresolvedIdAfter(id);
+        if (nextId) {
+          activate(nextId, true);
+        } else {
+          state.activeId = null;
+          state.selectedVariantId = null;
+          render();
+        }
+      } else {
+        render();
+      }
+      // The skipped row is usually no longer the one on screen, so the way to
+      // take the skip back travels with the message. Held through the Go to
+      // above.
+      holdStatus(`Skipped occurrence ${position}.`, "info", { undoSkipId: id });
+    }
+
+    // Takes back the skip the notice on screen is about, and returns to that
+    // occurrence.
+    function undoSkip() {
+      const id = state.notice ? state.notice.undoSkipId : null;
+      if (!id || state.activeBulkRepair || statusOf(id) !== "skipped") {
+        return;
+      }
+      delete state.doneById[id];
+      state.notice = null;
+      activate(id, true);
     }
 
     function nextItem() {
@@ -4033,7 +4263,7 @@
         return;
       }
       // Re-check the occurrence being left, so one fixed by hand is marked
-      // done. move() queues the re-check of the one arrived at.
+      // fixed. move() queues the re-check of the one arrived at.
       queueCheck(item.id);
       move("next");
     }
@@ -4094,20 +4324,15 @@
       const verdict = PanelLogic.checkVerdict(payload);
       const wasRepaired = Boolean(state.repairedById[item.id]);
       if (verdict === "resolved") {
-        // Healthy or gone, so there is nothing left to repair. Tick it off,
-        // though not against the user's "not done", and remember the mark is
-        // the plugin's. Whatever the last scan said, it is not detected now.
-        const tick = !state.doneById[item.id] && !state.keepNotDoneById[item.id];
-        if (tick) {
+        // Healthy or gone, so there is nothing left to repair: it was fixed
+        // on the canvas. That holds for a skipped occurrence too. The skip
+        // was a note about a broken layer, and the layer is no longer broken.
+        const status = statusOf(item.id);
+        if (status === "open" || status === "skipped") {
           state.doneById[item.id] = true;
           state.checkDoneById[item.id] = true;
-        }
-        if (tick || item.stillDetected) {
-          item.stillDetected = false;
           render();
-        }
-        if (tick) {
-          announce(`${item.name} marked done.`);
+          announce(`${item.name} was fixed on the canvas.`);
         }
       } else if (verdict === "still-missing" && wasRepaired) {
         // The plugin repaired this one, and it is a missing variant again:
@@ -4180,7 +4405,6 @@
         const requestId = `one-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         state.swapRequestId = requestId;
         state.swapNodeId = item.id;
-        singleSwapGesture = Boolean(event) && event.detail >= 1;
         parent.postMessage({
           pluginMessage: {
             type: "repair-occurrence",
@@ -4204,6 +4428,10 @@
         && state.pendingSwap.variantId === state.selectedVariantId;
       if (!pending) {
         state.pendingSwap = { mode: "bulk", nodeId: item.id, variantId: state.selectedVariantId, armedAt: Date.now() };
+        // The footer's left slot holds one thing. While the swap is armed
+        // that has to be what it will swap to, so an earlier message makes
+        // way. One that arrives while armed is drawn over the target.
+        state.notice = null;
         render();
         return;
       }
@@ -4310,13 +4538,6 @@
       if (currentScreen() !== "workspace" || state.scanId !== active.scanId) {
         return;
       }
-      if (payload.ok && Array.isArray(payload.results)) {
-        for (const entry of payload.results) {
-          if (entry && entry.ok && !entry.unverified && !entry.stillMissingVariant) {
-            delete state.keepNotDoneById[entry.nodeId];
-          }
-        }
-      }
       if (flushPendingPageSwitchScan(() => leftPageBulkNotice(active, payload))) {
         return;
       }
@@ -4330,22 +4551,10 @@
         dropChecksSentBefore(nodeId);
       }
 
-      const outcome = PanelLogic.applyBulkRepairResults(
-        state.findings,
-        {
-          repairedById: state.repairedById,
-          doneById: state.doneById,
-          checkDoneById: state.checkDoneById,
-          keepNotDoneById: state.keepNotDoneById
-        },
-        payload.results,
-        payload.componentId
-      );
-      state.findings = outcome.findings;
+      const outcome = PanelLogic.applyBulkRepairResults(state.findings, statusMaps(), payload.results, payload.componentId);
       state.repairedById = outcome.repairedById;
       state.doneById = outcome.doneById;
       state.checkDoneById = outcome.checkDoneById;
-      state.keepNotDoneById = outcome.keepNotDoneById;
 
       const { counts, reviewIds } = outcome;
       let navigated = false;
@@ -4387,9 +4596,6 @@
         state.swapRequestId = null;
         state.swapNodeId = null;
       }
-      if (payload && payload.ok && !payload.unverified && !payload.stillMissingVariant) {
-        delete state.keepNotDoneById[payload.nodeId];
-      }
       if (flushPendingPageSwitchScan(() => leftPageRepairNotice(payload))) {
         return;
       }
@@ -4424,7 +4630,6 @@
           state.repairedById[repaired.id] = { variantName: variant ? variant.name : "the chosen variant" };
           state.doneById[repaired.id] = true;
           delete state.checkDoneById[repaired.id];
-          delete state.keepNotDoneById[repaired.id];
         }
         // Move on to the next unresolved occurrence. With none left, stay on
         // the repaired one, which now shows what it was swapped to.
@@ -4459,13 +4664,10 @@
       // The refusal carries what the main thread found, in the shape of a check.
       const found = { present: payload.present, stillMissingVariant: payload.stillMissingVariant, classification: payload.classification };
       if (PanelLogic.checkVerdict(found) === "resolved") {
-        // Fixed by hand since the scan. Leave the fix alone and tick it off.
+        // Fixed on the canvas since the scan. Leave the fix alone and say so.
         if (item) {
-          item.stillDetected = false;
-          if (!state.doneById[item.id] && !state.keepNotDoneById[item.id]) {
-            state.doneById[item.id] = true;
-            state.checkDoneById[item.id] = true;
-          }
+          state.doneById[item.id] = true;
+          state.checkDoneById[item.id] = true;
         }
         reportStatus(`${name} is no longer a missing variant, so it was not swapped.`, "info");
       } else {
