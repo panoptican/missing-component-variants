@@ -1,7 +1,8 @@
 const PLUGIN_SIZE = { width: 800, height: 480 };
 const MIN_PLUGIN_SIZE = { width: 520, height: 360 };
-const MAX_PLUGIN_SIZE = { width: 1200, height: 900 };
+const MAX_PLUGIN_SIZE = { width: 1200, height: 1200 };
 const SCAN_BATCH_SIZE = 20;
+const MAX_PREVIEW_EXPORT_EDGE = 800;
 const MEANINGFUL_PARENT_TYPES = new Set(["FRAME", "SECTION", "COMPONENT", "COMPONENT_SET", "PAGE"]);
 // Diagnostic reasons are shown to designers in the excluded-instances table,
 // so they are written in plain language, not as internal codes.
@@ -75,6 +76,11 @@ if (typeof figma !== "undefined") {
 
     if (message.type === "repair-occurrences") {
       await repairOccurrences(message.requestId, message.nodeIds, message.componentId);
+      return;
+    }
+
+    if (message.type === "preview-variant") {
+      await previewVariant(message.requestId, message.componentId);
       return;
     }
   };
@@ -1364,6 +1370,71 @@ async function repairOccurrences(requestId, nodeIds, componentId) {
   }
 }
 
+function buildPreviewExportSettings(width, height) {
+  const safeWidth = Number(width) || 0;
+  const safeHeight = Number(height) || 0;
+  const maxEdge = Math.max(safeWidth, safeHeight);
+  if (maxEdge > 0 && maxEdge * 2 > MAX_PREVIEW_EXPORT_EDGE) {
+    return {
+      format: "PNG",
+      constraint: {
+        type: safeWidth >= safeHeight ? "WIDTH" : "HEIGHT",
+        value: MAX_PREVIEW_EXPORT_EDGE
+      }
+    };
+  }
+  return {
+    format: "PNG",
+    constraint: {
+      type: "SCALE",
+      value: 2
+    }
+  };
+}
+
+async function inspectVariantPreview(componentId, getNodeById) {
+  if (!componentId) {
+    return { ok: false, error: "No replacement variant selected." };
+  }
+  const node = await getNodeById(componentId);
+  if (!node || node.removed || node.type !== "COMPONENT") {
+    return { ok: false, error: "Replacement variant component could not be found." };
+  }
+  if (typeof node.exportAsync !== "function") {
+    return { ok: false, error: "Preview export is unavailable for this component." };
+  }
+  const width = Math.round(Number(node.width) || 0);
+  const height = Math.round(Number(node.height) || 0);
+  const settings = buildPreviewExportSettings(width, height);
+  const bytes = await node.exportAsync(settings);
+  return {
+    ok: true,
+    bytes,
+    width,
+    height
+  };
+}
+
+async function previewVariant(requestId, componentId) {
+  try {
+    const result = await inspectVariantPreview(componentId, (id) => figma.getNodeByIdAsync(id));
+    figma.ui.postMessage({
+      type: "variant-preview-result",
+      payload: Object.assign({ requestId, componentId }, result)
+    });
+  } catch (error) {
+    figma.ui.postMessage({
+      type: "variant-preview-result",
+      payload: {
+        requestId,
+        componentId,
+        ok: false,
+        error: formatError(error)
+      }
+    });
+  }
+}
+
 // Figma does not commit a plugin's changes to undo history by default: its
 // documentation shows one undo taking back two uncommitted plugin actions.
 // Committing after each swap (or once around a bulk swap batch) makes that
@@ -1447,6 +1518,8 @@ function formatError(error) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    buildPreviewExportSettings,
+    inspectVariantPreview,
     isComponentSetError,
     isOrphanVariantComponent,
     isVirtualInstanceOverrideNode,

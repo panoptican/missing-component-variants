@@ -1093,6 +1093,95 @@
       color: var(--figma-color-text-danger);
     }
 
+    .variant-preview {
+      display: grid;
+      gap: var(--space-4);
+      min-width: 0;
+    }
+
+    .variant-preview-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--space-8);
+      padding: 0 var(--space-8);
+      color: var(--figma-color-text-secondary);
+    }
+
+    .variant-preview-meta {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .variant-preview-stage {
+      --checker-cell: color-mix(in srgb, var(--figma-color-bg-tertiary) 45%, transparent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 56px;
+      border: 1px solid var(--figma-color-border);
+      border-radius: var(--border-radius-6);
+      padding: var(--space-8) var(--space-12);
+      background-color: var(--figma-color-bg-secondary);
+      background-image:
+        linear-gradient(45deg, var(--checker-cell) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--checker-cell) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--checker-cell) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--checker-cell) 75%);
+      background-size: 12px 12px;
+      background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+      overflow: hidden;
+    }
+
+    .variant-preview-stage.is-empty,
+    .variant-preview-stage.is-loading {
+      background-image: none;
+    }
+
+    .variant-preview-stage.is-empty {
+      min-height: 44px;
+      padding: var(--space-8) var(--space-12);
+    }
+
+    .variant-preview-image {
+      display: block;
+      width: var(--preview-width, auto);
+      max-width: 100%;
+      max-height: 180px;
+      height: auto;
+      object-fit: contain;
+    }
+
+    .variant-preview-empty {
+      color: var(--figma-color-text-secondary);
+      text-align: center;
+      text-wrap: pretty;
+    }
+
+    .variant-preview-skeleton {
+      width: min(120px, 60%);
+      height: 32px;
+      border-radius: var(--border-radius-4);
+      background: var(--figma-color-bg-tertiary);
+      animation: preview-pulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes preview-pulse {
+      0%, 100% {
+        opacity: 0.45;
+      }
+      50% {
+        opacity: 0.9;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .variant-preview-skeleton {
+        animation: none;
+        opacity: 0.7;
+      }
+    }
+
     .raw-orphan {
       padding: 0 var(--space-8);
       color: var(--figma-color-text-secondary);
@@ -1603,15 +1692,15 @@
     const windowSize = {
       minWidth: 520,
       minHeight: 360,
-      // One size for every screen, so the panel does not jump as the user
-      // moves from scan options to the page list to the workspace.
+      // Scan options starts compact; entering the swap workspace doubles the
+      // default height so the comparison table and preview fit comfortably.
       launchWidth: 800,
       launchHeight: 480,
       defaultWidth: 800,
-      defaultHeight: 480,
+      defaultHeight: 960,
       maxWidth: 1200,
-      maxHeight: 900,
-      width: window.innerWidth || 720,
+      maxHeight: 1200,
+      width: window.innerWidth || 800,
       height: window.innerHeight || 480,
       // Set once the user resizes the panel with the grip. From then on the
       // size is theirs, and the plugin stops resizing the panel itself.
@@ -1649,6 +1738,10 @@
       // The occurrence that was active when the current scan started.
       previousActiveId: null,
       selectedVariantId: null,
+      // Cached visual previews of replacement variants keyed by componentId:
+      // { status: "loading" | "ready" | "error", requestId, url, width, height, error }.
+      variantPreviews: {},
+      previewSeq: 0,
       skippedNestedInstances: 0,
       loadingTitle: "Loading file",
       loadingDetail: "Preparing pages before scan options appear.",
@@ -1771,6 +1864,7 @@
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
         selectSuggestedVariantForActive();
         expandActiveContainers();
+        requestWorkspaceResize();
         render({ revealActive: true });
         announce(`Scan complete. ${findingsStatusText()}.`);
       }
@@ -1790,6 +1884,7 @@
           state.scanPartial = true;
           selectSuggestedVariantForActive();
           expandActiveContainers();
+          requestWorkspaceResize();
         }
         render({ revealActive: true });
       }
@@ -1830,6 +1925,10 @@
 
       if (message.type === "repair-occurrences-result") {
         handleBulkRepairResult(message.payload);
+      }
+
+      if (message.type === "variant-preview-result") {
+        handleVariantPreviewResult(message.payload);
       }
     };
 
@@ -2152,6 +2251,7 @@
       state.scanStatus = "idle";
       state.launchNotice = notice;
       dropEmptySelectionScope();
+      requestLaunchResize();
       if (state.scope === "selection") {
         // Go to replaced the file's selection with one instance. Ask for the
         // scanned layers back, so "Selection" still means them.
@@ -2172,8 +2272,19 @@
       state.checkDoneById = {};
     }
 
+    function revokeVariantPreviews() {
+      for (const key of Object.keys(state.variantPreviews)) {
+        const entry = state.variantPreviews[key];
+        if (entry && entry.url && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+          URL.revokeObjectURL(entry.url);
+        }
+      }
+      state.variantPreviews = {};
+    }
+
     function clearResults() {
       forgetRepairs();
+      revokeVariantPreviews();
       state.scannedPageId = null;
       state.pendingPageSwitchScan = false;
       state.pendingChecks = {};
@@ -2316,6 +2427,10 @@
       requestAutomaticResize(windowSize.launchWidth, windowSize.launchHeight);
     }
 
+    function requestWorkspaceResize() {
+      requestAutomaticResize(windowSize.defaultWidth, windowSize.defaultHeight);
+    }
+
     function launchScanSummary() {
       if (state.scope === "selection") {
         return `${state.launch.selectionCount} selected node${state.launch.selectionCount === 1 ? "" : "s"}`;
@@ -2425,6 +2540,7 @@
       if (options && options.revealActive) {
         revealActiveRow();
       }
+      ensureSelectedVariantPreview();
     }
 
     // How much is left to repair: the top bar's label, and what a finished
@@ -2727,6 +2843,7 @@
         ${renderDetailsHeader(item)}
         <div class="details-body" data-item-id="${escapeHtml(item.id)}">
           ${renderComparison(item)}
+          ${renderVariantPreview(item)}
           <details class="raw-orphan" ${state.rawOrphanOpen ? "open" : ""}>
             <summary>Raw orphan component name</summary>
             <code>${escapeHtml(item.rawOrphanName)}</code>
@@ -2740,6 +2857,167 @@
           </div>
         </div>
       `;
+    }
+
+    function renderVariantPreview(item) {
+      if (!item || state.repairedById[item.id] || (item.siblingVariants || []).length === 0) {
+        return "";
+      }
+      return `<div class="variant-preview" id="variant-preview-slot">${renderVariantPreviewInner(item)}</div>`;
+    }
+
+    function renderVariantPreviewInner(item) {
+      const siblings = (item && item.siblingVariants) || [];
+      const selected = state.selectedVariantId
+        ? siblings.find((variant) => variant.id === state.selectedVariantId)
+        : null;
+      if (!selected) {
+        return `
+          <div class="variant-preview-header">
+            <span class="variant-preview-caption">Preview</span>
+          </div>
+          <div class="variant-preview-stage is-empty">
+            <span class="variant-preview-empty">Choose a replacement variant above to preview it.</span>
+          </div>
+        `;
+      }
+      const entry = state.variantPreviews[selected.id];
+      if (!entry || entry.status === "loading") {
+        return `
+          <div class="variant-preview-header">
+            <span class="variant-preview-caption">Preview</span>
+          </div>
+          <div class="variant-preview-stage is-loading" aria-busy="true">
+            <div class="variant-preview-skeleton" role="status" aria-label="Loading replacement preview"></div>
+          </div>
+        `;
+      }
+      if (entry.status === "error" || !entry.url) {
+        return `
+          <div class="variant-preview-header">
+            <span class="variant-preview-caption">Preview</span>
+          </div>
+          <div class="variant-preview-stage is-empty">
+            <span class="variant-preview-empty">Preview unavailable for this variant.</span>
+          </div>
+        `;
+      }
+      const hasSize = entry.width > 0 && entry.height > 0;
+      const dimensions = hasSize ? `${formatCount(entry.width)} × ${formatCount(entry.height)}` : "";
+      const maxStageHeight = 180;
+      const displayWidth = hasSize
+        ? (entry.height > maxStageHeight
+          ? Math.max(1, Math.round(entry.width * (maxStageHeight / entry.height)))
+          : entry.width)
+        : 0;
+      const styleAttr = displayWidth > 0 ? ` style="--preview-width: ${displayWidth}px"` : "";
+      return `
+        <div class="variant-preview-header">
+          <span class="variant-preview-caption">Preview</span>
+          ${dimensions ? `<span class="variant-preview-meta">${escapeHtml(dimensions)}</span>` : ""}
+        </div>
+        <div class="variant-preview-stage">
+          <img class="variant-preview-image"${styleAttr} src="${escapeHtml(entry.url)}" alt="${escapeHtml(`Preview of ${selected.name}`)}">
+        </div>
+      `;
+    }
+
+    function toUint8Array(bytes) {
+      if (bytes instanceof Uint8Array) {
+        return bytes;
+      }
+      if (Array.isArray(bytes)) {
+        return new Uint8Array(bytes);
+      }
+      if (bytes && ArrayBuffer.isView(bytes)) {
+        return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      }
+      if (bytes instanceof ArrayBuffer) {
+        return new Uint8Array(bytes);
+      }
+      if (bytes && typeof bytes === "object") {
+        const keys = Object.keys(bytes);
+        const out = new Uint8Array(keys.length);
+        for (let index = 0; index < keys.length; index += 1) {
+          out[index] = bytes[index] || 0;
+        }
+        return out;
+      }
+      return new Uint8Array(0);
+    }
+
+    function drawVariantPreviewInPlace() {
+      const slot = document.getElementById("variant-preview-slot");
+      const item = activeItem();
+      if (!slot || !item || state.repairedById[item.id]) {
+        return;
+      }
+      slot.innerHTML = renderVariantPreviewInner(item);
+    }
+
+    function ensureSelectedVariantPreview() {
+      const item = activeItem();
+      if (!item || state.repairedById[item.id] || !state.selectedVariantId) {
+        return;
+      }
+      const componentId = state.selectedVariantId;
+      const siblings = item.siblingVariants || [];
+      if (!siblings.some((variant) => variant.id === componentId)) {
+        return;
+      }
+      const existing = state.variantPreviews[componentId];
+      if (existing) {
+        return;
+      }
+      state.previewSeq += 1;
+      const requestId = `preview-${state.previewSeq}`;
+      state.variantPreviews[componentId] = {
+        status: "loading",
+        requestId
+      };
+      drawVariantPreviewInPlace();
+      parent.postMessage({
+        pluginMessage: {
+          type: "preview-variant",
+          requestId,
+          componentId
+        }
+      }, "*");
+    }
+
+    function handleVariantPreviewResult(payload) {
+      if (!payload || !payload.componentId) {
+        return;
+      }
+      const existing = state.variantPreviews[payload.componentId];
+      if (!existing || existing.requestId !== payload.requestId) {
+        return;
+      }
+      if (payload.ok) {
+        const bytes = toUint8Array(payload.bytes);
+        if (bytes.length > 0 && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+          const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+          state.variantPreviews[payload.componentId] = {
+            status: "ready",
+            url,
+            width: payload.width || 0,
+            height: payload.height || 0
+          };
+        } else {
+          state.variantPreviews[payload.componentId] = {
+            status: "error",
+            error: "Empty preview image."
+          };
+        }
+      } else {
+        state.variantPreviews[payload.componentId] = {
+          status: "error",
+          error: payload.error || "Preview unavailable."
+        };
+      }
+      if (currentScreen() === "workspace" && state.selectedVariantId === payload.componentId) {
+        drawVariantPreviewInPlace();
+      }
     }
 
     // What the occurrence is and where, with the controls that act on its
@@ -3279,6 +3557,9 @@
       if (state.selectedVariantId !== id) {
         state.selectedVariantId = id;
         state.pendingSwap = null;
+        if (state.variantPreviews[id] && state.variantPreviews[id].status === "error") {
+          delete state.variantPreviews[id];
+        }
       }
       render();
       const chosen = Array.from(main.querySelectorAll("[data-variant-id]")).find((button) => button.dataset.variantId === id);
@@ -3473,7 +3754,6 @@
       // take a moment to answer, and "Start scan" must not stay pressable.
       render();
       announce("Scanning.");
-      requestAutomaticResize(windowSize.defaultWidth, windowSize.defaultHeight);
       parent.postMessage({
         pluginMessage: {
           type: "start-scan",
@@ -3495,6 +3775,7 @@
       state.cancelRequested = false;
       state.scanPartial = false;
       forgetRepairs();
+      revokeVariantPreviews();
       state.pendingChecks = {};
       state.queuedChecks = [];
       state.findings = [];
