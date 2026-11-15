@@ -60,8 +60,8 @@ if (typeof figma !== "undefined") {
       return;
     }
 
-    if (message.type === "check-occurrence") {
-      await checkOccurrence(message.requestId, message.nodeId);
+    if (message.type === "check-occurrences") {
+      await checkOccurrences(message.checks);
       return;
     }
 
@@ -411,11 +411,13 @@ function setSkipInvisibleInstanceChildren(value) {
 // What classifyInstance needs to find component sets by name: an index built
 // with one criteria query per page. Without it every lookup walks the whole
 // document, and an orphan name is looked up once for each way it can be split.
-// Built fresh for each scan, check, and swap, so a renamed or deleted set is
-// never read from a stale index.
+// The index is built on first use, because most instances are healthy and
+// never need it: a re-check of an instance that was fixed by hand should not
+// cost a pass over every page. A context is made fresh for each scan, batch of
+// checks, and swap, so a renamed or deleted set is never read from a stale index.
 function createLookupContext() {
   return {
-    componentSetsByName: buildComponentSetIndex(),
+    componentSetsByName: null,
     componentSetSummaryById: {},
     siblingVariantsById: {}
   };
@@ -827,7 +829,10 @@ function getVariantDefinitionEntries(definitions) {
 }
 
 function findComponentSetByName(name, scanContext) {
-  if (scanContext && scanContext.componentSetsByName) {
+  if (scanContext) {
+    if (!scanContext.componentSetsByName) {
+      scanContext.componentSetsByName = buildComponentSetIndex();
+    }
     return scanContext.componentSetsByName[name] || null;
   }
 
@@ -1009,38 +1014,48 @@ async function goToNode(nodeId, seq) {
   }
 }
 
-// Re-inspects one listed occurrence for the panel. It always answers: a
-// failure is reported, because a check that says nothing leaves the panel
-// unable to tell "still missing" from "could not look".
-async function checkOccurrence(requestId, nodeId) {
-  try {
-    const node = await figma.getNodeByIdAsync(nodeId);
-    if (!node) {
+// Re-inspects listed occurrences for the panel: the one it is leaving, the
+// one it has gone to. Each check always gets an answer. A failure is
+// reported, because a check that says nothing leaves the panel unable to tell
+// "still missing" from "could not look".
+async function checkOccurrences(checks) {
+  // One index of component sets serves the whole batch.
+  let lookup = null;
+  for (const check of checks || []) {
+    try {
+      const node = await figma.getNodeByIdAsync(check.nodeId);
+      if (!node) {
+        figma.ui.postMessage({
+          type: "check-result",
+          payload: { requestId: check.requestId, nodeId: check.nodeId, ok: true, present: false, stillMissingVariant: false, classification: null }
+        });
+        continue;
+      }
+
+      lookup = lookup || createLookupContext();
+      const classification = await classifyInstance(node, lookup);
       figma.ui.postMessage({
         type: "check-result",
-        payload: { requestId, nodeId, ok: true, present: false, stillMissingVariant: false, classification: null }
+        payload: {
+          requestId: check.requestId,
+          nodeId: check.nodeId,
+          ok: true,
+          present: true,
+          stillMissingVariant: isRepairableMissingVariant(classification),
+          classification: classification.classification
+        }
       });
-      return;
+    } catch (error) {
+      figma.ui.postMessage({
+        type: "check-result",
+        payload: { requestId: check.requestId, nodeId: check.nodeId, ok: false, error: formatError(error) }
+      });
     }
-
-    const classification = await classifyInstance(node, createLookupContext());
-    figma.ui.postMessage({
-      type: "check-result",
-      payload: {
-        requestId,
-        nodeId,
-        ok: true,
-        present: true,
-        stillMissingVariant: classification.classification === "missing-variant" && classification.repairable,
-        classification: classification.classification
-      }
-    });
-  } catch (error) {
-    figma.ui.postMessage({
-      type: "check-result",
-      payload: { requestId, nodeId, ok: false, error: formatError(error) }
-    });
   }
+}
+
+function isRepairableMissingVariant(classification) {
+  return classification.classification === "missing-variant" && Boolean(classification.repairable);
 }
 
 async function repairOccurrence(requestId, nodeId, componentId) {
@@ -1056,6 +1071,28 @@ async function repairOccurrence(requestId, nodeId, componentId) {
       throw new Error("Replacement variant is no longer available.");
     }
 
+    // Look again before changing anything. The list is a snapshot of the last
+    // scan: the instance may have been fixed by hand since, and a swap would
+    // overwrite that fix without warning. A swap only ever repairs something
+    // that is a missing variant right now.
+    const lookup = createLookupContext();
+    const before = await classifyInstance(node, lookup);
+    if (!isRepairableMissingVariant(before)) {
+      figma.ui.postMessage({
+        type: "repair-result",
+        payload: {
+          requestId,
+          nodeId,
+          ok: false,
+          refused: true,
+          present: true,
+          stillMissingVariant: false,
+          classification: before.classification
+        }
+      });
+      return;
+    }
+
     node.swapComponent(component);
     commitUndoStep();
     // The swap is done. Anything that goes wrong from here is a failure to
@@ -1064,8 +1101,11 @@ async function repairOccurrence(requestId, nodeId, componentId) {
     let stillMissingVariant = false;
     let unverified = false;
     try {
-      const classification = await classifyInstance(node, createLookupContext());
-      stillMissingVariant = classification.classification === "missing-variant" && classification.repairable;
+      const after = await classifyInstance(node, lookup);
+      stillMissingVariant = isRepairableMissingVariant(after);
+      // Repaired means it reads as healthy now. An instance that cannot be
+      // read, or reads as something else, has not been shown to be repaired.
+      unverified = !stillMissingVariant && after.classification !== "healthy-or-nonvariant-instance";
     } catch (error) {
       unverified = true;
     }
