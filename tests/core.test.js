@@ -4,6 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const {
+  buildPreviewExportSettings,
+  inspectVariantPreview,
   isComponentSetError,
   isOrphanVariantComponent,
   isVirtualInstanceOverrideNode,
@@ -609,4 +611,66 @@ test("ui defines bulk swap messaging and two-step confirmation buttons", () => {
   assert.match(uiSource, /Swap all \$\{formatCount\(bulkCount\)\}/);
   assert.match(uiSource, /Swap this one/);
   assert.match(uiSource, /Confirm swap of \$\{formatCount\(bulkCount\)\}/);
+});
+
+test("buildPreviewExportSettings uses 2x PNG for standard components and clamps oversized edges to 800px", () => {
+  assert.deepEqual(buildPreviewExportSettings(88, 32), {
+    format: "PNG",
+    constraint: { type: "SCALE", value: 2 }
+  });
+  assert.deepEqual(buildPreviewExportSettings(400, 240), {
+    format: "PNG",
+    constraint: { type: "SCALE", value: 2 }
+  });
+  assert.deepEqual(buildPreviewExportSettings(1440, 80), {
+    format: "PNG",
+    constraint: { type: "WIDTH", value: 800 }
+  });
+  assert.deepEqual(buildPreviewExportSettings(280, 960), {
+    format: "PNG",
+    constraint: { type: "HEIGHT", value: 800 }
+  });
+});
+
+test("inspectVariantPreview exports valid COMPONENT nodes and rejects missing or non-component nodes", async () => {
+  assert.deepEqual(await inspectVariantPreview("", async () => null), {
+    ok: false,
+    error: "No replacement variant selected."
+  });
+  assert.deepEqual(await inspectVariantPreview("missing", async () => null), {
+    ok: false,
+    error: "Replacement variant component could not be found."
+  });
+  assert.deepEqual(await inspectVariantPreview("frame-1", async () => ({ id: "frame-1", type: "FRAME" })), {
+    ok: false,
+    error: "Replacement variant component could not be found."
+  });
+
+  let usedSettings = null;
+  const result = await inspectVariantPreview("comp-1", async () => ({
+    id: "comp-1",
+    type: "COMPONENT",
+    width: 96.4,
+    height: 35.8,
+    exportAsync: async (settings) => {
+      usedSettings = settings;
+      return new Uint8Array([137, 80, 78, 71]);
+    }
+  }));
+  assert.equal(result.ok, true);
+  assert.equal(result.width, 96);
+  assert.equal(result.height, 36);
+  assert.deepEqual(Array.from(result.bytes), [137, 80, 78, 71]);
+  assert.deepEqual(usedSettings, {
+    format: "PNG",
+    constraint: { type: "SCALE", value: 2 }
+  });
+});
+
+test("ui defines offline variant preview caching, URL cleanup, and reduced-motion skeleton styles", () => {
+  assert.match(uiSource, /type: "preview-variant"/);
+  assert.match(uiSource, /message\.type === "variant-preview-result"/);
+  assert.match(uiSource, /URL\.revokeObjectURL/);
+  assert.match(uiSource, /id="variant-preview-slot"/);
+  assert.match(uiSource, /prefers-reduced-motion: reduce/);
 });

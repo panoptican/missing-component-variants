@@ -457,3 +457,22 @@ Automated checks:
 Not verified:
 
 - Not yet run in live Figma Desktop with these changes. Manual Figma Desktop QA is needed to confirm page-switching feel across large multi-page files and divider pages.
+
+## 2026-11-15 visual preview for selected replacement variant (issue 65)
+
+Added an offline visual preview below the `Replace with` table for the selected replacement variant in `code.js` and `ui.html`.
+
+What changed:
+
+- `code.js` handles `preview-variant` via `buildPreviewExportSettings()` and `inspectVariantPreview()`, exporting the selected sibling `ComponentNode` with `exportAsync({ format: "PNG", constraint: { type: "SCALE", value: 2 } })` for standard components and clamping oversized components (`max(width, height) * 2 > 800`) to an `800px` `WIDTH` or `HEIGHT` constraint. `manifest.json` remains `networkAccess.allowedDomains: ["none"]`.
+- `ui.html` renders `#variant-preview-slot` inside `.details-body` directly below the `Replace with` table (and above `Raw orphan component name`), displaying a `Preview` header with `W × H` dimensions, a theme-aware transparency checkerboard stage sized at `1x` CSS dimensions for crisp `@2x` Retina rendering, a `prefers-reduced-motion` safe skeleton while exporting, calm prompt/fallback states when unselected or if export fails, and automatic omission on repaired rows.
+- Previews are cached per `componentId` using `Blob` object URLs, revoked on `clearResults()` and `resetForScan()`, and patched into `#variant-preview-slot` in place when `variant-preview-result` arrives so keyboard focus, `.details-body` scroll position, and armed swap states remain undisturbed.
+
+Automated checks:
+
+- `npm test` passed with 187 tests, 0 failures, and 0 skipped tests across `tests/core.test.js`, `tests/panel-logic.test.js`, and headless Chrome `tests/e2e.test.js`.
+- `node --check code.js`, `node --check tests/core.test.js`, `node --check tests/e2e.test.js`, extracted `<script>` parsing via `vm.Script` on `ui.html`, and `git diff --check` all passed.
+
+Not verified:
+
+- Not yet run in live Figma Desktop with these changes. Manual Figma Desktop QA is needed to check light and dark theme contrast of white-on-transparent and dark-on-transparent variants over the checkerboard stage and verify `exportAsync` speed on complex production components.
