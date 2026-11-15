@@ -142,6 +142,15 @@
     selectionNames() {
       return window.figma.currentPage.selection.map((node) => node.name);
     },
+    // How many re-checks the panel has asked for that are not answered yet.
+    checksPending() {
+      const asked = harness.received("check-occurrences").reduce((count, message) => count + message.checks.length, 0);
+      return asked - harness.posted("check-result").length;
+    },
+    // The first read of an instance's variant after the next swap throws this
+    // message: the swap goes through, and looking at it again fails.
+    failReadAfterNextSwap: null,
+    failNextVariantRead: null,
     // Messages the main thread posted to the panel, by type.
     posted(type) {
       return harness.log.filter((entry) => entry.type === "main-message" && entry.message.type === type).map((entry) => entry.message);
@@ -187,6 +196,7 @@
           harness.failNextFind = null;
           throw new Error(message);
         }
+        harness.log.push({ type: "find", types: (criteria.types || []).slice(), on: node.name });
         const types = new Set(criteria.types || []);
         return descendants(node).filter((child) => types.has(child.type));
       };
@@ -313,6 +323,11 @@
       let main = settings.main || null;
       Object.defineProperty(instance, "variantProperties", {
         get() {
+          if (harness.failNextVariantRead) {
+            const message = harness.failNextVariantRead;
+            harness.failNextVariantRead = null;
+            throw new Error(message);
+          }
           if (settings.missingMain) {
             throw new Error("Component set for node has existing errors");
           }
@@ -356,6 +371,10 @@
         }
         harness.log.push({ type: "swap", nodeId: instance.id, nodeName: instance.name, componentId: component.id, componentName: component.name });
         main = component;
+        if (harness.failReadAfterNextSwap) {
+          harness.failNextVariantRead = harness.failReadAfterNextSwap;
+          harness.failReadAfterNextSwap = null;
+        }
       };
       instance.__setMain = (component) => {
         main = component;

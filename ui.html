@@ -757,6 +757,12 @@
       text-wrap: pretty;
     }
 
+    .scan-note {
+      padding: var(--space-8) var(--space-8) var(--space-4);
+      color: var(--figma-color-text-secondary);
+      text-wrap: pretty;
+    }
+
     /* What the scan left out. Pinned under the list: it is a note about the
        scan, not another result. */
     .diagnostics-footer {
@@ -1479,6 +1485,10 @@
       // re-inspected clean. They stay in the list as "Repaired", so group
       // progress reads true. Maps id to what it was swapped to.
       repairedById: {},
+      // Done marks a re-check set, because the occurrence read as healthy or
+      // gone. Like a repair, such a mark is the plugin's and not the user's
+      // note: a later re-check may withdraw it, and a new scan forgets it.
+      checkDoneById: {},
       activeId: null,
       // The occurrence that was active when the current scan started.
       previousActiveId: null,
@@ -1490,6 +1500,9 @@
       // inside it. Empty until the first progress report.
       loadingWhere: "",
       pendingChecks: {},
+      // Re-checks waiting to go to the main thread in one message.
+      queuedChecks: [],
+      checkCounter: 0,
       collapsedGroups: {},
       collapsedSubgroups: {},
       pendingSwap: null,
@@ -1970,18 +1983,22 @@
     }
 
     // A new scan finds out afresh what is missing. An occurrence the plugin
-    // repaired is either healthy and not found, or found again because the
-    // repair was undone. Either way its "done" was the plugin's, not the
-    // user's note, and must not come back as "Done" and "Still detected".
+    // repaired, or a re-check ticked off, is either healthy and not found, or
+    // found again because the fix was undone. Either way its "done" was the
+    // plugin's, not the user's note, and must not come back as "Done" and
+    // "Still detected".
     function forgetRepairs() {
-      for (const id of Object.keys(state.repairedById)) {
+      for (const id of Object.keys(state.repairedById).concat(Object.keys(state.checkDoneById))) {
         delete state.doneById[id];
       }
       state.repairedById = {};
+      state.checkDoneById = {};
     }
 
     function clearResults() {
       forgetRepairs();
+      state.pendingChecks = {};
+      state.queuedChecks = [];
       state.findings = [];
       state.diagnostics = [];
       state.activeId = null;
@@ -2211,7 +2228,7 @@
         <div class="workspace" style="--results-width: ${state.resultsWidth}%">
           <section class="queue" aria-label="Missing variants">
             ${renderQueueToolbar(groups)}
-            <div class="results" id="results" style="--index-width: ${indexWidth}ch">${renderGroups(groups)}</div>
+            <div class="results" id="results" style="--index-width: ${indexWidth}ch">${renderGroups(groups)}${renderScanNote()}</div>
             ${renderDiagnostics()}
           </section>
           <div class="panel-splitter" id="panel-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize panels" aria-valuemin="${RESULTS_WIDTH.min}" aria-valuemax="${RESULTS_WIDTH.max}" aria-valuenow="${Math.round(state.resultsWidth)}" title="Drag, or use the arrow keys, to resize panels"></div>
@@ -2515,7 +2532,7 @@
             <div class="repaired-panel">
               <h3>Repaired</h3>
               <div class="repaired-summary">Swapped to <strong>${escapeHtml(repaired.variantName)}</strong>.</div>
-              <p>To take it back, press Cmd+Z on the canvas.</p>
+              <p>Undo it on the canvas with Cmd+Z, like any other change. Press "Go to layer" afterwards and this row reopens.</p>
             </div>
             <details class="raw-orphan" ${state.rawOrphanOpen ? "open" : ""}>
               <summary>Raw orphan component name</summary>
@@ -2884,6 +2901,15 @@
       return `<div class="notice ${tone}" id="notice">${tone === "info" ? iconCheck() : iconWarning()}<span>${escapeHtml(state.notice.text)}</span></div>`;
     }
 
+    // The panel does not watch the file. Say what the list is, and when it is
+    // brought up to date.
+    function renderScanNote() {
+      if (state.findings.length === 0) {
+        return "";
+      }
+      return `<p class="scan-note">This list is from the last scan. Each occurrence is re-checked when you go to it. After other canvas changes, press Rescan.</p>`;
+    }
+
     function renderDiagnostics() {
       const excluded = PanelLogic.summarizeExclusions(state.diagnostics);
       const nestedCount = state.skippedNestedInstances || 0;
@@ -3171,6 +3197,8 @@
       state.cancelRequested = false;
       state.scanPartial = false;
       forgetRepairs();
+      state.pendingChecks = {};
+      state.queuedChecks = [];
       state.findings = [];
       state.diagnostics = [];
       state.previousActiveId = state.activeId;
@@ -3222,6 +3250,10 @@
       }
       if (navigate && id) {
         requestGoTo(id);
+        // The list is a snapshot of the last scan. Going to an occurrence is
+        // the moment to look at it again: it may have been fixed by hand, or
+        // its repair undone, on the canvas.
+        queueCheck(id);
       }
       // The newly active row may sit in a collapsed group or out of view.
       expandActiveContainers();
@@ -3269,6 +3301,8 @@
       }
       const nowDone = !state.doneById[id];
       state.doneById[id] = nowDone;
+      // Whatever a re-check thought, the mark is the user's from here on.
+      delete state.checkDoneById[id];
       // An explicit "not done" is the user's decision; remember it so the
       // background check does not overrule it.
       if (nowDone) {
@@ -3288,10 +3322,10 @@
       if (!item) {
         return;
       }
-      const requestId = String(Date.now());
-      state.pendingChecks[requestId] = "auto-check";
+      // Re-check the occurrence being left, so one fixed by hand is marked
+      // done. move() queues the re-check of the one arrived at.
+      queueCheck(item.id);
       move("next");
-      parent.postMessage({ pluginMessage: { type: "check-occurrence", requestId, nodeId: item.id } }, "*");
     }
 
     function previousItem() {
@@ -3301,22 +3335,89 @@
       move("previous");
     }
 
+    // Asks the main thread to re-inspect an occurrence. Checks asked for in
+    // the same moment (Next leaves one occurrence and arrives at another) go
+    // in one message, so the main thread indexes the file's sets once.
+    function queueCheck(nodeId) {
+      if (state.queuedChecks.some((check) => check.nodeId === nodeId)) {
+        return;
+      }
+      state.checkCounter += 1;
+      state.queuedChecks.push({ requestId: `check-${state.checkCounter}`, nodeId });
+      if (state.queuedChecks.length === 1) {
+        Promise.resolve().then(() => {
+          const checks = state.queuedChecks;
+          state.queuedChecks = [];
+          if (checks.length === 0) {
+            return;
+          }
+          // A check is pending from the moment it is sent. See dropChecksSentBefore().
+          for (const check of checks) {
+            state.pendingChecks[check.requestId] = check.nodeId;
+          }
+          parent.postMessage({ pluginMessage: { type: "check-occurrences", checks } }, "*");
+        });
+      }
+    }
+
+    // A swap has just changed this occurrence. An answer to a check sent or
+    // queued before the swap describes the instance as it was: arriving late,
+    // a "still missing" would reopen a row that has just been repaired.
+    function dropChecksSentBefore(nodeId) {
+      state.queuedChecks = state.queuedChecks.filter((check) => check.nodeId !== nodeId);
+      for (const requestId of Object.keys(state.pendingChecks)) {
+        if (state.pendingChecks[requestId] === nodeId) {
+          delete state.pendingChecks[requestId];
+        }
+      }
+    }
+
     function handleCheckResult(payload) {
-      const action = state.pendingChecks[payload.requestId];
+      const asked = state.pendingChecks[payload.requestId];
       delete state.pendingChecks[payload.requestId];
       const item = state.findings.find((finding) => finding.id === payload.nodeId);
       // No listed occurrence: the list has moved on since the check was sent.
-      if (action !== "auto-check" || !item) {
+      if (!asked || !item) {
         return;
       }
 
       const verdict = PanelLogic.checkVerdict(payload);
+      const wasRepaired = Boolean(state.repairedById[item.id]);
       if (verdict === "resolved") {
-        if (!state.keepNotDoneById[item.id]) {
+        // Healthy or gone, so there is nothing left to repair. Tick it off,
+        // though not against the user's "not done", and remember the mark is
+        // the plugin's. Whatever the last scan said, it is not detected now.
+        const tick = !state.doneById[item.id] && !state.keepNotDoneById[item.id];
+        if (tick) {
           state.doneById[item.id] = true;
+          state.checkDoneById[item.id] = true;
+        }
+        if (tick || item.stillDetected) {
+          item.stillDetected = false;
           render();
+        }
+        if (tick) {
           announce(`${item.name} marked done.`);
         }
+      } else if (verdict === "still-missing" && wasRepaired) {
+        // The plugin repaired this one, and it is a missing variant again:
+        // the swap was undone on the canvas. It is an open occurrence again.
+        delete state.repairedById[item.id];
+        delete state.doneById[item.id];
+        delete state.checkDoneById[item.id];
+        if (item.id === state.activeId) {
+          selectSuggestedVariantForActive();
+          state.pendingSwap = null;
+        }
+        render();
+        holdStatus(`${item.name} is a missing variant again. Its swap was undone.`, "info");
+      } else if (verdict === "still-missing" && state.checkDoneById[item.id]) {
+        // A re-check ticked this off when it read as healthy, and it is a
+        // missing variant again: the hand fix was undone. Take the mark back.
+        delete state.checkDoneById[item.id];
+        delete state.doneById[item.id];
+        render();
+        holdStatus(`${item.name} is a missing variant again.`, "info");
       } else if (verdict === "broken") {
         holdStatus(`${item.name} is still broken, but no longer reads as a missing variant. Rescan to see what changed.`, "warning");
       } else if (verdict === "error") {
@@ -3390,6 +3491,10 @@
       // gone to another occurrence, back to scan options, or started a rescan,
       // the answer still updates the list, but it must not move them or the canvas.
       const stillThere = state.activeId === payload.nodeId && currentScreen() === "workspace";
+      if (!payload.ok && payload.refused) {
+        handleRefusedSwap(payload);
+        return;
+      }
       if (!payload.ok) {
         reportStatus(`Repair failed: ${payload.error}`, "danger");
         render();
@@ -3399,6 +3504,7 @@
       if (state.pendingSwap && state.pendingSwap.nodeId === payload.nodeId) {
         state.pendingSwap = null;
       }
+      dropChecksSentBefore(payload.nodeId);
       if (payload.unverified) {
         // Applied, but the main thread could not look at it again, so whether
         // it is repaired is unknown. It stays listed for the user to judge.
@@ -3411,6 +3517,7 @@
           const variant = (repaired.siblingVariants || []).find((candidate) => candidate.id === payload.componentId);
           state.repairedById[repaired.id] = { variantName: variant ? variant.name : "the chosen variant" };
           state.doneById[repaired.id] = true;
+          delete state.checkDoneById[repaired.id];
           delete state.keepNotDoneById[repaired.id];
         }
         // Move on to the next unresolved occurrence. With none left, stay on
@@ -3419,6 +3526,7 @@
         if (nextId) {
           state.activeId = nextId;
           requestGoTo(nextId);
+          queueCheck(nextId);
         }
         if (stillThere) {
           selectSuggestedVariantForActive();
@@ -3432,6 +3540,32 @@
         expandActiveContainers();
       }
       render({ revealActive: stillThere });
+    }
+
+    // The main thread looked at the occurrence just before swapping and found
+    // it is not a missing variant any more, so it changed nothing.
+    function handleRefusedSwap(payload) {
+      const item = state.findings.find((finding) => finding.id === payload.nodeId);
+      if (state.pendingSwap && state.pendingSwap.nodeId === payload.nodeId) {
+        state.pendingSwap = null;
+      }
+      const name = item ? item.name : "This occurrence";
+      // The refusal carries what the main thread found, in the shape of a check.
+      const found = { present: payload.present, stillMissingVariant: payload.stillMissingVariant, classification: payload.classification };
+      if (PanelLogic.checkVerdict(found) === "resolved") {
+        // Fixed by hand since the scan. Leave the fix alone and tick it off.
+        if (item) {
+          item.stillDetected = false;
+          if (!state.doneById[item.id] && !state.keepNotDoneById[item.id]) {
+            state.doneById[item.id] = true;
+            state.checkDoneById[item.id] = true;
+          }
+        }
+        reportStatus(`${name} is no longer a missing variant, so it was not swapped.`, "info");
+      } else {
+        reportStatus(`${name} no longer reads as a missing variant, so it was not swapped. Rescan to see what changed.`, "warning");
+      }
+      render();
     }
 
     function bind(id, handler) {
