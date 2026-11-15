@@ -13,12 +13,24 @@ Repairable missing variant occurrences from one component set that would have po
 _Avoid_: Group, all results, selected rows
 
 **Unresolved occurrence**:
-A missing variant occurrence that has not been marked done in the current plugin session.
+A missing variant occurrence that has not been repaired, fixed on canvas, or skipped in the current plugin session.
 _Avoid_: Active, visible, selected
 
+**Remaining**:
+The panel's count word for unresolved occurrences, as in `4 of 7 remaining`. It is a label, not a second concept.
+_Avoid_: Left, open, to do
+
 **Resolved occurrence**:
-A missing variant occurrence that re-inspects cleanly after repair and is marked done for the current plugin session.
-_Avoid_: Hidden, successful row
+A missing variant occurrence that re-inspects cleanly, whether the plugin repaired it or it was fixed on canvas.
+_Avoid_: Hidden, successful row, done
+
+**Fixed on canvas**:
+A resolved occurrence that a re-check found healthy, or gone, without a plugin swap.
+_Avoid_: Resolved (as a badge), done, marked done
+
+**Skipped occurrence**:
+A missing variant occurrence the user set aside without repairing. It is still broken. Bulk swap, Next and Previous pass over it, and it is counted apart from what remains.
+_Avoid_: Done, marked done, resolved
 
 **Selected replacement variant**:
 The existing sibling variant that the user chooses as the repair target for one missing variant occurrence or one bulk swap set.
@@ -40,6 +52,9 @@ _Avoid_: Atomic transaction, global repair
 - When bulk swap is available, it is the primary repair action and single-occurrence repair is secondary.
 - A **Bulk swap run** continues across the rest of the **Bulk swap set** when one occurrence fails or remains unresolved.
 - A **Bulk swap run** needs visible in-progress feedback while it is applying repairs.
+- The results list draws each **Bulk swap set** as its own subgroup when a component set holds more than one, and the count beside it is the number of **Unresolved occurrences** a bulk swap would apply to.
+- A **Skipped occurrence** is not a **Resolved occurrence**. A queue with only skips left is not finished.
+- A **Skipped occurrence** that a re-check finds healthy becomes **Fixed on canvas**.
 
 ## Example dialogue
 

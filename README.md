@@ -8,8 +8,8 @@ The plugin is built for design-system cleanup work. It scans a selection, the cu
 
 - Finds high-confidence missing variant occurrences.
 - Excludes missing main components from the repair queue.
-- Shows grouped results with page and parent context, plus differing property chips when a group contains multiple bulk swap sets.
-- Provides a queue workflow with done state, next/previous navigation, rescan (including automatic rescanning when switching pages during a `Current page` scan), keyboard shortcuts, and Figma viewport navigation.
+- Shows grouped results with page and parent context, sub-grouped by bulk swap set when a component set holds more than one, so `Swap all N` points at N rows that sit together.
+- Provides a queue workflow with skip, next/previous navigation, rescan (including automatic rescanning when switching pages during a `Current page` scan), keyboard shortcuts, and Figma viewport navigation.
 - Suggests the closest valid sibling variant using simple property matching, and renders an offline visual preview of the selected replacement variant below the comparison table.
 - Applies single-click single repairs (`Swap this one` / `Swap instance`) or two-click confirmed matching-set bulk repairs (`Swap all N` -> `Confirm swap of N`) using Figma's native `swapComponent()` behavior.
 - Shows Cmd+Z guidance after repair instead of implementing a custom undo system.
@@ -41,7 +41,7 @@ git diff --check
 `npm test` runs three kinds of test:
 
 - `tests/core.test.js`: the scan and classification logic in `code.js`, plus checks on the shipped source.
-- `tests/panel-logic.test.js`: the panel's queue and done-state logic, loaded from the `panel-logic` script block in `ui.html`.
+- `tests/panel-logic.test.js`: the panel's queue order, counts, labels and occurrence status, loaded from the `panel-logic` script block in `ui.html`.
 - `tests/e2e.test.js`: the real `code.js` and `ui.html` running together in headless Chrome against a fake Figma document. These need Google Chrome or Chromium; set `CHROME_PATH` if it is not in a standard location. Without Chrome they are skipped.
 
 The fake document lives in `tests/harness/`. It stands in for the Figma API, so it cannot confirm how Figma itself behaves (undo history, the canvas, libraries). Check those by hand in Figma Desktop.
@@ -52,7 +52,7 @@ To click through the panel in a browser without Figma, serve the repo root and o
 python3 -m http.server 8123
 ```
 
-Then open `http://localhost:8123/tests/harness/index.html?scenario=basic`. Other scenarios are `bulkSets`, `large`, `manyPages`, `manyVariants` and `slash`; add `&select=Card|Label` to start with layers selected.
+Then open `http://localhost:8123/tests/harness/index.html?scenario=basic`. Other scenarios are `bulkSets`, `interleavedSets`, `large`, `manyPages`, `manyVariants`, `nestedFrames` and `slash`; add `&select=Card|Label` to start with layers selected.
 
 To save a screenshot of each end-to-end test's final state into the ignored `qa/` folder:
 

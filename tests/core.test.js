@@ -269,7 +269,9 @@ test("active occurrence defaults to the suggested replacement only when reconstr
   assert.match(uiSource, /preselectSuggestion !== false/);
   assert.ok(uiSource.includes("selectSuggestedVariantForActive();"));
   assert.match(uiSource, /state\.pendingSwap = null/);
-  assert.match(uiSource, /return `\$\{toggleDone\}<button class="primary swap-button" id="repair" type="button">Swap instance<\/button>`/);
+  // The footer holds the swap buttons and nothing else: Skip is triage and
+  // sits in the toolbar.
+  assert.match(uiSource, /return `<button class="primary swap-button" id="repair" type="button">Swap instance<\/button>`/);
 });
 
 test("queue workflow UI answers go-to and check messages and leaves form controls alone", () => {
@@ -290,32 +292,46 @@ test("diagnostic surface keeps excluded cases visible outside the main queue", (
   assert.doesNotMatch(uiSource, /class="skip-note"/);
 });
 
-test("the active occurrence is described once, in the details pane, with its actions", () => {
-  // The details pane does not scroll with the list, so its header keeps the
-  // active occurrence in view. The list no longer repeats it in a rail.
+test("the active occurrence is described once, in the list, and the details pane holds its controls", () => {
+  // The list owns what the occurrence is and where. The details pane does
+  // not scroll with the list, so its one-line toolbar keeps the way back to
+  // the row, and the controls that move through the queue, in view.
   assert.doesNotMatch(uiSource, /active-rail/);
-  assert.match(uiSource, /<div class="details-header">/);
-  assert.match(uiSource, /id="go-to"/);
+  assert.doesNotMatch(uiSource, /class="details-header"/);
+  assert.match(uiSource, /<div class="details-toolbar">/);
+  assert.match(uiSource, /id="reveal-active"/);
   assert.match(uiSource, /id="nav-previous"/);
   assert.match(uiSource, /id="nav-next"/);
-  assert.match(uiSource, /id="toggle-done"/);
+  assert.match(uiSource, /id="skip"/);
   assert.match(uiSource, /id="collapse-all"/);
   assert.match(uiSource, /aria-live="polite"/);
+  // What the redesign took out: each said something the list or the
+  // comparison already says.
+  assert.doesNotMatch(uiSource, /id="go-to"/);
+  assert.doesNotMatch(uiSource, /id="toggle-done"/);
+  assert.doesNotMatch(uiSource, /id="done-count"/);
+  assert.doesNotMatch(uiSource, /raw-orphan/);
+  assert.doesNotMatch(uiSource, /scan-note/);
+  assert.doesNotMatch(uiSource, /decision-summary/);
+  assert.doesNotMatch(uiSource, /Overrides kept/);
+  assert.doesNotMatch(uiSource, /Still detected/);
 });
 
-test("large result groups are chunked by missing signature or parent context", () => {
+test("result groups are divided by bulk swap set, and long single-set groups by frame", () => {
   assert.match(uiSource, /buildSubgroups/);
-  assert.match(uiSource, /group\.items\.length <= 40/);
-  assert.match(uiSource, /missingSignature/);
+  assert.match(uiSource, /function subgroupsOf/);
+  assert.match(uiSource, /SUBGROUP_ROWS_ABOVE = 40/);
+  assert.match(uiSource, /function displayOrder/);
   assert.match(uiSource, /collapsedSubgroups/);
   assert.match(uiSource, /data-subgroup-key/);
   assert.match(uiSource, /collapseAllGroups/);
 });
 
-test("active details use a header, a scrolling body, and a footer for the decision", () => {
-  assert.match(uiSource, /renderDetailsHeader\(item\)/);
+test("active details use a toolbar, a scrolling body, and a one-row footer for the decision", () => {
+  assert.match(uiSource, /renderDetailsToolbar\(item\)/);
   assert.match(uiSource, /details-body/);
   assert.match(uiSource, /details-footer/);
+  assert.match(uiSource, /renderFooterSlot\(item\)/);
   assert.match(uiSource, /renderConfirmSwapRow\(item\)/);
 });
 
@@ -333,10 +349,9 @@ test("scan options resets result state before returning to launch", () => {
   assert.match(uiSource, /state\.scanStatus = "idle"/);
 });
 
-test("result rows use quieter neutral chips while the details mark only what is missing", () => {
-  assert.match(uiSource, /class="row-chip/);
-  assert.match(uiSource, /row-chip\.warning::before/);
-  assert.match(uiSource, /row-chip\.danger::before/);
+test("result rows carry no property chips, and the details mark only what is missing", () => {
+  // A subgroup's header says what its rows share, so a row does not.
+  assert.doesNotMatch(uiSource, /row-chip/);
   assert.match(uiSource, /class="compare-row reference-row"/);
   assert.match(uiSource, /\.tag\.warning/);
   assert.match(uiSource, /\.tag\.danger/);
