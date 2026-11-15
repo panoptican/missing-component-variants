@@ -477,6 +477,12 @@ async function inspectCandidate(node, order, scanContext) {
     rawOrphanName: classification.rawOrphanName,
     siblingVariants: classification.siblingVariants,
     suggestedVariantId: suggestion ? suggestion.variant.id : null,
+    // The suggestion is chosen for the user only when the deleted variant was
+    // fully reconstructed. If some of its values are gone from the set or
+    // could not be placed, the suggestion is marked Suggested as a hint and
+    // the choice is left to the user: the closest that is left may not be a
+    // replacement.
+    preselectSuggestion: Boolean(suggestion) && classification.missingVariantComplete,
     suggestionExplanation: suggestion ? suggestion.explanation : null,
     variantMatches: scored ? scored.matchesByVariantId : {},
     variantMatchTotal: scored ? scored.total : 0
@@ -618,17 +624,16 @@ async function classifyInstance(instance, scanContext) {
     };
   }
 
-  const definitions = getVariantDefinitions(componentSet);
-  const mapped = mapOrphanVariantParts(parsed, definitions);
-  const missingVariantChips = buildMissingVariantChips(mapped, definitions, siblingVariants);
+  const reconstructed = reconstructMissingVariant(parsed.rawVariantValues, getVariantDefinitions(componentSet), siblingVariants);
   return {
     classification: "missing-variant",
     repairable: true,
     reason: "Missing variant.",
     rawOrphanName: component.name,
     componentSet: summarizeComponentSet(componentSet, scanContext),
-    missingVariantProperties: mapped.variantProperties,
-    missingVariantChips,
+    missingVariantProperties: reconstructed.variantProperties,
+    missingVariantChips: reconstructed.chips,
+    missingVariantComplete: reconstructed.complete,
     siblingVariants,
     defaultVariantId: componentSet.defaultVariant ? componentSet.defaultVariant.id : null
   };
@@ -688,56 +693,117 @@ function pickOrphanSplit(candidates) {
   return fitting >= 0 ? fitting : 0;
 }
 
-function mapOrphanVariantParts(parsed, definitions) {
-  const variantDefinitions = getVariantDefinitionEntries(definitions);
-  const variantProperties = {};
+// Works out which property each value of a deleted variant belonged to. The
+// orphan name keeps the values ("Table cell/Text/md/Default") but not the
+// property names, and the set may have gained, lost, or reordered properties
+// since the variant was deleted.
+//
+// When there are as many values as variant properties, position is evidence:
+//
+// 1. A value stays under the property in its position if that property still
+//    has it. Two properties can share values (two booleans), and a value can
+//    be deleted from one of them and live on under the other. Matching by
+//    value alone would then move it to the wrong property, with nothing to
+//    show for the mistake.
+// 2. A value its own property does not have goes, by value, to the one free
+//    property that has it, if no other value wants that property. This reads
+//    a set whose properties were reordered. It contradicts position, so it is
+//    flagged `offPosition`: a best guess.
+// 3. A value no free property has is a missing value of the property in its
+//    position.
+//
+// When the counts differ, properties were added or removed and position says
+// nothing. Only step 2 applies, and nothing is flagged.
+//
+// Anything still unplaced is shown as it is and never guessed.
+//
+// `complete` is true only when every value sits under a property that still
+// has it and position was not contradicted. Otherwise the picture of the
+// deleted variant has gaps, and the closest sibling is a hint, not a selection.
+function reconstructMissingVariant(rawValues, definitions, siblingVariants) {
+  const propertyNames = getVariantDefinitionEntries(definitions).map((entry) => entry.name);
+  const valuesByName = getValidVariantValuesByName(siblingVariants);
+  const has = (name, value) => Boolean(valuesByName[name]) && valuesByName[name].has(value);
+  const countsAgree = rawValues.length === propertyNames.length;
+  const taken = new Set();
+  const pairs = rawValues.map((value, index) => ({
+    value,
+    own: countsAgree ? propertyNames[index] : null,
+    property: null,
+    offPosition: false,
+    candidates: propertyNames.filter((name) => has(name, value))
+  }));
+  const place = (pair, name) => {
+    pair.property = name;
+    taken.add(name);
+  };
+  const free = (pair) => pair.candidates.filter((name) => !taken.has(name));
+  const unplaced = () => pairs.filter((pair) => !pair.property);
+  const wantedByAnother = (name, pair) => unplaced().some((other) => other !== pair && free(other).includes(name));
 
-  for (let index = 0; index < parsed.rawVariantValues.length; index += 1) {
-    const definition = variantDefinitions[index];
-    const propertyName = definition ? definition.name : `Unknown dimension ${index + 1}`;
-    variantProperties[propertyName] = parsed.rawVariantValues[index];
+  for (const pair of pairs) {
+    if (pair.own && has(pair.own, pair.value)) {
+      place(pair, pair.own);
+    }
   }
 
-  return {
-    componentSetName: parsed.componentSetName,
-    rawVariantValues: parsed.rawVariantValues,
-    variantProperties
-  };
-}
+  // Each placement can settle another value, so repeat until nothing moves.
+  let moved = true;
+  while (moved) {
+    moved = false;
+    for (const pair of unplaced()) {
+      const options = free(pair);
+      if (options.length === 1 && !wantedByAnother(options[0], pair)) {
+        place(pair, options[0]);
+        pair.offPosition = countsAgree;
+        moved = true;
+      }
+    }
+    for (const pair of unplaced()) {
+      if (pair.own && free(pair).length === 0 && !taken.has(pair.own) && !wantedByAnother(pair.own, pair)) {
+        place(pair, pair.own);
+        moved = true;
+      }
+    }
+  }
 
-function buildMissingVariantChips(mapped, definitions, siblingVariants) {
-  const definitionEntries = getVariantDefinitionEntries(definitions);
-  const definitionNames = new Set(definitionEntries.map((entry) => entry.name));
-  const validValuesByName = getValidVariantValuesByName(siblingVariants);
-  const chips = [];
-
-  for (let index = 0; index < mapped.rawVariantValues.length; index += 1) {
-    const definition = definitionEntries[index];
-    const name = definition ? definition.name : `Unknown dimension ${index + 1}`;
-    const value = mapped.rawVariantValues[index];
-    const knownProperty = definitionNames.has(name);
-    const validValues = validValuesByName[name] || new Set();
-    const knownValue = validValues.size === 0 || validValues.has(value);
-    let status = "ok";
-    let note = "";
-
-    if (!knownProperty) {
-      status = "missing-dimension";
-      note = "No current variant property maps to this raw value.";
-    } else if (!knownValue) {
-      status = "missing-value";
-      note = "This value is not present in the current valid variants for this property.";
+  const variantProperties = {};
+  const chips = pairs.map((pair) => {
+    if (!pair.property) {
+      const somewhere = pair.candidates.length > 0;
+      return {
+        name: null,
+        value: pair.value,
+        status: somewhere ? "ambiguous" : "not-in-set",
+        note: somewhere ? `Could be ${pair.candidates.join(" or ")}.` : "",
+        offPosition: false,
+        candidates: pair.candidates
+      };
     }
 
-    chips.push({
-      name,
-      value,
-      status,
-      note
-    });
-  }
+    variantProperties[pair.property] = pair.value;
+    const known = has(pair.property, pair.value);
+    let note = known ? "" : `No current variant has ${pair.property}=${pair.value}.`;
+    if (pair.offPosition) {
+      // The other reading: the value was deleted from the property in its
+      // position and only happens to exist under this one.
+      note = `By its position this would be ${pair.own}.`;
+    }
+    return {
+      name: pair.property,
+      value: pair.value,
+      status: known ? "ok" : "missing-value",
+      note,
+      offPosition: pair.offPosition,
+      candidates: pair.candidates
+    };
+  });
 
-  return chips;
+  return {
+    variantProperties,
+    chips,
+    complete: chips.every((chip) => chip.status === "ok" && !chip.offPosition)
+  };
 }
 
 function getValidVariantValuesByName(siblingVariants) {
@@ -1111,10 +1177,9 @@ if (typeof module !== "undefined") {
     isComponentSetError,
     isOrphanVariantComponent,
     isVirtualInstanceOverrideNode,
-    buildMissingVariantChips,
-    mapOrphanVariantParts,
     orphanNameSplits,
     pickOrphanSplit,
+    reconstructMissingVariant,
     scoreClosestVariant,
     sortOccurrences
   };
