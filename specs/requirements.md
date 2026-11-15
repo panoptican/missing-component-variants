@@ -203,7 +203,7 @@ After scan completion, show Rescan.
 
 Rescan should repeat the scan before it, covering the same selection, active page, or chosen pages, while preserving same-session done state for matching node ids where possible.
 
-When a scan was started with `Current page` scope, switching pages in Figma while the scan or workspace is open automatically scans the newly active page (deferring until any in-flight single or bulk swap settles, and ignoring `Selection`, `Whole file`, `Scan options`, and same-page navigation).
+When a scan was started with `Current page` scope, switching pages in Figma while the scan or workspace is open automatically scans the newly active page (deferring until any in-flight single or bulk swap settles, and ignoring `Selection`, `Whole file`, `Scan options`, and same-page navigation). What a deferred swap came to is not lost with the old list: its message names the page it happened on and is shown with the new page's results, for example `Repair failed on "WIP": …` or `On "WIP": 2 swapped, 1 failed. Go back to that page to check.`
 
 If a node the user marked done still appears broken after rescan, keep it done but indicate that it is still detected so the user can reconsider.
 
