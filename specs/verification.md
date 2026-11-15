@@ -437,3 +437,23 @@ Automated checks:
 Not verified:
 
 - Not yet run in live Figma Desktop with these changes. In particular, confirming that one `Cmd+Z` undoes an entire `Swap all N` batch cleanly in Figma's native undo history and checking override preservation on multi-instance production sets still require manual Figma Desktop QA.
+
+## 2026-11-15 automatic page-switch rescan for Current page scope (issue 64)
+
+Added automatic page-switch rescanning when working in `Current page` scope in `code.js` and `ui.html`.
+
+What changed:
+
+- `code.js` tracks `lastObservedPageId` alongside `currentpagechange` and posts `{ type: "page-changed", payload: { pageId, pageName } }` only when `figma.currentPage.id` actually changes, preventing same-page `setCurrentPageAsync` calls during `Go to layer` from triggering redundant page-change events. Starting a new scan also marks any still-active scan canceled on the main thread.
+- `ui.html` listens for `page-changed`, updates `state.launch.currentPageId`, and automatically starts a fresh `Current page` scan whenever `state.scope === "current-page"` and a scan or workspace is open on a different page.
+- Switching pages mid-scan cancels the superseded scan and scans the newly selected page without bouncing back to `Scan options`; switching pages while a single or bulk swap is in flight defers the rescan until the swap finishes and keeps the canvas on the page the user switched to.
+- `Selection` scans, `Whole file` scans, and `Scan options` remain unaffected by page switches, and user-set `Done` marks survive switching away from a page and back during the same session.
+
+Automated checks:
+
+- `npm test` passed with 181 tests, 0 failures, and 0 skipped tests across `tests/core.test.js`, `tests/panel-logic.test.js`, and headless Chrome `tests/e2e.test.js`.
+- `node --check code.js`, `node --check tests/core.test.js`, `node --check tests/e2e.test.js`, extracted `<script>` parsing via `vm.Script` on `ui.html`, and `git diff --check` all passed.
+
+Not verified:
+
+- Not yet run in live Figma Desktop with these changes. Manual Figma Desktop QA is needed to confirm page-switching feel across large multi-page files and divider pages.
