@@ -1758,8 +1758,9 @@
       collapsedGroups: {},
       collapsedSubgroups: {},
       pendingSwap: null,
-      // The request id of a swap sent to the main thread and not yet answered.
+      // The request id and node id of a single swap sent to the main thread and not yet answered.
       swapRequestId: null,
+      swapNodeId: null,
       // Active bulk swap run while waiting for main-thread progress/completion:
       // { requestId, scanId, componentId, targetIds, current, total }.
       activeBulkRepair: null,
@@ -1788,13 +1789,13 @@
     const FOCUS_FALLBACKS = {
       "show-diagnostics": "hide-diagnostics",
       "hide-diagnostics": "show-diagnostics",
-      "cancel-swap": "repair"
+      "cancel-swap": "repair-bulk"
     };
 
     // A held key counts as one press. Enter repeats while it is held, and each
     // repeat presses the focused button again. Focus survives a redraw, so
-    // holding Enter on "Swap instance" would arm it, apply it, and carry on
-    // down the queue. Checked first, before any other key handling.
+    // holding Enter on a swap button would carry on down the queue or confirm
+    // an armed bulk swap. Checked first, before any other key handling.
     document.addEventListener("keydown", (event) => {
       const target = event.target instanceof Element ? event.target : null;
       if (event.repeat && event.key === "Enter" && target && target.closest("button, summary, [role='separator']")) {
@@ -1943,6 +1944,19 @@
     let swallowSpaceKeyup = false;
     document.addEventListener("pointerdown", () => {
       focusCameFromKeyboard = false;
+    }, true);
+
+    // True from the click that sent a single swap until the next fresh press.
+    // The swap redraws the footer, so the later clicks of that same
+    // multi-click land on whatever now sits under the pointer. They belong to
+    // the gesture however slowly they arrive, so this is not a timer.
+    let singleSwapGesture = false;
+    document.addEventListener("click", (event) => {
+      // `detail` counts the clicks of one gesture. 1 starts a new gesture, and
+      // a click made with the keyboard carries 0.
+      if (event.detail <= 1) {
+        singleSwapGesture = false;
+      }
     }, true);
     document.addEventListener("keydown", (event) => {
       if (event.key === "Tab" || event.key.indexOf("Arrow") === 0) {
@@ -2300,6 +2314,8 @@
       state.activeId = null;
       state.selectedVariantId = null;
       state.pendingSwap = null;
+      // state.swapRequestId stays: leaving the results does not cancel a
+      // swap the main thread is applying. Only its answer releases the lock.
       state.activeBulkRepair = null;
       state.collapsedGroups = {};
       state.collapsedSubgroups = {};
@@ -3337,14 +3353,17 @@
       `;
     }
 
-    // The footer's buttons. A swap takes two presses: "Swap instance" (or
-    // "Swap all N" / "Swap this one" when more matching unresolved occurrences
-    // exist in this set) arms it, and Confirm applies it. While it is armed
-    // the only other choice is Cancel, so Mark done steps aside.
+    // The footer's buttons. Single-occurrence swaps ("Swap instance" or "Swap
+    // this one") run immediately on one press and can be undone with Cmd+Z.
+    // Bulk swaps ("Swap all N" when matching unresolved occurrences exist in
+    // this set) take two presses: the first arms "Confirm swap of N" alongside
+    // "Cancel", and the second applies the batch.
     function renderConfirmSwapRow(item) {
       const isBulkBusy = Boolean(state.activeBulkRepair);
+      const isSingleBusy = Boolean(state.swapRequestId && state.swapNodeId === item.id);
+      const isBusy = isBulkBusy || isSingleBusy;
       const bulkCount = bulkTargetsFor(item).length;
-      const toggleDoneButton = `<button class="quiet" id="toggle-done" type="button"${isBulkBusy ? " disabled" : ""}>${iconCheck()}<span>${state.doneById[item.id] ? "Mark not done" : "Mark done"}</span></button>`;
+      const toggleDoneButton = `<button class="quiet" id="toggle-done" type="button"${isBusy ? " disabled" : ""}>${iconCheck()}<span>${state.doneById[item.id] ? "Mark not done" : "Mark done"}</span></button>`;
 
       if (isBulkBusy) {
         const progress = state.activeBulkRepair;
@@ -3354,6 +3373,20 @@
         return `<button class="primary swap-button" id="repair-bulk" type="button" aria-disabled="true">${progressLabel}</button>`;
       }
 
+      if (isSingleBusy) {
+        // Not `disabled` on #repair: a disabled button drops keyboard focus,
+        // and the answer arrives in a moment. Keeping neighbor buttons in
+        // place avoids footer layout jumps during one-click swaps.
+        if (bulkCount >= 2) {
+          return `
+            ${toggleDoneButton}
+            <button id="repair" type="button" aria-disabled="true">Applying…</button>
+            <button class="primary swap-button" id="repair-bulk" type="button" disabled>Swap all ${formatCount(bulkCount)}</button>
+          `;
+        }
+        return `${toggleDoneButton}<button class="primary swap-button" id="repair" type="button" aria-disabled="true">Applying…</button>`;
+      }
+
       if (!state.selectedVariantId) {
         if (bulkCount >= 2) {
           return `${toggleDoneButton}<button id="repair" type="button" disabled>Swap this one</button><button class="primary swap-button" id="repair-bulk" type="button" disabled>Swap all ${formatCount(bulkCount)}</button>`;
@@ -3361,27 +3394,11 @@
         return `${toggleDoneButton}<button class="primary swap-button" id="repair" type="button" disabled>Swap instance</button>`;
       }
 
-      const pendingOne = state.pendingSwap
-        && state.pendingSwap.mode === "one"
-        && state.pendingSwap.nodeId === item.id
-        && state.pendingSwap.variantId === state.selectedVariantId;
       const pendingBulk = state.pendingSwap
         && state.pendingSwap.mode === "bulk"
         && state.pendingSwap.nodeId === item.id
         && state.pendingSwap.variantId === state.selectedVariantId
         && bulkCount >= 2;
-
-      if (pendingOne) {
-        if (state.swapRequestId) {
-          // Not `disabled`: a disabled button drops keyboard focus, and the
-          // answer arrives in a moment. repairActive() ignores presses meanwhile.
-          return `<button class="primary swap-button" id="repair" type="button" aria-disabled="true">Applying…</button>`;
-        }
-        return `
-          <button id="cancel-swap" type="button">Cancel</button>
-          <button class="primary swap-button" id="repair" type="button">Confirm swap</button>
-        `;
-      }
 
       if (pendingBulk) {
         return `
@@ -3513,7 +3530,15 @@
       }
 
       bind("go-to", () => activate(state.activeId, true));
-      bind("toggle-done", () => toggleDone(state.activeId));
+      bind("toggle-done", (event) => {
+        // A later click of the multi-click that sent a single swap. The
+        // queue has moved on and "Mark done" may now sit where the swap
+        // button was; marking the next occurrence done is not what was meant.
+        if (singleSwapGesture && Boolean(event) && event.detail > 1) {
+          return;
+        }
+        toggleDone(state.activeId);
+      });
       bind("nav-previous", () => previousItem());
       bind("nav-next", () => nextItem());
       // The details header's name is the way back to the active row when the
@@ -3876,6 +3901,10 @@
       state.activeId = null;
       state.skippedNestedInstances = 0;
       state.pendingSwap = null;
+      // state.swapRequestId stays: a scan does not cancel a single swap the
+      // main thread is applying. If the lock were dropped here, another swap
+      // could start once the scan ends, and the first one's answer would
+      // then release the second one's lock. Only the answer releases it.
       state.activeBulkRepair = null;
       state.selectedVariantId = null;
       state.collapsedSubgroups = {};
@@ -4118,14 +4147,14 @@
       return PanelLogic.nextUnresolvedAfter(state.findings, state.doneById, id);
     }
 
-    // How long after arming a swap the panel ignores a press on the armed
+    // How long after arming a bulk swap the panel ignores a press on the armed
     // button. Long enough to cover a double-click, shorter than it takes to
-    // read "Confirm swap" and decide.
+    // read "Confirm swap of N" and decide.
     const ARM_SETTLE_MS = 400;
 
-    // Arming a swap and applying it are two decisions. A double-click is one
-    // gesture, and its second click lands on "Confirm swap" because that
-    // button is drawn where "Swap instance" was. So a press that belongs to the
+    // Arming a bulk swap and applying it are two decisions. A double-click is
+    // one gesture, and its second click lands on "Confirm swap of N" because
+    // that button sits where "Swap all N" was. So a press that belongs to the
     // gesture that armed the swap does not apply it: the second or later click
     // of a multi-click (the browser counts those in `event.detail`), or any
     // press, by mouse or keyboard, in the moment after arming.
@@ -4140,54 +4169,62 @@
       if (!item || !state.selectedVariantId || state.swapRequestId || state.activeBulkRepair) {
         return;
       }
-      const bulkTargets = mode === "bulk" ? bulkTargetsFor(item) : [];
-      if (mode === "bulk" && bulkTargets.length < 2) {
+      if (mode === "one") {
+        // Single-occurrence swaps run on one press. Ignore trailing clicks of a
+        // multi-click so advancing to the next occurrence does not swap another
+        // instance under the cursor.
+        if (Boolean(event) && event.detail > 1) {
+          return;
+        }
         state.pendingSwap = null;
-        render();
-        return;
-      }
-      const pending = state.pendingSwap
-        && state.pendingSwap.mode === mode
-        && state.pendingSwap.nodeId === item.id
-        && state.pendingSwap.variantId === state.selectedVariantId;
-      if (!pending) {
-        state.pendingSwap = { mode, nodeId: item.id, variantId: state.selectedVariantId, armedAt: Date.now() };
-        render();
-        return;
-      }
-      if (isPartOfArmingGesture(event)) {
-        return;
-      }
-      const requestId = `${mode}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      if (mode === "bulk") {
-        const targetIds = bulkTargets.map((target) => target.id);
-        state.activeBulkRepair = {
-          requestId,
-          scanId: state.scanId,
-          componentId: state.selectedVariantId,
-          targetIds,
-          current: 0,
-          total: targetIds.length
-        };
+        const requestId = `one-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        state.swapRequestId = requestId;
+        state.swapNodeId = item.id;
+        singleSwapGesture = Boolean(event) && event.detail >= 1;
         parent.postMessage({
           pluginMessage: {
-            type: "repair-occurrences",
+            type: "repair-occurrence",
             requestId,
-            nodeIds: targetIds,
+            nodeId: item.id,
             componentId: state.selectedVariantId
           }
         }, "*");
         render();
         return;
       }
-      // The swap stays armed until the answer arrives. If it fails, the
-      // button still says "Confirm swap" and one press retries.
-      state.swapRequestId = requestId;
+      const bulkTargets = bulkTargetsFor(item);
+      if (bulkTargets.length < 2) {
+        state.pendingSwap = null;
+        render();
+        return;
+      }
+      const pending = state.pendingSwap
+        && state.pendingSwap.mode === "bulk"
+        && state.pendingSwap.nodeId === item.id
+        && state.pendingSwap.variantId === state.selectedVariantId;
+      if (!pending) {
+        state.pendingSwap = { mode: "bulk", nodeId: item.id, variantId: state.selectedVariantId, armedAt: Date.now() };
+        render();
+        return;
+      }
+      if (isPartOfArmingGesture(event)) {
+        return;
+      }
+      const requestId = `bulk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const targetIds = bulkTargets.map((target) => target.id);
+      state.activeBulkRepair = {
+        requestId,
+        scanId: state.scanId,
+        componentId: state.selectedVariantId,
+        targetIds,
+        current: 0,
+        total: targetIds.length
+      };
       parent.postMessage({
         pluginMessage: {
-          type: "repair-occurrence",
+          type: "repair-occurrences",
           requestId,
-          nodeId: item.id,
+          nodeIds: targetIds,
           componentId: state.selectedVariantId
         }
       }, "*");
@@ -4343,7 +4380,13 @@
     }
 
     function handleRepairResult(payload) {
-      state.swapRequestId = null;
+      // The lock belongs to one request. An answer releases it only if it is
+      // the answer to that request, so it can never free a swap that is
+      // still running.
+      if (payload && payload.requestId === state.swapRequestId) {
+        state.swapRequestId = null;
+        state.swapNodeId = null;
+      }
       if (payload && payload.ok && !payload.unverified && !payload.stillMissingVariant) {
         delete state.keepNotDoneById[payload.nodeId];
       }

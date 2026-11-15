@@ -248,14 +248,14 @@ test("the suggestion's explanation counts only properties the current variants h
   assert.deepEqual(suggestion.matchesByVariantId, { primary: 0, secondary: 0 });
 });
 
-test("repair workflow UI requires explicit confirmation and handles post-swap reinspection", () => {
-  // Explicit confirmation is enforced via an inline two-step pendingSwap state
-  // rather than window.confirm so the prompt lives inside the plugin chrome.
+test("repair workflow UI swaps single occurrences on one click, confirms bulk swaps, and handles post-swap reinspection", () => {
+  // Bulk confirmation uses an inline two-step pendingSwap state rather than
+  // window.confirm, while single-occurrence swaps execute immediately.
   assert.doesNotMatch(uiSource, /window\.confirm/);
+  assert.doesNotMatch(uiSource, />Confirm swap<\/button>/);
   assert.match(uiSource, /state\.pendingSwap/);
-  // Two presses: "Swap instance" arms it, "Confirm swap" applies it.
   assert.match(uiSource, />Swap instance<\/button>/);
-  assert.match(uiSource, />Confirm swap<\/button>/);
+  assert.match(uiSource, /Confirm swap of \$\{formatCount\(bulkCount\)\}/);
   assert.match(uiSource, /id="cancel-swap"/);
   assert.match(uiSource, /type: "repair-occurrence"/);
   assert.match(uiSource, /type === "repair-result"/);

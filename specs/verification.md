@@ -484,3 +484,27 @@ Automated checks:
 Not verified:
 
 - Not yet run in live Figma Desktop with these changes. Manual Figma Desktop QA is needed to check light and dark theme contrast of white-on-transparent and dark-on-transparent variants over the checkerboard stage and verify `exportAsync` speed on complex production components.
+
+## 2026-11-15 immediate single swap and confirmed bulk swap (issue 68)
+
+Updated the swap footer behavior in `ui.html` so single-occurrence swaps execute immediately while bulk swaps keep two-step confirmation.
+
+What changed:
+
+- `Swap instance` (singleton occurrences) and `Swap this one` (when `bulkCount >= 2`) now dispatch `repair-occurrence` on the first press without an intermediate `Confirm swap` / `Cancel` prompt, showing `Applying…` on `#repair` for that occurrence while in flight and ignoring trailing clicks of a multi-click (`event.detail > 1`) so advancing to the next occurrence never swaps a second instance unintentionally.
+- `Swap all N` (`#repair-bulk`) retains two-step confirmation (`Confirm swap of N` alongside `#cancel-swap`) and the `400ms` arming / multi-click guard (`isPartOfArmingGesture`), with `#cancel-swap` focus fallback updated to return keyboard focus to `#repair-bulk`.
+
+Automated checks:
+
+- `npm test` passed with 187 tests, 0 failures, and 0 skipped tests across `tests/core.test.js`, `tests/panel-logic.test.js`, and headless Chrome `tests/e2e.test.js`.
+- `node --check code.js`, `node --check tests/core.test.js`, `node --check tests/e2e.test.js`, extracted `<script>` parsing via `vm.Script` on `ui.html`, and `git diff --check` all passed.
+
+Not verified:
+
+- Not yet run in live Figma Desktop with these changes. Manual Figma Desktop QA is needed to confirm the feel of rapid one-click occurrence cleanup alongside two-click `Swap all N` confirmation.
+
+### Follow-up from review: the double-click guard and the swap lock
+
+- The guard that stops a double-click on `Swap this one` from also pressing `Mark done` expired `400ms` after the swap was sent, so the second click of a slow double-click got through and marked the next occurrence done. It now follows the gesture: it holds from the click that sent the swap until the next fresh press (`singleSwapGesture`), however late the later clicks arrive.
+- A scan, or leaving for scan options, released the single-swap lock while the main thread was still applying the swap. Another swap could then start, and the first swap's answer released the second one's lock. The lock now stays until the answer to its own request arrives (`handleRepairResult()` matches `requestId`), so an occurrence re-listed by a Rescan keeps showing `Applying…` and no second swap or bulk swap run can start meanwhile.
+- `npm test` passed with 191 tests, 0 failures, and 0 skipped tests. New end-to-end cases cover a slow double-click (which fails with the guard switched off) and a Rescan pressed during a single swap.
