@@ -210,6 +210,38 @@
         ])
       ]);
       return [wip, b.page("Components", [button, buttonIcon])];
+    },
+
+    // Two distinct bulk swap sets inside one component set ("Text blocks"):
+    // three sm instances and two md instances missing "Brand Heading", where
+    // Size=sm and Size=md still exist in the set so only the Size chip tells
+    // rows of the two sets apart. Also includes a singleton Badge occurrence.
+    bulkSets() {
+      const s = sets();
+      const variants = [];
+      for (const type of ["Heading", "Paragraph"]) {
+        for (const size of ["sm", "md", "lg"]) {
+          for (const breakpoint of ["Desktop", "Mobile"]) {
+            variants.push({ Type: type, Size: size, Breakpoint: breakpoint });
+          }
+        }
+      }
+      const textBlocks = b.componentSet("Text blocks", variants);
+      const smOrphan = b.orphanVariant("Text blocks/Brand Heading/sm/Desktop");
+      const mdOrphan = b.orphanVariant("Text blocks/Brand Heading/md/Desktop");
+      const wip = b.page("WIP", [
+        b.frame("Hero", [
+          b.instance("Hero sm 1", { main: smOrphan }),
+          b.instance("Hero sm 2", { main: smOrphan }),
+          b.instance("Hero sm 3", { main: smOrphan }),
+          b.instance("Hero md 1", { main: mdOrphan }),
+          b.instance("Hero md 2", { main: mdOrphan })
+        ]),
+        b.frame("Footer", [
+          b.instance("Footer badge", { main: b.orphanVariant("Badge/sm/Pill") })
+        ])
+      ]);
+      return [wip, b.page("Components", [textBlocks, s.badge, s.tableCell, s.cta])];
     }
   };
 

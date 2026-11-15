@@ -1498,8 +1498,9 @@ e2e("status messages that matter are spoken through the announcer, once", async 
 // Found in review, and the same on main. "Confirm swap" is drawn where
 // "Swap instance" was, so the second click of a double-click lands on it.
 e2e("a double-click on Swap instance arms it and does not apply the swap", async () => {
-  const page = await openPanel("basic");
+  const page = await openPanel("slash");
   await scan(page);
+  await chooseReplacementIfNone(page);
   await page.ui(() => {
     window.clicksOnSwapButton = [];
     document.addEventListener("click", (event) => {
@@ -1870,8 +1871,9 @@ e2e("one button is filled at a time: the swap while there is work, Rescan once t
 });
 
 e2e("while a swap is armed the footer offers only Confirm and Cancel", async () => {
-  const page = await openPanel("basic");
+  const page = await openPanel("slash");
   await scan(page);
+  await chooseReplacementIfNone(page);
   const footerButtons = () => page.ui(() => Array.from(document.querySelectorAll(".decision-actions button")).map((button) => button.textContent.trim()));
 
   assert.deepEqual(await footerButtons(), ["Mark done", "Swap instance"]);
@@ -2365,4 +2367,249 @@ e2e("Still detected clears when a swap is refused because the instance was fixed
 
   assert.equal(await isRowDone(page, "Badge"), true);
   assert.deepEqual(await rowBadges(page, "Badge"), [], "Still detected cleared on refused healthy swap");
+});
+
+// #61
+e2e("bulk footer appears only for 2+ unresolved occurrences and keeps bulk as the single primary button", async () => {
+  const page = await openPanel("bulkSets");
+  await scan(page);
+  await clickRow(page, "Hero sm 1");
+
+  const footerButtons = () => page.ui(() => Array.from(document.querySelectorAll(".decision-actions button")).map((b) => ({
+    id: b.id,
+    text: b.textContent.trim(),
+    primary: b.classList.contains("primary")
+  })));
+
+  assert.deepEqual(await footerButtons(), [
+    { id: "toggle-done", text: "Mark done", primary: false },
+    { id: "repair", text: "Swap this one", primary: false },
+    { id: "repair-bulk", text: "Swap all 3", primary: true }
+  ]);
+
+  await clickRow(page, "Footer badge");
+  assert.deepEqual(await footerButtons(), [
+    { id: "toggle-done", text: "Mark done", primary: false },
+    { id: "repair", text: "Swap instance", primary: true }
+  ]);
+});
+
+// #61
+e2e("queue rows show differing property chips with neutral dots across distinct bulk swap sets", async () => {
+  const page = await openPanel("bulkSets");
+  await scan(page);
+
+  const chips = await page.ui(() => {
+    return Array.from(document.querySelectorAll(".result-row")).map((row) => ({
+      title: row.querySelector(".row-title").textContent.trim(),
+      chips: Array.from(row.querySelectorAll(".row-chip")).map((chip) => ({
+        text: chip.textContent.trim(),
+        warning: chip.classList.contains("warning"),
+        danger: chip.classList.contains("danger")
+      }))
+    }));
+  });
+
+  assert.deepEqual(chips, [
+    { title: "Footer badge", chips: [] },
+    { title: "Hero sm 1", chips: [{ text: "Size=sm", warning: false, danger: false }] },
+    { title: "Hero sm 2", chips: [{ text: "Size=sm", warning: false, danger: false }] },
+    { title: "Hero sm 3", chips: [{ text: "Size=sm", warning: false, danger: false }] },
+    { title: "Hero md 1", chips: [{ text: "Size=md", warning: false, danger: false }] },
+    { title: "Hero md 2", chips: [{ text: "Size=md", warning: false, danger: false }] }
+  ]);
+});
+
+// #61
+e2e("marking occurrences done updates the bulk count and skips done rows during bulk swap", async () => {
+  const page = await openPanel("bulkSets");
+  await scan(page);
+
+  await clickRow(page, "Hero sm 2");
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
+  assert.equal(await page.text("#repair-bulk"), "Swap all 2");
+
+  // Marking the active occurrence done reduces remaining count from 2 to 1 (singleton).
+  await clickRow(page, "Hero sm 1");
+  await page.click("#toggle-done");
+  await page.waitFor(() => document.getElementById("repair").textContent.trim() === "Swap instance");
+
+  // Unmark Hero sm 1 so 2 unresolved occurrences remain (Hero sm 1 and Hero sm 3),
+  // while Hero sm 2 stays done and untouched by the bulk swap.
+  await page.click("#toggle-done");
+  await page.waitFor(() => document.getElementById("repair-bulk").textContent.trim() === "Swap all 2");
+
+  await chooseReplacementIfNone(page);
+  await page.click("#repair-bulk");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair-bulk");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 2, { inHost: true });
+
+  const swappedNames = await page.host(() => window.figma.__harness.swaps().map((s) => s.nodeName));
+  assert.deepEqual(swappedNames, ["Hero sm 1", "Hero sm 3"]);
+  assert.deepEqual(await rowBadges(page, "Hero sm 1"), ["Repaired"]);
+  assert.deepEqual(await rowBadges(page, "Hero sm 2"), []);
+  assert.deepEqual(await rowBadges(page, "Hero sm 3"), ["Repaired"]);
+});
+
+// #61
+e2e("Swap this one and Swap all N have separate confirmations and double-click protection", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  const footerTexts = () => page.ui(() => Array.from(document.querySelectorAll(".decision-actions button")).map((b) => b.textContent.trim()));
+
+  assert.deepEqual(await footerTexts(), ["Mark done", "Swap this one", "Swap all 2"]);
+
+  await page.doubleClick("#repair", { fromLeft: 20 });
+  await sleep(150);
+  assert.deepEqual(await footerTexts(), ["Cancel", "Confirm swap"]);
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0);
+
+  await page.click("#cancel-swap");
+  await page.waitFor(() => !document.getElementById("cancel-swap"));
+
+  await page.doubleClick("#repair-bulk", { fromLeft: 20 });
+  await sleep(150);
+  assert.deepEqual(await footerTexts(), ["Cancel", "Confirm swap of 2"]);
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0);
+
+  // Arm "Swap this one" cleanly and confirm it swaps only the active occurrence.
+  await page.click("#cancel-swap");
+  await page.waitFor(() => !document.getElementById("cancel-swap"));
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true });
+
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"]);
+  assert.deepEqual(await rowBadges(page, "Loose badge"), []);
+});
+
+// #61
+e2e("bulk swap repairs every unresolved match in one undo batch and advances to the next set", async () => {
+  const page = await openPanel("bulkSets");
+  await scan(page);
+  await clickRow(page, "Hero sm 1");
+  await chooseReplacementIfNone(page);
+
+  await page.click("#repair-bulk");
+  await page.waitFor(() => document.getElementById("repair-bulk").textContent.trim() === "Confirm swap of 3");
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair-bulk");
+
+  await waitForActive(page, "Hero md 1");
+  assert.equal(await page.text("#repair-bulk"), "Swap all 2");
+  assert.equal(await groupProgress(page, "Text blocks"), "3/5 done");
+  assert.equal(await noticeText(page), "Swapped 3 occurrences. Use Cmd+Z to undo.");
+
+  const undoAndSwapSequence = await page.host(() => {
+    return window.figma.__harness.log
+      .filter((entry) => entry.type === "commit-undo" || entry.type === "swap")
+      .map((entry) => entry.type);
+  });
+  assert.deepEqual(undoAndSwapSequence, ["commit-undo", "swap", "swap", "swap", "commit-undo"]);
+});
+
+// #61
+e2e("bulk swap continues past hand-fixed refusals and missing nodes, leaving failures focused for review", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Cell 1");
+  await chooseReplacementIfNone(page);
+
+  await page.click("#repair-bulk");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+
+  await fixByHand(page, "Cell 1", "Table cell");
+  await page.host(() => {
+    window.figma.__harness.failNextSwap = "Simulated swap failure";
+    return true;
+  });
+
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair-bulk");
+  await waitForActive(page, "Cell 2");
+
+  assert.equal(await noticeText(page), "1 swapped, 1 already healthy (skipped), 1 failed. Check the highlighted occurrence.");
+  assert.equal(await isRowDone(page, "Cell 1"), true);
+  assert.deepEqual(await rowBadges(page, "Cell 1"), []);
+  assert.equal(await isRowDone(page, "Cell 2"), false);
+  assert.deepEqual(await rowBadges(page, "Cell 3"), ["Repaired"]);
+});
+
+// #61
+e2e("bulk swap freezes controls with live progress and ignores a late answer after leaving the workspace", async () => {
+  const page = await openPanel("bulkSets");
+  await scan(page);
+  await clickRow(page, "Hero sm 1");
+  await chooseReplacementIfNone(page);
+
+  await page.host(() => {
+    window.figma.__harness.holdLookupsOf("Hero sm 2");
+    return true;
+  });
+
+  await page.click("#repair-bulk");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair-bulk");
+
+  await page.waitFor(() => {
+    const button = document.getElementById("repair-bulk");
+    return Boolean(button) && button.textContent.trim() === "Applying 2 of 3…";
+  }, { label: "progress label Applying 2 of 3…" });
+
+  const disabledStates = await page.ui(() => ({
+    rescan: document.getElementById("rescan").disabled,
+    navPrev: document.getElementById("nav-previous").disabled,
+    navNext: document.getElementById("nav-next").disabled,
+    goTo: document.getElementById("go-to").disabled,
+    toggleDoneAbsent: !document.getElementById("toggle-done"),
+    firstRow: document.querySelector("[data-row-id]").disabled,
+    firstVariant: document.querySelector("[data-variant-id]").disabled
+  }));
+  assert.deepEqual(disabledStates, {
+    rescan: true,
+    navPrev: true,
+    navNext: true,
+    goTo: true,
+    toggleDoneAbsent: true,
+    firstRow: true,
+    firstVariant: true
+  });
+
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "Scan options" });
+
+  await page.host(() => {
+    window.figma.__harness.releaseLookups();
+    return true;
+  });
+  await page.waitFor(() => window.figma.__harness.posted("repair-occurrences-result").length === 1, { inHost: true });
+  await sleep(100);
+
+  assert.equal(await page.ui(() => Boolean(document.getElementById("start-scan")) && !document.querySelector(".workspace")), true);
+});
+
+// #61
+e2e("the bulk swap footer fits at the minimum 520x360 panel size without overflow", async () => {
+  const page = await openPanel("bulkSets");
+  await scan(page);
+  await clickRow(page, "Hero sm 1");
+  await page.host(() => window.figma.ui.resize(520, 360));
+  await page.waitFor(() => window.innerWidth === 520, { label: "panel to resize to 520" });
+  await sleep(100);
+
+  const overflow = await page.ui(() => {
+    const root = document.documentElement;
+    return {
+      sideways: root.scrollWidth - root.clientWidth,
+      down: root.scrollHeight - root.clientHeight,
+      bulkVisible: Boolean(document.getElementById("repair-bulk"))
+    };
+  });
+  assert.deepEqual(overflow, { sideways: 0, down: 0, bulkVisible: true });
 });
