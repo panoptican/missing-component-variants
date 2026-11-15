@@ -2216,10 +2216,15 @@
           return;
         }
         swallowSpaceKeyup = true;
-        // On a row reached by keyboard Space skips that row, like checking
-        // off a list item; Enter goes to it. Otherwise it skips the current
-        // occurrence.
-        toggleSkip(onRow ? control.dataset.rowId : state.activeId);
+        // On a row reached by keyboard Space skips that row and stays put,
+        // like checking off a list item, so a second press takes it back;
+        // Enter goes to the row. That holds for the current occurrence's row
+        // too. Otherwise Space skips the current occurrence and moves on.
+        if (onRow) {
+          toggleSkip(control.dataset.rowId, { stay: true });
+        } else {
+          toggleSkip(state.activeId);
+        }
       }
     });
 
@@ -4184,7 +4189,12 @@
     // occurrence aside without repairing it: it is still broken, bulk swap
     // and Next pass over it, and it stays skipped across a rescan. An
     // occurrence that is repaired or fixed has nothing to skip.
-    function toggleSkip(id) {
+    //
+    // Skipping the current occurrence moves on to the next, unless
+    // `options.stay` says the skip was made on the row itself, where the
+    // user is working down the list and not through the queue.
+    function toggleSkip(id, options) {
+      const stay = Boolean(options && options.stay);
       const item = state.findings.find((finding) => finding.id === id);
       if (state.activeBulkRepair || !item) {
         return;
@@ -4212,7 +4222,7 @@
       }
 
       state.doneById[id] = true;
-      if (id === state.activeId) {
+      if (id === state.activeId && !stay) {
         // Like a swap, a skip moves on to the next occurrence there is still
         // something to do with. With none left the pane says so.
         const nextId = nextUnresolvedIdAfter(id);
@@ -4226,8 +4236,9 @@
       } else {
         render();
       }
-      // The skipped row is no longer the one on screen, so the way to take
-      // the skip back travels with the message. Held through the Go to above.
+      // The skipped row is usually no longer the one on screen, so the way to
+      // take the skip back travels with the message. Held through the Go to
+      // above.
       holdStatus(`Skipped occurrence ${position}.`, "info", { undoSkipId: id });
     }
 
