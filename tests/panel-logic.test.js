@@ -57,20 +57,25 @@ test("after a repair the queue advances to the next unresolved occurrence, never
   assert.equal(PanelLogic.nextUnresolvedAfter(findings, { b: true, c: true }, "a"), null);
 });
 
-test("an occurrence marked done that a scan finds again is flagged still detected", () => {
-  assert.equal(PanelLogic.withStillDetected(finding("a"), { a: true }).stillDetected, true);
-  assert.equal(PanelLogic.withStillDetected(finding("b"), { a: true }).stillDetected, false);
+test("an occurrence is repaired, fixed on canvas, skipped, or open, in that order of precedence", () => {
+  const maps = {
+    repairedById: { a: { variantName: "Size=sm" } },
+    checkDoneById: { a: true, b: true },
+    doneById: { a: true, b: true, c: true }
+  };
+
+  assert.equal(PanelLogic.statusOf("a", maps), "repaired");
+  assert.equal(PanelLogic.statusOf("b", maps), "fixed");
+  assert.equal(PanelLogic.statusOf("c", maps), "skipped");
+  assert.equal(PanelLogic.statusOf("d", maps), "open");
 });
 
-test("findings group by component set in list order with a done count per group", () => {
-  const groups = PanelLogic.groupFindings(
-    [finding("a", "Badge"), finding("b", "Badge"), finding("c", "CTA")],
-    { b: true }
-  );
+test("findings group by component set in list order", () => {
+  const groups = PanelLogic.groupFindings([finding("a", "Badge"), finding("b", "Badge"), finding("c", "CTA")]);
 
-  assert.deepEqual(plain(groups.map((group) => [group.name, group.items.length, group.doneCount])), [
-    ["Badge", 2, 1],
-    ["CTA", 1, 0]
+  assert.deepEqual(plain(groups.map((group) => [group.name, group.items.length])), [
+    ["Badge", 2],
+    ["CTA", 1]
   ]);
 });
 
@@ -132,14 +137,33 @@ test("a background check resolves an occurrence only when the layer is healthy o
   assert.equal(verdict({ ok: false, error: "Boom" }), "error");
 });
 
-test("the status line counts repairs once there are any, and keeps saying when a scan was canceled", () => {
-  assert.equal(PanelLogic.queueStatus(6, 0, false), "6 missing variants");
-  assert.equal(PanelLogic.queueStatus(1, 0, false), "1 missing variant");
-  assert.equal(PanelLogic.queueStatus(6, 2, false), "2 of 6 missing variants repaired");
-  assert.equal(PanelLogic.queueStatus(1, 1, false), "1 of 1 missing variant repaired");
-  assert.equal(PanelLogic.queueStatus(1687, 0, false), "1,687 missing variants");
-  assert.equal(PanelLogic.queueStatus(5, 0, true), "Scan canceled. 5 missing variants found so far.");
-  assert.equal(PanelLogic.queueStatus(5, 2, true), "Scan canceled. 5 missing variants found so far, 2 repaired.");
+test("the status line counts down what remains, names skips apart, and keeps saying when a scan was canceled", () => {
+  const status = (total, remaining, skipped, partial) => PanelLogic.queueStatus({ total, remaining, skipped }, partial);
+
+  assert.equal(status(6, 6, 0, false), "6 missing variants");
+  assert.equal(status(1, 1, 0, false), "1 missing variant");
+  assert.equal(status(1687, 1687, 0, false), "1,687 missing variants");
+  assert.equal(status(7, 4, 0, false), "4 of 7 remaining");
+  assert.equal(status(7, 3, 1, false), "3 of 7 remaining, 1 skipped");
+  assert.equal(status(7, 0, 0, false), "0 of 7 remaining");
+  assert.equal(status(7, 0, 3, false), "0 of 7 remaining, 3 skipped");
+  assert.equal(status(5, 5, 0, true), "Scan canceled. 5 missing variants found so far.");
+  assert.equal(status(7, 4, 0, true), "Scan canceled. 7 missing variants found so far, 4 remaining.");
+  assert.equal(status(7, 3, 1, true), "Scan canceled. 7 missing variants found so far, 3 remaining, 1 skipped.");
+});
+
+test("statuses are counted into what remains and what was skipped", () => {
+  const items = [finding("a"), finding("b"), finding("c"), finding("d")];
+  const maps = { repairedById: { a: {} }, checkDoneById: { b: true }, doneById: { a: true, b: true, c: true } };
+
+  assert.deepEqual(plain(PanelLogic.countStatuses(items, maps)), { total: 4, remaining: 1, skipped: 1 });
+});
+
+test("a header shows the number remaining, then a check, and never lets skips read as finished", () => {
+  assert.deepEqual(plain(PanelLogic.headerCount({ total: 3, remaining: 3, skipped: 0 })), { kind: "remaining", text: "3", spoken: "3 remaining" });
+  assert.deepEqual(plain(PanelLogic.headerCount({ total: 3, remaining: 2, skipped: 1 })), { kind: "remaining", text: "2", spoken: "2 remaining" });
+  assert.deepEqual(plain(PanelLogic.headerCount({ total: 3, remaining: 0, skipped: 0 })), { kind: "check", text: "", spoken: "None remaining" });
+  assert.deepEqual(plain(PanelLogic.headerCount({ total: 3, remaining: 0, skipped: 1 })), { kind: "skipped", text: "1 skipped", spoken: "1 skipped" });
 });
 
 function sibling(id) {
@@ -230,43 +254,17 @@ test("bulkSwapSignature and bulkSwapSet isolate matching broken occurrences and 
   assert.deepEqual(PanelLogic.bulkSwapSet(findings, { a1: true, a2: true }, a1), []);
 });
 
-test("distinguishingRowChips shows differing properties (even surviving ones) only when 2+ bulk sets exist", () => {
-  const sm1 = bulkFinding("sm1", "Text", "Text/Brand/sm", [
-    { name: "Type", value: "Brand", status: "missing-value" },
-    { name: "Size", value: "sm", status: "ok" }
-  ]);
-  const sm2 = bulkFinding("sm2", "Text", "Text/Brand/sm", [
-    { name: "Type", value: "Brand", status: "missing-value" },
-    { name: "Size", value: "sm", status: "ok" }
-  ]);
-  const md1 = bulkFinding("md1", "Text", "Text/Brand/md", [
-    { name: "Type", value: "Brand", status: "missing-value" },
-    { name: "Size", value: "md", status: "ok" }
-  ]);
-
-  assert.equal(PanelLogic.distinguishingRowChips(sm1, [sm1, sm2]), null);
-  assert.deepEqual(
-    plain(PanelLogic.distinguishingRowChips(sm1, [sm1, sm2, md1])).map((c) => `${c.name}=${c.value}:${c.status}`),
-    ["Size=sm:ok"]
-  );
-  assert.deepEqual(
-    plain(PanelLogic.distinguishingRowChips(md1, [sm1, sm2, md1])).map((c) => `${c.name}=${c.value}:${c.status}`),
-    ["Size=md:ok"]
-  );
-});
-
-test("applyBulkRepairResults keeps repaired rows, ticks off healthy refusals, and queues errors for review", () => {
+test("applyBulkRepairResults keeps repaired rows, marks healthy refusals fixed, and queues errors for review", () => {
   const findings = [
     bulkFinding("n1", "Badge", "Badge/sm/Pill", []),
     bulkFinding("n2", "Badge", "Badge/sm/Pill", []),
     bulkFinding("n3", "Badge", "Badge/sm/Pill", []),
     bulkFinding("n4", "Badge", "Badge/sm/Pill", [])
   ];
-  findings[1].stillDetected = true;
 
   const outcome = PanelLogic.applyBulkRepairResults(
     findings,
-    { repairedById: {}, doneById: {}, checkDoneById: {}, keepNotDoneById: {} },
+    { repairedById: {}, doneById: {}, checkDoneById: {} },
     [
       { nodeId: "n1", ok: true, stillMissingVariant: false, unverified: false },
       { nodeId: "n2", ok: false, refused: true, classification: "healthy-or-nonvariant-instance" },
@@ -280,7 +278,6 @@ test("applyBulkRepairResults keeps repaired rows, ticks off healthy refusals, an
   assert.equal(outcome.doneById.n1, true);
   assert.equal(outcome.doneById.n2, true);
   assert.equal(outcome.checkDoneById.n2, true);
-  assert.equal(outcome.findings[1].stillDetected, false);
   assert.equal(outcome.doneById.n3, undefined);
   assert.equal(outcome.doneById.n4, undefined);
   assert.deepEqual(plain(outcome.reviewIds), ["n3", "n4"]);
@@ -291,4 +288,148 @@ test("applyBulkRepairResults keeps repaired rows, ticks off healthy refusals, an
     unverifiedCount: 0,
     errorCount: 1
   });
+});
+
+// The redesign's seven-occurrence example: one component set, two bulk swap
+// sets that sit interleaved in the document.
+function textBlock(id, size, extra) {
+  return Object.assign({
+    id,
+    name: "Text blocks",
+    pageId: "page",
+    pageName: "Advisor Central",
+    parentContext: { id: "frame", name: "Body", type: "FRAME" },
+    rawOrphanName: `Type=Brand Heading, Size=${size}, Breakpoint=Desktop`,
+    componentSet: { id: "set:text", name: "Text blocks" },
+    missingVariantChips: [
+      { name: "Type", value: "Brand Heading", status: "missing-value" },
+      { name: "Size", value: size, status: "ok" },
+      { name: "Breakpoint", value: "Desktop", status: "ok" }
+    ],
+    siblingVariants: [
+      { id: "v1", name: "Type=Heading, Size=sm, Breakpoint=Desktop", variantProperties: { Type: "Heading", Size: "sm", Breakpoint: "Desktop" } },
+      { id: "v2", name: "Type=Heading, Size=md, Breakpoint=Mobile", variantProperties: { Type: "Heading", Size: "md", Breakpoint: "Mobile" } }
+    ]
+  }, extra || {});
+}
+
+function interleaved() {
+  return [
+    textBlock("1", "sm"),
+    textBlock("2", "md"),
+    textBlock("3", "md"),
+    textBlock("4", "sm"),
+    textBlock("5", "sm"),
+    textBlock("6", "md"),
+    textBlock("7", "md")
+  ];
+}
+
+test("a component set with two or more bulk swap sets is subgrouped by set, in the order each first appears", () => {
+  const subgroups = PanelLogic.subgroupsOf("Text blocks", interleaved());
+
+  assert.deepEqual(plain(subgroups.map((subgroup) => [subgroup.kind, subgroup.label, subgroup.items.map((item) => item.id)])), [
+    ["bulk", "sm", ["1", "4", "5"]],
+    ["bulk", "md", ["2", "3", "6", "7"]]
+  ]);
+  assert.equal(subgroups[0].title, "Type=Brand Heading, Size=sm, Breakpoint=Desktop");
+});
+
+test("a component set with one bulk swap set is not subgrouped until it passes 40 rows, and then by frame", () => {
+  const few = [textBlock("1", "sm"), textBlock("2", "sm")];
+  assert.equal(PanelLogic.subgroupsOf("Text blocks", few), null);
+
+  const many = [];
+  for (let index = 0; index < 41; index += 1) {
+    const frame = index < 30 ? "Body" : "Footer";
+    many.push(textBlock(String(index), "sm", { parentContext: { id: frame, name: frame, type: "FRAME" } }));
+  }
+  const subgroups = PanelLogic.subgroupsOf("Text blocks", many);
+  assert.deepEqual(plain(subgroups.map((subgroup) => [subgroup.kind, subgroup.label, subgroup.items.length])), [
+    ["frame", "Body", 30],
+    ["frame", "Footer", 11]
+  ]);
+});
+
+test("displayed order walks each component set subgroup by subgroup, and is stable", () => {
+  const findings = interleaved().concat([Object.assign(finding("b1", "Badge"), { missingVariantChips: [] })]);
+  const ordered = PanelLogic.displayOrder(findings);
+
+  assert.deepEqual(plain(ordered.map((item) => item.id)), ["1", "4", "5", "2", "3", "6", "7", "b1"]);
+  assert.deepEqual(plain(PanelLogic.displayOrder(ordered).map((item) => item.id)), ["1", "4", "5", "2", "3", "6", "7", "b1"]);
+});
+
+test("a subgroup label names the property when the bare value would be ambiguous", () => {
+  const chips = (state, size) => [
+    { name: "Disabled", value: state, status: "missing-value" },
+    { name: "Size", value: size, status: "ok" }
+  ];
+  const booleans = [
+    textBlock("1", "sm", { missingVariantChips: chips("true", "sm"), rawOrphanName: "Disabled=true, Size=sm" }),
+    textBlock("2", "sm", { missingVariantChips: chips("false", "sm"), rawOrphanName: "Disabled=false, Size=sm" })
+  ];
+  assert.deepEqual(plain(PanelLogic.subgroupsOf("Text blocks", booleans).map((subgroup) => subgroup.label)), ["Disabled=true", "Disabled=false"]);
+
+  // "Desktop" is also a value of Breakpoint in this set, so a Layout of
+  // Desktop has to say which property it means.
+  const shared = [
+    textBlock("1", "sm", { missingVariantChips: [{ name: "Layout", value: "Desktop", status: "missing-value" }], rawOrphanName: "Layout=Desktop" }),
+    textBlock("2", "sm", { missingVariantChips: [{ name: "Layout", value: "Wide", status: "missing-value" }], rawOrphanName: "Layout=Wide" })
+  ];
+  assert.deepEqual(plain(PanelLogic.subgroupsOf("Text blocks", shared).map((subgroup) => subgroup.label)), ["Layout=Desktop", "Wide"]);
+});
+
+test("bulk swap sets that would read the same, or have no readable values, are labelled with their raw names", () => {
+  const sameValues = [
+    textBlock("1", "sm", { missingVariantChips: [{ name: "Size", value: "sm", status: "missing-value" }], rawOrphanName: "Size=sm" }),
+    textBlock("2", "sm", { missingVariantChips: [{ name: "Size", value: "sm", status: "ok" }], rawOrphanName: "Size=sm, old" })
+  ];
+  assert.deepEqual(plain(PanelLogic.subgroupsOf("Text blocks", sameValues).map((subgroup) => subgroup.label)), ["Size=sm", "Size=sm, old"]);
+
+  const unreadable = [
+    textBlock("1", "sm", { missingVariantChips: [], rawOrphanName: "Old heading" }),
+    textBlock("2", "sm", { missingVariantChips: [], rawOrphanName: "Older heading" })
+  ];
+  assert.deepEqual(plain(PanelLogic.subgroupsOf("Text blocks", unreadable).map((subgroup) => [subgroup.label, subgroup.title])), [
+    ["Old heading", "Old heading"],
+    ["Older heading", "Older heading"]
+  ]);
+});
+
+test("a row shows its layer name only when renamed, then its place when that is not written above it, then nothing", () => {
+  const unrenamed = textBlock("1", "sm");
+  const renamed = textBlock("2", "sm", { name: "Hero Subhead" });
+
+  assert.equal(PanelLogic.placeLabel(unrenamed), "Advisor Central / Body");
+  assert.deepEqual(plain(PanelLogic.rowLabel(unrenamed, "Text blocks", true)), { title: "", meta: "" });
+  assert.deepEqual(plain(PanelLogic.rowLabel(unrenamed, "Text blocks", false)), { title: "Advisor Central / Body", meta: "" });
+  assert.deepEqual(plain(PanelLogic.rowLabel(renamed, "Text blocks", true)), { title: "Hero Subhead", meta: "" });
+  assert.deepEqual(plain(PanelLogic.rowLabel(renamed, "Text blocks", false)), { title: "Hero Subhead", meta: "Advisor Central / Body" });
+});
+
+test("every row has a spoken name that starts with its number", () => {
+  assert.equal(PanelLogic.rowSpokenName(3, "", "open"), "Occurrence 3");
+  assert.equal(PanelLogic.rowSpokenName(3, "Hero Subhead", "open"), "Occurrence 3, Hero Subhead");
+  assert.equal(PanelLogic.rowSpokenName(2, "", "skipped"), "Occurrence 2, Skipped");
+  assert.equal(PanelLogic.rowSpokenName(1, "", "repaired"), "Occurrence 1, Repaired");
+  assert.equal(PanelLogic.rowSpokenName(1, "Hero", "fixed"), "Occurrence 1, Hero, Fixed on canvas");
+});
+
+test("the toolbar's sub-path is the frames between the page and the nearest frame, and nothing when there are none", () => {
+  const crumb = (names) => names.map((name, index) => ({ id: name, name, type: index === 0 ? "DOCUMENT" : index === 1 ? "PAGE" : "FRAME" }));
+  const shallow = textBlock("1", "sm", {
+    pageId: "Advisor Central",
+    parentContext: { id: "Body", name: "Body", type: "FRAME" },
+    breadcrumb: crumb(["Document", "Advisor Central", "Body", "1"])
+  });
+  assert.deepEqual(plain(PanelLogic.subPath(shallow)), { text: "", trail: "Advisor Central / Body" });
+
+  const deep = textBlock("1", "sm", {
+    pageId: "Advisor Central",
+    parentContext: { id: "Body", name: "Body", type: "FRAME" },
+    breadcrumb: crumb(["Document", "Advisor Central", "Hero Card", "Intro Wrapper", "Body", "1"])
+  });
+  assert.deepEqual(plain(PanelLogic.subPath(deep)), { text: "Hero Card / Intro Wrapper", trail: "Advisor Central / Hero Card / Intro Wrapper / Body" });
+
+  assert.deepEqual(plain(PanelLogic.subPath(textBlock("1", "sm"))), { text: "", trail: "" });
 });
