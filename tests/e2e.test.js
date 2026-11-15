@@ -1328,18 +1328,28 @@ async function resizeWithKeys(page, keys) {
   return panelSize(page);
 }
 
-// #46
-e2e("the panel is one size on every screen until the user resizes it", async () => {
+// #46, #65
+e2e("Scan options starts compact at 800x480 and the swap workspace opens twice as tall at 800x960 until resized", async () => {
   const page = await openPanel("basic");
   assert.deepEqual(await panelSize(page), { width: 800, height: 480 });
 
   await chooseScope(page, "whole-file");
   await sleep(50);
-  assert.deepEqual(await panelSize(page), { width: 800, height: 480 }, "the page list fits in the same panel");
+  assert.deepEqual(await panelSize(page), { width: 800, height: 480 }, "the page list stays compact on Scan options");
 
   await chooseScope(page, "current-page");
-  await scan(page);
-  assert.deepEqual(await panelSize(page), { width: 800, height: 480 }, "the workspace opens at the same size");
+  await startHeldScan(page, 2);
+  assert.deepEqual(await panelSize(page), { width: 800, height: 480 }, "scanning keeps the compact window until the swap interface loads");
+
+  await releaseScan(page);
+  await waitForWorkspace(page);
+  await page.waitFor(() => window.figma.__harness.uiSize.height === 960, { inHost: true, label: "the swap workspace to open twice as tall" });
+  assert.deepEqual(await panelSize(page), { width: 800, height: 960 });
+
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")));
+  await page.waitFor(() => window.figma.__harness.uiSize.height === 480, { inHost: true, label: "returning to Scan options to restore the compact height" });
+  assert.deepEqual(await panelSize(page), { width: 800, height: 480 });
 });
 
 // #46
@@ -1347,7 +1357,7 @@ e2e("Rescan keeps a panel size the user chose", async () => {
   const page = await openPanel("basic");
   await scan(page);
   const chosen = await resizeWithKeys(page, ["ArrowRight", "ArrowRight", "ArrowDown"]);
-  assert.deepEqual(chosen, { width: 848, height: 504 });
+  assert.deepEqual(chosen, { width: 848, height: 984 });
 
   await rescan(page);
   assert.deepEqual(await panelSize(page), chosen);
@@ -2758,4 +2768,191 @@ e2e("the bulk swap footer fits at the minimum 520x360 panel size without overflo
     };
   });
   assert.deepEqual(overflow, { sideways: 0, down: 0, bulkVisible: true });
+});
+
+// #65
+e2e("selected replacement variant renders a decoded preview image with dimensions and caches per componentId", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+
+  await page.waitFor(() => {
+    const img = document.querySelector("#variant-preview-slot .variant-preview-image");
+    return Boolean(img) && img.complete && img.naturalWidth > 0;
+  }, { label: "initial preselected variant preview image to decode" });
+
+  const initialPreview = await page.ui(() => {
+    const img = document.querySelector("#variant-preview-slot .variant-preview-image");
+    const meta = document.querySelector("#variant-preview-slot .variant-preview-meta");
+    return {
+      naturalWidth: img.naturalWidth,
+      naturalHeight: img.naturalHeight,
+      alt: img.alt,
+      meta: meta ? meta.textContent.trim() : "",
+      styleWidth: img.style.getPropertyValue("--preview-width")
+    };
+  });
+  assert.equal(initialPreview.naturalWidth, 24);
+  assert.equal(initialPreview.naturalHeight, 12);
+  assert.match(initialPreview.alt, /^Preview of /);
+  assert.equal(initialPreview.meta, "88 × 32");
+  assert.equal(initialPreview.styleWidth, "88px");
+
+  const firstExports = await page.host(() => window.figma.__harness.exports());
+  assert.equal(firstExports.length, 1);
+  assert.deepEqual(firstExports[0].settings, {
+    format: "PNG",
+    constraint: { type: "SCALE", value: 2 }
+  });
+
+  // Switch to another variant in Badge: exports once more, then switching back
+  // reuses the cached blob URL without calling exportAsync again.
+  const variantIds = await page.ui(() => Array.from(document.querySelectorAll("[data-variant-id]")).map((el) => el.dataset.variantId));
+  const initialSelectedId = await page.ui(() => document.querySelector('[data-variant-id][aria-checked="true"]').dataset.variantId);
+  const secondId = variantIds.find((id) => id !== initialSelectedId);
+  assert.ok(secondId);
+
+  await page.click(`[data-variant-id="${secondId}"]`);
+  await page.waitFor(() => window.figma.__harness.exports().length === 2, { inHost: true });
+  await page.waitFor(() => {
+    const img = document.querySelector("#variant-preview-slot .variant-preview-image");
+    return Boolean(img) && img.complete && img.naturalWidth > 0;
+  });
+
+  await page.click(`[data-variant-id="${initialSelectedId}"]`);
+  await sleep(60);
+  assert.equal(await page.host(() => window.figma.__harness.exports().length), 2, "cached preview reused on re-select");
+
+  // Moving to Loose badge (same component set and same preselected variant)
+  // also reuses the cached preview without exporting again.
+  await clickRow(page, "Loose badge");
+  await sleep(60);
+  assert.equal(await page.host(() => window.figma.__harness.exports().length), 2, "cached preview reused across occurrences");
+});
+
+// #65
+e2e("unpreselected rows prompt to choose a variant, repaired rows omit preview, and oversize variants clamp export to 800px", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "CTA");
+
+  assert.equal(
+    await page.text("#variant-preview-slot .variant-preview-empty"),
+    "Choose a replacement variant above to preview it."
+  );
+  assert.equal(await page.ui(() => Boolean(document.querySelector("#variant-preview-slot .variant-preview-image"))), false);
+
+  await page.host(() => {
+    const ctaSet = window.figma.__harness.componentSet("CTA");
+    ctaSet.children[0].width = 1440;
+    ctaSet.children[0].height = 80;
+    return true;
+  });
+
+  const firstCtaVariantId = await page.ui(() => document.querySelector("[data-variant-id]").dataset.variantId);
+  await page.click(`[data-variant-id="${firstCtaVariantId}"]`);
+  await page.waitFor(() => {
+    const img = document.querySelector("#variant-preview-slot .variant-preview-image");
+    return Boolean(img) && img.complete && img.naturalWidth > 0;
+  }, { label: "oversize CTA variant preview" });
+
+  assert.equal(await page.text("#variant-preview-slot .variant-preview-meta"), "1,440 × 80");
+  const lastExport = await page.host(() => {
+    const list = window.figma.__harness.exports();
+    return list[list.length - 1];
+  });
+  assert.deepEqual(lastExport.settings, {
+    format: "PNG",
+    constraint: { type: "WIDTH", value: 800 }
+  });
+
+  // Repair CTA, then inspect its repaired row: preview slot is omitted.
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  await sleep(ARM_SETTLE_MS);
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await clickRow(page, "CTA");
+  assert.equal(await page.ui(() => Boolean(document.getElementById("variant-preview-slot"))), false);
+});
+
+// #65
+e2e("in-flight preview updates in place without disrupting armed swap, focus, or scroll, and export failures recover on retry", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await page.waitFor(() => Boolean(document.querySelector("#variant-preview-slot .variant-preview-image")));
+
+  await page.host(() => {
+    window.figma.__harness.holdExportsOf("*");
+    return true;
+  });
+
+  const unselectedId = await page.ui(() => {
+    const candidates = Array.from(document.querySelectorAll("[data-variant-id]"));
+    const next = candidates.find((el) => el.getAttribute("aria-checked") !== "true");
+    return next ? next.dataset.variantId : null;
+  });
+  assert.ok(unselectedId);
+
+  await page.click(`[data-variant-id="${unselectedId}"]`);
+  await page.waitFor(() => Boolean(document.querySelector("#variant-preview-slot .variant-preview-skeleton")));
+
+  await page.host(() => window.figma.ui.resize(800, 360));
+  await page.waitFor(() => window.innerHeight === 360);
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  await page.ui(() => {
+    document.querySelector(".details-body").scrollTop = 36;
+    document.getElementById("cancel-swap").focus();
+  });
+  const scrollBefore = await page.ui(() => Math.round(document.querySelector(".details-body").scrollTop));
+
+  await page.host(() => {
+    window.figma.__harness.releaseExports();
+    return true;
+  });
+  await page.waitFor(() => {
+    const img = document.querySelector("#variant-preview-slot .variant-preview-image");
+    return Boolean(img) && img.complete && img.naturalWidth > 0;
+  }, { label: "deferred preview image to render in place" });
+
+  const afterInPlaceUpdate = await page.ui(() => ({
+    cancelStillArmed: Boolean(document.getElementById("cancel-swap")),
+    activeElementId: document.activeElement ? document.activeElement.id : "",
+    scrollAfter: Math.round(document.querySelector(".details-body").scrollTop)
+  }));
+  assert.deepEqual(afterInPlaceUpdate, {
+    cancelStillArmed: true,
+    activeElementId: "cancel-swap",
+    scrollAfter: scrollBefore
+  });
+
+  await page.click("#cancel-swap");
+
+  // Simulate an export failure on another occurrence, confirm swap stays usable,
+  // and verify switching away and re-selecting retries cleanly.
+  await clickRow(page, "Cell 1");
+  await page.waitFor(() => Boolean(document.querySelector("#variant-preview-slot .variant-preview-image")));
+  const cellVariantIds = await page.ui(() => Array.from(document.querySelectorAll("[data-variant-id]")).map((el) => el.dataset.variantId));
+  const currentCellVariantId = await page.ui(() => document.querySelector('[data-variant-id][aria-checked="true"]').dataset.variantId);
+  const altCellVariantId = cellVariantIds.find((id) => id !== currentCellVariantId);
+  assert.ok(altCellVariantId);
+
+  await page.host(() => {
+    window.figma.__harness.failNextExport = "Simulated export failure";
+    return true;
+  });
+  await page.click(`[data-variant-id="${altCellVariantId}"]`);
+  await page.waitFor(() => {
+    const empty = document.querySelector("#variant-preview-slot .variant-preview-empty");
+    return Boolean(empty) && empty.textContent.includes("Preview unavailable");
+  });
+  assert.equal(await page.ui(() => document.getElementById("repair").disabled), false);
+
+  await page.click(`[data-variant-id="${currentCellVariantId}"]`);
+  await page.waitFor(() => Boolean(document.querySelector("#variant-preview-slot .variant-preview-image")));
+  await page.click(`[data-variant-id="${altCellVariantId}"]`);
+  await page.waitFor(() => {
+    const img = document.querySelector("#variant-preview-slot .variant-preview-image");
+    return Boolean(img) && img.complete && img.naturalWidth > 0;
+  }, { label: "retried preview image after transient export failure" });
 });
