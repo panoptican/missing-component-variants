@@ -43,25 +43,29 @@ Missing Component Variants
 
 ### Tagline
 
-Find and repair deleted component variant instances.
+Find instances whose variant was deleted, and swap them to one that still exists.
 
 ### Category
 
 Design tools
 
-### Short description
+### Description
 
-Design systems change. Variant combinations get renamed or deleted. Missing Component Variants helps you find affected instances, inspect what they used to point to, and carefully swap each one to an existing sibling variant.
+Paste this into the Description field.
 
-### Full description
+When a variant is deleted from a component set, every instance that used it is left behind. Figma still draws the old layers, but the instance no longer points at any variant in the set, and tracking them all down by hand is slow.
 
-Missing Component Variants scans your selection, current page, or selected pages in a Figma file for component instances whose component set still exists but whose selected variant no longer does.
+Missing Component Variants finds those instances and helps you swap each one to a variant that still exists. Scan your selection, the current page, or the pages you choose. Results are grouped by component set, with the page and parent frame for each occurrence.
 
-The plugin groups findings by component set, shows page and parent context, lets you move through the queue with next/previous controls, and navigates Figma to the selected occurrence. For repairable missing variants, it shows existing sibling variants, suggests the closest match, and requires explicit confirmation before swapping a single occurrence or all unresolved occurrences of that same missing variant in the set.
+Pick an occurrence and the plugin takes you to it on the canvas. The panel shows the variant it used to point to, marks the property value that no longer exists, and suggests the closest variant that does. Check the preview, then swap that one instance. When several instances lost the same variant, you can swap them all at once after confirming. Skip anything you want to leave for later. N and P move between occurrences, G goes to the current one, and Space skips it.
 
-The repair path uses Figma's native instance swap behavior so normal override preservation can apply. After a repair, the plugin re-checks the occurrence and reminds you that Cmd+Z can undo the change.
+Swaps use Figma's own instance swap, so overrides carry over the way they do when you swap by hand, and Cmd+Z undoes them.
 
-This v1 intentionally does not repair missing main components, detach instances, or run cross-set or unconfirmed automation. It is built for careful review-first cleanup, not blind automation.
+The plugin doesn't fix instances whose main component was deleted. It counts them separately so you know they're there. It doesn't detach instances, change your components, or swap across component sets, and nothing is swapped until you press a swap button.
+
+The plugin makes no network requests, so nothing leaves your file.
+
+Bug reports and ideas are welcome on GitHub: https://github.com/panoptican/missing-component-variants/issues
 
 ### Support copy
 
@@ -79,8 +83,10 @@ missing variant, component variants, design system cleanup, Figma components, de
 
 ### Required
 
-- Icon: 128 x 128px.
-- Thumbnail: 1920 x 1080px.
+- Icon: 128 x 128px. Upload `community/assets/icon.png` (`icon@2x.png` and `icon-512.png` are larger copies).
+- Thumbnail: 1920 x 1080px. Upload `community/assets/thumbnail.png`.
+
+Both are rendered from the HTML in `community/source/` with `node community/render.js`. The thumbnail's panel screenshot comes from the test harness's synthetic document; retake it with `node community/capture-panel.js` after UI changes. The icon follows the same pattern as Sheets to Layers and Description Generator: a black field with saturated, translucent, grainy shapes.
 
 ### Recommended carousel
 
@@ -90,7 +96,7 @@ Use public or synthetic files only. Do not use private Ascensus/client screensho
 2. Scan setup: Selection, Current page, and Whole file.
 3. Results overview: grouped missing variant occurrences.
 4. Detail view: reconstructed deleted variant values and valid sibling variants.
-5. Confirmation: explicit swap confirmation and Cmd+Z safety copy.
+5. Swap: one-press single swap, two-press "Swap all N" confirmation, and the Cmd+Z status line.
 6. Large-file scan: loading/progress state.
 7. Optional short video: scan, navigate, choose replacement, confirm repair.
 
@@ -121,9 +127,9 @@ Create a public playground file with:
 
 Design-system cleanup gets messy when old component variant combinations disappear.
 
-I built Missing Component Variants, a free Figma plugin that scans a file for instances whose component set still exists but whose selected variant was deleted. It groups the findings, navigates you through them, suggests the closest existing sibling variant, and asks for confirmation before swapping one occurrence at a time.
+I built Missing Component Variants, a free Figma plugin that scans a file for instances whose component set still exists but whose selected variant was deleted. It groups the findings, takes you to each one, and suggests the closest variant that still exists. You can swap one instance, or every instance that lost the same variant after confirming.
 
-It is intentionally careful: no bulk magic, no missing-main-component repair, and Cmd+Z stays your safety net.
+It doesn't touch instances whose main component was deleted, and Cmd+Z undoes any swap.
 
 Figma Community link: [add link after approval]
 
