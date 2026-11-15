@@ -1622,6 +1622,8 @@
       launch: null,
       scope: "current-page",
       selectedPageIds: new Set(),
+      scannedPageId: null,
+      pendingPageSwitchScan: false,
       scanStatus: "idle",
       scanId: 0,
       // What the last scan left to say on scan options: a failure, for example.
@@ -1731,6 +1733,10 @@
           dropEmptySelectionScope();
           updateScopeCards();
         }
+      }
+
+      if (message.type === "page-changed") {
+        handlePageChanged(message.payload);
       }
 
       // The panel listens only to the scan it last asked for. Anything else
@@ -2168,6 +2174,8 @@
 
     function clearResults() {
       forgetRepairs();
+      state.scannedPageId = null;
+      state.pendingPageSwitchScan = false;
       state.pendingChecks = {};
       state.queuedChecks = [];
       state.findings = [];
@@ -3390,21 +3398,77 @@
       return String(value || "").replace(/["\\]/g, "\\$&");
     }
 
-    function startScan(options) {
-      // A scan is already starting or running; a second press must not start another.
-      if (state.scanStatus === "scanning") {
+    function handlePageChanged(payload) {
+      if (!payload) {
         return;
       }
-      // A rescan repeats the scan before it, so it does not depend on what is
-      // selected or ticked now; only a new scan from scan options does.
+      if (state.launch) {
+        state.launch.currentPageId = payload.pageId;
+      }
+      if (state.scope !== "current-page") {
+        return;
+      }
+      if (state.scanStatus !== "scanning" && state.scanStatus !== "complete") {
+        return;
+      }
+      if (payload.pageId === state.scannedPageId) {
+        state.pendingPageSwitchScan = false;
+        return;
+      }
+      if (state.swapRequestId || state.activeBulkRepair) {
+        state.pendingPageSwitchScan = true;
+        return;
+      }
+      startScan({ autoPageSwitch: true });
+    }
+
+    function flushPendingPageSwitchScan() {
+      if (!state.pendingPageSwitchScan) {
+        return false;
+      }
+      state.pendingPageSwitchScan = false;
+      if (state.scope !== "current-page" || (state.scanStatus !== "scanning" && state.scanStatus !== "complete")) {
+        return false;
+      }
+      if (!state.launch || state.launch.currentPageId === state.scannedPageId) {
+        return false;
+      }
+      startScan({ autoPageSwitch: true });
+      return true;
+    }
+
+    function startScan(options) {
       const isRescan = Boolean(options && options.rescan);
-      if (!isRescan && !canStartScan()) {
+      const isAutoPageSwitch = Boolean(options && options.autoPageSwitch);
+      // A scan is already starting or running; a second button press must not
+      // start another, whereas switching pages during a Current page scan
+      // cancels the old page's scan and starts scanning the newly active page.
+      if (state.scanStatus === "scanning") {
+        if (!isAutoPageSwitch) {
+          return;
+        }
+        parent.postMessage({ pluginMessage: { type: "cancel-scan", scanId: state.scanId } }, "*");
+      }
+      // A rescan or automatic page-switch scan repeats an already chosen scope,
+      // so it does not depend on what is selected or ticked on scan options.
+      if (!isRescan && !isAutoPageSwitch && !canStartScan()) {
         return;
       }
       const pageIds = state.scope === "whole-file" ? Array.from(state.selectedPageIds) : [];
       state.launchNotice = null;
+      state.pendingPageSwitchScan = false;
+      if (state.scope === "current-page") {
+        if (!isRescan || !state.scannedPageId) {
+          state.scannedPageId = state.launch ? state.launch.currentPageId : null;
+        }
+      } else {
+        state.scannedPageId = null;
+      }
+      if (isAutoPageSwitch) {
+        state.collapsedGroups = {};
+      }
       state.scanId += 1;
-      resetForScan();
+      resetForScan({ autoPageSwitch: isAutoPageSwitch });
       // Show the loading screen at once. On a large file the main thread can
       // take a moment to answer, and "Start scan" must not stay pressable.
       render();
@@ -3418,14 +3482,15 @@
             scope: state.scope,
             pageIds,
             // "Rescan" repeats the scan before it: the layers or the page
-            // first scanned, not whatever is selected or showing now.
+            // last scanned, not whatever is selected now.
             rescan: isRescan
           }
         }
       }, "*");
     }
 
-    function resetForScan() {
+    function resetForScan(options) {
+      const isAutoPageSwitch = Boolean(options && options.autoPageSwitch);
       state.scanStatus = "scanning";
       state.cancelRequested = false;
       state.scanPartial = false;
@@ -3434,7 +3499,7 @@
       state.queuedChecks = [];
       state.findings = [];
       state.diagnostics = [];
-      state.previousActiveId = state.activeId;
+      state.previousActiveId = isAutoPageSwitch ? null : state.activeId;
       state.activeId = null;
       state.skippedNestedInstances = 0;
       state.pendingSwap = null;
@@ -3832,6 +3897,16 @@
       if (currentScreen() !== "workspace" || state.scanId !== active.scanId) {
         return;
       }
+      if (payload.ok && Array.isArray(payload.results)) {
+        for (const entry of payload.results) {
+          if (entry && entry.ok && !entry.unverified && !entry.stillMissingVariant) {
+            delete state.keepNotDoneById[entry.nodeId];
+          }
+        }
+      }
+      if (flushPendingPageSwitchScan()) {
+        return;
+      }
       if (!payload.ok) {
         reportStatus(`Bulk swap failed: ${payload.error}`, "danger");
         render();
@@ -3893,6 +3968,12 @@
 
     function handleRepairResult(payload) {
       state.swapRequestId = null;
+      if (payload && payload.ok && !payload.unverified && !payload.stillMissingVariant) {
+        delete state.keepNotDoneById[payload.nodeId];
+      }
+      if (flushPendingPageSwitchScan()) {
+        return;
+      }
       // Is the user still on the occurrence this answer is about? If they have
       // gone to another occurrence, back to scan options, or started a rescan,
       // the answer still updates the list, but it must not move them or the canvas.

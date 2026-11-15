@@ -1415,19 +1415,165 @@ e2e("clearing the canvas selection while Selection is chosen falls back to Curre
   assert.equal(await page.text("#launch-summary"), "Ready to scan the current page");
 });
 
-// From review: Rescan repeats the page that was scanned, as it repeats a
-// selection.
-e2e("Rescan after a Current page scan repeats that page, not the page switched to", async () => {
+// #64: Switching pages during a Current page workspace automatically scans the
+// newly active page, and Rescan repeats that newly active page.
+e2e("Switching pages after a Current page scan automatically scans the newly active page, and Rescan repeats it", async () => {
   const page = await openPanel("basic");
   await scan(page);
   assert.equal((await rowNames(page)).length, 6);
 
-  // The user moves to another page on the canvas.
+  // Mark one occurrence done on WIP so switching away and back proves user
+  // done marks survive automatic page-switch scans.
+  await clickRow(page, "Badge");
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")));
+
+  const switchPageAndWait = async (pageName) => {
+    const before = await scansCompleted(page);
+    await page.host((targetName) => {
+      window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === targetName);
+    }, pageName);
+    await page.waitFor((count) => window.figma.__harness.posted("scan-complete").length > count, {
+      inHost: true,
+      args: [before],
+      label: `automatic scan of "${pageName}" to complete`
+    });
+    await waitForWorkspace(page);
+  };
+
+  await switchPageAndWait("Archive");
+  assert.deepEqual(await rowNames(page), ["Archived badge"]);
+  assert.equal(await statusText(page), "1 missing variant");
+
+  await rescan(page);
+  assert.deepEqual(await rowNames(page), ["Archived badge"]);
+
+  // Switching to a page with 0 findings shows the empty workspace, and
+  // switching onward from that empty workspace scans the next page too.
+  await switchPageAndWait("Components");
+  assert.deepEqual(await rowNames(page), []);
+  assert.equal(await statusText(page), "0 missing variants");
+
+  await switchPageAndWait("WIP");
+  assert.deepEqual(await rowNames(page), ["Badge", "Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"]);
+  assert.equal(await isRowDone(page, "Badge"), true);
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Still detected"]);
+});
+
+// #64
+e2e("Selection scans, Whole file scans, Scan options, and same-page Go to do not trigger an automatic page-switch rescan", async () => {
+  const page = await openPanel("basic");
+
+  // Switching pages while still on Scan options updates the page reference
+  // without starting a scan.
+  await page.host(() => {
+    window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "Archive");
+    window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "WIP");
+  });
+  await sleep(60);
+  assert.equal(await scansCompleted(page), 0);
+  assert.equal(await page.ui(() => Boolean(document.getElementById("start-scan"))), true);
+
+  // Same-page navigation (clicking a row and Go to layer) calls
+  // setCurrentPageAsync on the current page and must not rescan.
+  await scan(page);
+  const afterInitialScan = await scansCompleted(page);
+  await clickRow(page, "CTA");
+  await page.click("#go-to");
+  await waitForGoTo(page, "CTA");
+  await sleep(60);
+  assert.equal(await scansCompleted(page), afterInitialScan);
+
+  // Selection scope stays pinned to its scanned layers when switching pages.
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")));
+  await selectOnCanvas(page, ["Card"]);
+  await scan(page, "selection");
+  const afterSelectionScan = await scansCompleted(page);
   await page.host(() => {
     window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "Archive");
   });
-  await rescan(page);
-  assert.deepEqual(await rowNames(page), ["Badge", "Loose badge", "CTA", "Cell 1", "Cell 2", "Cell 3"]);
+  await sleep(80);
+  assert.equal(await scansCompleted(page), afterSelectionScan);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+
+  // Whole file scope stays pinned to its chosen pages when switching pages.
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")));
+  await scan(page, "whole-file");
+  assert.equal((await rowNames(page)).length, 7);
+  const afterWholeFileScan = await scansCompleted(page);
+  await page.host(() => {
+    window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "Components");
+  });
+  await sleep(80);
+  assert.equal(await scansCompleted(page), afterWholeFileScan);
+  assert.equal((await rowNames(page)).length, 7);
+});
+
+// #64
+e2e("switching pages mid-scan supersedes the old Current page scan, and switching mid-swap waits until the swap settles", async () => {
+  const page = await openPanel("basic");
+
+  await page.host(() => {
+    window.figma.__harness.holdInspections();
+    return true;
+  });
+  await page.click("#start-scan");
+  await page.waitFor(() => window.figma.__harness.posted("scan-started").length === 1, { inHost: true });
+
+  await page.host(() => {
+    window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "Archive");
+    window.figma.__harness.releaseInspections();
+    return true;
+  });
+  await waitForWorkspace(page);
+  assert.equal(await page.host(() => window.figma.__harness.received("cancel-scan").length), 1);
+  assert.deepEqual(await rowNames(page), ["Archived badge"]);
+
+  // Switch back to WIP, start a single swap, and switch to Archive while that
+  // swap is still running on the main thread.
+  const beforeWip = await scansCompleted(page);
+  await page.host(() => {
+    window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "WIP");
+  });
+  await page.waitFor((count) => window.figma.__harness.posted("scan-complete").length > count, { inHost: true, args: [beforeWip] });
+  await waitForWorkspace(page);
+
+  await clickRow(page, "Badge");
+  await chooseReplacementIfNone(page);
+  await page.click("#repair");
+  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")));
+  await sleep(ARM_SETTLE_MS);
+
+  await page.host(() => {
+    window.figma.__harness.holdLookupsOf("Badge");
+    return true;
+  });
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
+
+  const scansBeforeSwapSettles = await scansCompleted(page);
+  await page.host(() => {
+    window.figma.currentPage = window.figma.root.children.find((candidate) => candidate.name === "Archive");
+  });
+  await sleep(60);
+  assert.equal(await scansCompleted(page), scansBeforeSwapSettles, "waits for in-flight swap before rescanning");
+
+  await page.host(() => {
+    window.figma.__harness.releaseLookups();
+    return true;
+  });
+  await page.waitFor((count) => window.figma.__harness.posted("scan-complete").length > count, {
+    inHost: true,
+    args: [scansBeforeSwapSettles],
+    label: "deferred Archive scan after swap settles"
+  });
+  await waitForWorkspace(page);
+
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "the swap finished cleanly");
+  assert.equal(await page.host(() => window.figma.currentPage.name), "Archive", "canvas stays on the page the user switched to");
+  assert.deepEqual(await rowNames(page), ["Archived badge"]);
 });
 
 // #25 with #43

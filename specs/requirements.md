@@ -1,6 +1,6 @@
 # Missing Component Variants plugin requirements
 
-Last brought in line with the plugin as built on 13 November 2026 (including the redesigned workspace). Where the plugin deliberately departs from the first version of this document, the text below describes the plugin, and [Decisions since the first version](#decisions-since-the-first-version) says what changed and when.
+Last brought in line with the plugin as built on 15 November 2026 (including the redesigned workspace, scoped bulk swap, and automatic page-switch rescanning for Current page scope). Where the plugin deliberately departs from the first version of this document, the text below describes the plugin, and [Decisions since the first version](#decisions-since-the-first-version) says what changed and when.
 
 ## Purpose
 
@@ -201,7 +201,9 @@ During scanning, show Cancel.
 
 After scan completion, show Rescan.
 
-Rescan should repeat the scan before it, covering the same selection, page, or pages, while preserving same-session done state for matching node ids where possible.
+Rescan should repeat the scan before it, covering the same selection, active page, or chosen pages, while preserving same-session done state for matching node ids where possible.
+
+When a scan was started with `Current page` scope, switching pages in Figma while the scan or workspace is open automatically scans the newly active page (deferring until any in-flight single or bulk swap settles, and ignoring `Selection`, `Whole file`, `Scan options`, and same-page navigation).
 
 If a node the user marked done still appears broken after rescan, keep it done but indicate that it is still detected so the user can reconsider.
 
@@ -302,3 +304,4 @@ Decided across May and November 2026:
 - **Repaired occurrences stay in the list** (issue 39), so group progress counts them and a finished queue does not read as empty.
 - **The panel re-inspects an occurrence when the user goes to it and before a swap** (issue 40), and does not listen for document changes. After a swap the canvas still moves to the next occurrence.
 - **Scoped bulk swap ported onto the UI3 workspace** (issue 61). When 2 or more unresolved occurrences belong to the exact same bulk swap set, the footer offers secondary `Swap this one` and primary `Swap all N` (`Confirm swap of N`) while showing progress (`Applying k of N…`), locking mid-run navigation and edits, framing the entire batch in one `Cmd+Z` undo step, skipping rows marked done or already healthy, continuing past failures, and surfacing differing property chips on queue rows whenever a component-set group contains 2 or more bulk sets.
+- **Automatic rescan when switching pages after a Current page scan** (issue 64). While a `Current page` scan or workspace is open, switching pages in Figma automatically cancels any superseded scan of the previous page (or waits for an in-flight swap to finish without pulling the canvas back) and scans the newly active page, while `Selection` and `Whole file` scopes remain pinned to their chosen targets.
