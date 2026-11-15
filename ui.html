@@ -1032,7 +1032,7 @@
       color: var(--figma-color-text);
     }
 
-    .no-match-note,
+    .suggestion-note,
     .notice {
       display: flex;
       align-items: flex-start;
@@ -1044,12 +1044,12 @@
       text-wrap: pretty;
     }
 
-    .no-match-note,
+    .suggestion-note,
     .notice.warning {
       background: var(--figma-color-bg-warning-tertiary, var(--figma-color-bg-secondary));
     }
 
-    .no-match-note {
+    .suggestion-note {
       margin-bottom: var(--space-4);
     }
 
@@ -1057,12 +1057,12 @@
       background: var(--figma-color-bg-danger-tertiary, var(--figma-color-bg-secondary));
     }
 
-    .no-match-note svg,
+    .suggestion-note svg,
     .notice svg {
       flex: none;
     }
 
-    .no-match-note svg,
+    .suggestion-note svg,
     .notice.warning svg {
       color: var(--figma-color-text-warning);
     }
@@ -2226,20 +2226,20 @@
       return order;
     }
 
-    function designerFacingChipName(name) {
-      const match = String(name || "").match(/^Unknown dimension (\d+)$/);
-      if (match) {
-        return "Deleted variant";
-      }
-      return name;
+    function unresolvedChips(item) {
+      return missingChipsOf(item).filter((chip) => chip.status !== "ok" || chip.offPosition);
+    }
+
+    function chipLabel(chip) {
+      return chip.name ? `${chip.name}=${chip.value}` : chip.value;
     }
 
     function missingSignature(item) {
-      const chips = (item.missingVariantChips || []).filter((chip) => chip.status === "missing-value" || chip.status === "missing-dimension");
+      const chips = unresolvedChips(item);
       if (chips.length === 0) {
         return "Missing variant";
       }
-      return chips.map((chip) => `${designerFacingChipName(chip.name)}=${chip.value}`).sort().join(", ");
+      return chips.map(chipLabel).sort().join(", ");
     }
 
     function subgroupKey(groupName, signature, parentName) {
@@ -2318,17 +2318,16 @@
       if (!groupItems || groupItems.length <= 1) {
         return null;
       }
-      const chips = (item.missingVariantChips || []).filter((chip) => chip.status === "missing-value" || chip.status === "missing-dimension");
+      const chips = unresolvedChips(item);
       if (chips.length === 0) {
         return null;
       }
-      const mySignature = chips.map((chip) => `${chip.name}=${chip.value}`).sort().join("|");
+      const mySignature = chips.map(chipLabel).sort().join("|");
       const distinguishes = groupItems.some((other) => {
         if (other.id === item.id) {
           return false;
         }
-        const otherChips = (other.missingVariantChips || []).filter((chip) => chip.status === "missing-value" || chip.status === "missing-dimension");
-        return otherChips.map((chip) => `${chip.name}=${chip.value}`).sort().join("|") !== mySignature;
+        return unresolvedChips(other).map(chipLabel).sort().join("|") !== mySignature;
       });
       return distinguishes ? chips : null;
     }
@@ -2417,7 +2416,7 @@
       const isActive = item.id === state.activeId;
       const distinguishing = distinguishingMissingChips(item, groupItems);
       const chipsLine = distinguishing
-        ? `<span class="row-chips">${distinguishing.map((chip) => `<span class="row-chip ${chip.status === "missing-dimension" ? "danger" : "warning"}">${escapeHtml(designerFacingChipName(chip.name))}=${escapeHtml(chip.value)}</span>`).join("")}</span>`
+        ? `<span class="row-chips">${distinguishing.map((chip) => `<span class="row-chip ${chip.status === "not-in-set" ? "danger" : "warning"}">${escapeHtml(chipLabel(chip))}</span>`).join("")}</span>`
         : "";
       return `
         <button class="result-row ${isActive ? "selected" : ""} ${isDone ? "done" : ""}" type="button" data-row-id="${escapeHtml(item.id)}"${isActive ? ` aria-current="true"` : ""}>
@@ -2502,14 +2501,35 @@
     }
 
     // The comparison's columns: the set's current properties, then any value
-    // the deleted variant had under a property the set no longer has.
+    // the deleted variant had that could not be paired with a property. Each
+    // unplaced chip keeps its own synthetic key so multiple deleted values are
+    // never collapsed into a single column.
     function comparisonColumns(item) {
-      const columns = collectVariantPropertyNames(item.siblingVariants).map((name) => ({ key: name, label: name }));
-      for (const chip of missingChipsOf(item)) {
-        if (!columns.some((column) => column.key === chip.name)) {
-          columns.push({ key: chip.name, label: designerFacingChipName(chip.name) });
+      const columns = collectVariantPropertyNames(item.siblingVariants).map((name) => ({
+        key: name,
+        label: name,
+        property: name,
+        chipIndex: -1
+      }));
+      missingChipsOf(item).forEach((chip, index) => {
+        if (!chip.name) {
+          columns.push({
+            key: `__unplaced_${index}`,
+            label: "Deleted value",
+            property: null,
+            chipIndex: index
+          });
+          return;
         }
-      }
+        if (!columns.some((column) => column.key === chip.name)) {
+          columns.push({
+            key: chip.name,
+            label: chip.name,
+            property: chip.name,
+            chipIndex: -1
+          });
+        }
+      });
       return columns;
     }
 
@@ -2524,7 +2544,9 @@
       const chips = missingChipsOf(item);
       const referenceByKey = {};
       for (const chip of chips) {
-        referenceByKey[chip.name] = chip.value;
+        if (chip.name) {
+          referenceByKey[chip.name] = chip.value;
+        }
       }
       const head = columns.map((column) => `<span title="${escapeHtml(column.label)}">${escapeHtml(column.label)}</span>`).join("");
       return `
@@ -2533,45 +2555,92 @@
           <div class="compare-row compare-head" aria-hidden="true"><span></span>${head}<span></span></div>
           ${renderReferenceRow(chips, columns)}
           <div class="compare-caption">Replace with</div>
-          ${renderNoMatchNote(item)}
+          ${renderSuggestionNote(item)}
           ${renderVariantTable(item, columns, referenceByKey)}
         </div>
       `;
     }
 
-    // The missing variant's own row. Only a value that is gone is marked; a
-    // value with no mark is still available in the set.
+    // The missing variant's own row. Only a value that is gone or guessed is
+    // marked; a value with no mark is still available in the set.
     function renderReferenceRow(chips, columns) {
-      const hasRemoved = chips.some((chip) => chip.status === "missing-dimension");
-      const hasMissing = hasRemoved || chips.some((chip) => chip.status === "missing-value");
+      const hasDanger = chips.some((chip) => chip.status === "not-in-set");
+      const hasIssue = hasDanger || chips.some((chip) => chip.status !== "ok" || chip.offPosition);
       const cells = columns.map((column) => {
-        const chip = chips.find((candidate) => candidate.name === column.key);
+        const chip = column.property !== null
+          ? chips.find((candidate) => candidate.name === column.property)
+          : chips[column.chipIndex];
         if (!chip) {
           return `<span class="compare-cell none"><span class="cell-value">—</span></span>`;
         }
-        const tag = chip.status === "ok"
+        const statusLabel = chip.offPosition ? "Best guess" : missingVariantStatusLabel(chip.status);
+        const tag = chip.status === "ok" && !chip.offPosition
           ? ""
-          : `<span class="tag ${chip.status === "missing-dimension" ? "danger" : "warning"}"${chip.note ? ` title="${escapeHtml(chip.note)}"` : ""}>${escapeHtml(missingVariantStatusLabel(chip.status))}</span>`;
+          : `<span class="tag ${chip.status === "not-in-set" ? "danger" : "warning"}"${chip.note ? ` title="${escapeHtml(chip.note)}"` : ""}>${escapeHtml(statusLabel)}</span>`;
         return `<span class="compare-cell" data-property="${escapeHtml(column.label)}"><span class="cell-value" title="${escapeHtml(chip.value)}">${escapeHtml(chip.value)}</span>${tag}</span>`;
       }).join("");
-      const spoken = chips.map((chip) => `${designerFacingChipName(chip.name)} ${chip.value}${chip.status === "ok" ? "" : `, ${missingVariantStatusLabel(chip.status).toLowerCase()}`}`).join(". ");
+      const spoken = chips.map((chip) => {
+        const label = chip.name || "Deleted value";
+        if (chip.status === "ok" && !chip.offPosition) {
+          return `${label} ${chip.value}`;
+        }
+        const statusLabel = chip.offPosition ? "Best guess" : missingVariantStatusLabel(chip.status);
+        return `${label} ${chip.value}, ${statusLabel.toLowerCase()}`;
+      }).join(". ");
       return `
         <div class="compare-row reference-row" role="group" aria-label="${escapeHtml(`Missing variant. ${spoken}.`)}">
-          <span class="row-mark ${hasRemoved ? "danger" : ""}">${hasMissing ? iconWarning() : ""}</span>
+          <span class="row-mark ${hasDanger ? "danger" : ""}">${hasIssue ? iconWarning() : ""}</span>
           ${cells}
           <span></span>
         </div>
       `;
     }
 
-    // Nothing in the set matches the deleted variant, so nothing is suggested
-    // or preselected. Say why: an empty choice with no explanation looks like
-    // a fault, and a swap here changes what the instance is.
-    function renderNoMatchNote(item) {
-      if (item.suggestedVariantId || (item.siblingVariants || []).length === 0) {
+    // Shown when the panel has not chosen a replacement for the user: either
+    // nothing is suggested, or the suggestion is only a hint because parts of
+    // the deleted variant are gone from the set or could not be placed cleanly.
+    function renderSuggestionNote(item) {
+      if ((item.siblingVariants || []).length === 0 || (item.suggestedVariantId && item.preselectSuggestion !== false)) {
         return "";
       }
-      return `<p class="no-match-note">${iconWarning()}<span>No variant in this set matches the deleted one, so none is suggested. Choose one only if it is a true replacement.</span></p>`;
+      const chips = item.missingVariantChips || [];
+      const notInSet = chips.filter((chip) => chip.status === "not-in-set").map((chip) => chip.value);
+      const missing = chips.filter((chip) => chip.status === "missing-value").map((chip) => `${chip.name}=${chip.value}`);
+      const unclear = chips.filter((chip) => chip.status === "ambiguous").map((chip) => chip.value);
+      const sentences = [];
+      if (notInSet.length > 0) {
+        sentences.push(`${quotedList(notInSet)} ${new Set(notInSet).size === 1 ? "is" : "are"} no longer in this set.`);
+      }
+      if (missing.length > 0) {
+        sentences.push(`No current variant has ${plainList(missing, "or")}.`);
+      }
+      if (unclear.length > 0) {
+        sentences.push(`${quotedList(unclear)} could not be matched to one property.`);
+      }
+      if (chips.some((chip) => chip.offPosition)) {
+        sentences.push("Some values fit a different property than their position in the name suggests, so the pairing above is a best guess.");
+      }
+      if (item.suggestedVariantId) {
+        sentences.push("The suggested variant is the closest that is left.");
+      } else {
+        if (sentences.length === 0) {
+          sentences.push("No variant in this set matches the deleted one.");
+        }
+        sentences.push("No variant is suggested. Choose one only if it is a true replacement.");
+      }
+      return `<p class="suggestion-note">${iconWarning()}<span>${escapeHtml(sentences.join(" "))}</span></p>`;
+    }
+
+    // "A", "A" and "B", or "A", "B" and "C".
+    function quotedList(values) {
+      return plainList(Array.from(new Set(values)).map((value) => `"${value}"`), "and");
+    }
+
+    function plainList(items, joiner) {
+      if (items.length <= 1) {
+        return items.join("");
+      }
+      return `${items.slice(0, -1).join(", ")} ${joiner} ${items[items.length - 1]}`;
     }
 
     function renderVariantTable(item, columns, referenceByKey) {
@@ -2639,7 +2708,7 @@
     function moreVariantsLabel(item, tiers) {
       const count = tiers.rest.length;
       const current = collectVariantPropertyNames(item.siblingVariants);
-      const kept = missingChipsOf(item).filter((chip) => chip.status === "ok" && current.includes(chip.name)).map((chip) => chip.name);
+      const kept = missingChipsOf(item).filter((chip) => chip.status === "ok" && !chip.offPosition && current.includes(chip.name)).map((chip) => chip.name);
       const best = (item.variantMatches || {})[tiers.top[0].id] || 0;
       // Only when the best candidates keep every surviving property is it
       // true that each of the others changes at least one of them.
@@ -2665,6 +2734,9 @@
       }
       const changes = [];
       for (const chip of missingChipsOf(item)) {
+        if (!chip.name) {
+          continue;
+        }
         const next = (variant.variantProperties || {})[chip.name];
         if (next != null && next !== chip.value) {
           changes.push({ name: chip.name, from: chip.value, to: next });
@@ -2763,11 +2835,14 @@
     }
 
     function missingVariantStatusLabel(status) {
-      if (status === "missing-dimension") {
-        return "Missing property";
+      if (status === "not-in-set") {
+        return "Not in this set";
       }
       if (status === "missing-value") {
         return "Missing value";
+      }
+      if (status === "ambiguous") {
+        return "Unclear";
       }
       return "Available";
     }
@@ -3093,7 +3168,10 @@
 
     function selectSuggestedVariantForActive() {
       const item = activeItem();
-      state.selectedVariantId = item && item.suggestedVariantId ? item.suggestedVariantId : null;
+      // A suggestion that is only a hint is marked Suggested, not chosen: see
+      // `preselectSuggestion` in code.js.
+      const preselect = item && item.suggestedVariantId && item.preselectSuggestion !== false;
+      state.selectedVariantId = preselect ? item.suggestedVariantId : null;
     }
 
     function toggleDone(id) {
