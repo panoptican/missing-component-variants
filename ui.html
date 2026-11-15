@@ -1761,7 +1761,6 @@
       // The request id and node id of a single swap sent to the main thread and not yet answered.
       swapRequestId: null,
       swapNodeId: null,
-      lastSingleSwapAt: 0,
       // Active bulk swap run while waiting for main-thread progress/completion:
       // { requestId, scanId, componentId, targetIds, current, total }.
       activeBulkRepair: null,
@@ -1945,6 +1944,19 @@
     let swallowSpaceKeyup = false;
     document.addEventListener("pointerdown", () => {
       focusCameFromKeyboard = false;
+    }, true);
+
+    // True from the click that sent a single swap until the next fresh press.
+    // The swap redraws the footer, so the later clicks of that same
+    // multi-click land on whatever now sits under the pointer. They belong to
+    // the gesture however slowly they arrive, so this is not a timer.
+    let singleSwapGesture = false;
+    document.addEventListener("click", (event) => {
+      // `detail` counts the clicks of one gesture. 1 starts a new gesture, and
+      // a click made with the keyboard carries 0.
+      if (event.detail <= 1) {
+        singleSwapGesture = false;
+      }
     }, true);
     document.addEventListener("keydown", (event) => {
       if (event.key === "Tab" || event.key.indexOf("Arrow") === 0) {
@@ -2302,9 +2314,8 @@
       state.activeId = null;
       state.selectedVariantId = null;
       state.pendingSwap = null;
-      state.swapRequestId = null;
-      state.swapNodeId = null;
-      state.lastSingleSwapAt = 0;
+      // state.swapRequestId stays: leaving the results does not cancel a
+      // swap the main thread is applying. Only its answer releases the lock.
       state.activeBulkRepair = null;
       state.collapsedGroups = {};
       state.collapsedSubgroups = {};
@@ -3520,7 +3531,10 @@
 
       bind("go-to", () => activate(state.activeId, true));
       bind("toggle-done", (event) => {
-        if (Boolean(event) && event.detail > 1 && Date.now() - state.lastSingleSwapAt < ARM_SETTLE_MS) {
+        // A later click of the multi-click that sent a single swap. The
+        // queue has moved on and "Mark done" may now sit where the swap
+        // button was; marking the next occurrence done is not what was meant.
+        if (singleSwapGesture && Boolean(event) && event.detail > 1) {
           return;
         }
         toggleDone(state.activeId);
@@ -3887,9 +3901,10 @@
       state.activeId = null;
       state.skippedNestedInstances = 0;
       state.pendingSwap = null;
-      state.swapRequestId = null;
-      state.swapNodeId = null;
-      state.lastSingleSwapAt = 0;
+      // state.swapRequestId stays: a scan does not cancel a single swap the
+      // main thread is applying. If the lock were dropped here, another swap
+      // could start once the scan ends, and the first one's answer would
+      // then release the second one's lock. Only the answer releases it.
       state.activeBulkRepair = null;
       state.selectedVariantId = null;
       state.collapsedSubgroups = {};
@@ -4165,7 +4180,7 @@
         const requestId = `one-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         state.swapRequestId = requestId;
         state.swapNodeId = item.id;
-        state.lastSingleSwapAt = Date.now();
+        singleSwapGesture = Boolean(event) && event.detail >= 1;
         parent.postMessage({
           pluginMessage: {
             type: "repair-occurrence",
@@ -4365,8 +4380,13 @@
     }
 
     function handleRepairResult(payload) {
-      state.swapRequestId = null;
-      state.swapNodeId = null;
+      // The lock belongs to one request. An answer releases it only if it is
+      // the answer to that request, so it can never free a swap that is
+      // still running.
+      if (payload && payload.requestId === state.swapRequestId) {
+        state.swapRequestId = null;
+        state.swapNodeId = null;
+      }
       if (payload && payload.ok && !payload.unverified && !payload.stillMissingVariant) {
         delete state.keepNotDoneById[payload.nodeId];
       }

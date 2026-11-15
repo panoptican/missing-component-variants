@@ -1586,10 +1586,6 @@ e2e("a single swap that fails after the user switched pages still reports the fa
   await scan(page);
   await clickRow(page, "Badge");
   await chooseReplacementIfNone(page);
-  await page.click("#repair");
-  await page.waitFor(() => Boolean(document.getElementById("cancel-swap")), { label: "the swap to be armed" });
-  await sleep(ARM_SETTLE_MS);
-
   await page.host(() => {
     window.figma.__harness.holdLookupsOf("Badge");
     window.figma.__harness.failNextSwap = "Simulated swap failure";
@@ -1794,6 +1790,74 @@ e2e("double-clicking single swap swaps once without spillover, while double-clic
   await sleep(100);
   assert.equal(await page.host(() => window.figma.__harness.swaps().length), 2, "human-tempo double-click did not swap Cell 2");
   assert.equal(await activeName(page), "Cell 2");
+});
+
+// #68, from review: the second click of a slow double-click is still part of
+// the gesture that swapped, however long after the swap it lands.
+e2e("a slow double-click on Swap this one does not mark the next occurrence done", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Badge");
+  await chooseReplacementIfNone(page);
+
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.swaps().length === 1, { inHost: true, label: "Badge to be swapped" });
+  await waitForActive(page, "Loose badge");
+
+  // Badge and Loose badge were a bulk swap set of two. With one left the
+  // footer has one swap button and its controls have moved. Whether "Mark
+  // done" ends up under the pointer depends on the panel's width, so the
+  // second click is put on it here, flagged as the operating system flags
+  // the second click of a gesture, and well past the moment after the swap.
+  await sleep(ARM_SETTLE_MS + 200);
+  await page.pressAt(await page.pointOn("#toggle-done"), 2);
+  await sleep(100);
+  assert.equal(await isRowDone(page, "Loose badge"), false, "the trailing click did not mark Loose badge done");
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 1, "and did not swap it");
+
+  // A fresh click is a new gesture, and Mark done works as usual.
+  await page.click("#toggle-done");
+  await page.waitFor(() => Boolean(document.querySelector(".details-header .done-tag")), { label: "a fresh click to mark Loose badge done" });
+});
+
+// #68, from review: a scan does not cancel a single swap the main thread is
+// still applying, so the swap's lock has to outlive the scan.
+e2e("Rescan during a single swap keeps the swap lock until that swap answers", async () => {
+  const page = await openPanel("basic");
+  await scan(page);
+  await clickRow(page, "Badge");
+  await chooseReplacementIfNone(page);
+  await page.host(() => {
+    window.figma.__harness.holdLookupsOf("Badge");
+    return true;
+  });
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
+
+  // The scan finishes while Badge's swap is still waiting on the main thread.
+  await rescan(page);
+  assert.equal(await activeName(page), "Badge");
+  assert.equal(await page.text("#repair"), "Applying…", "Badge still shows its swap in flight");
+
+  // Another occurrence cannot be swapped until Badge's swap has answered.
+  await clickRow(page, "CTA");
+  await chooseReplacementIfNone(page);
+  await page.click("#repair");
+  await sleep(100);
+  assert.equal(await page.host(() => window.figma.__harness.received("repair-occurrence").length), 1, "no second swap while the first is outstanding");
+
+  await page.host(() => {
+    window.figma.__harness.releaseLookups();
+    return true;
+  });
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true, label: "Badge's swap to answer" });
+  await page.waitFor(() => Boolean(document.querySelector(".result-row .badge")), { label: "Badge to be listed as repaired" });
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"]);
+  assert.equal(await activeName(page), "CTA", "the late answer did not move the user");
+
+  // Its own answer released the lock, so CTA can be swapped now.
+  await swapActive(page);
+  assert.equal(await page.host(() => window.figma.__harness.swaps().length), 2);
 });
 
 e2e("a second press straight after arming Swap all is ignored, by mouse or keyboard", async () => {
