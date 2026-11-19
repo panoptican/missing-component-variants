@@ -1,6 +1,7 @@
 .DS_Store
 /qa/
 /.agents/
-/.claude/
+/.claude/worktrees/
+/.claude/settings.local.json
 /.impeccable/
 /skills-lock.json
