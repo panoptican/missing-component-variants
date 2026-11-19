@@ -1,0 +1,31 @@
+# Runs npm test on pushes to main and on pull requests. tests/e2e.test.js
+# drives headless Chrome and skips itself when no browser is found, so the
+# job points CHROME_PATH at the runner's preinstalled Google Chrome and fails
+# if it is missing rather than letting those tests skip.
+
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      CHROME_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check Chrome is available
+        run: |
+          test -x "$CHROME_PATH"
+          "$CHROME_PATH" --version
+      - run: npm test
