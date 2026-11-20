@@ -7,7 +7,8 @@ The goal: every fact in the workspace has one owner. The left pane says how much
 ## Status
 
 - **Built on 2026-11-15** on `feat/workspace-redundancy`, rebased on `main` after PRs 66, 67 and 69 merged. The automated checks pass. It has not been run in Figma Desktop: see [Verification](#verification) and `specs/verification.md`.
-- **The wording marked "proposed" below is what was built.** Jason has not confirmed it yet. Each item is still marked, so it can be changed in one place.
+- **The wording marked "proposed" below is what was built.** Each item is still marked, so it can be changed in one place.
+- **Reviewed by Jason on 2026-11-19.** He approved three strings: the top bar's skip count, the skips-only header (`1 skipped`) and the `Property=value` subgroup labels. They are marked approved below. He asked for new wording for three more: the empty details pane with skips, the skip notice, and the `Fixed on canvas` row badge. Those are marked "rework requested" and stay as built until he picks from the options put to him. The other proposed items were not part of that review and are still open.
 - **Where the build differs from this plan:**
   - Rows carry no property chips anywhere. Every component set with more than one bulk swap set is now sub-grouped, so the chips had nothing left to say and their code was removed.
   - Every row shows its layer name. Jason reversed the "number alone" rule after seeing it: see [Left pane](#left-pane).
@@ -121,15 +122,15 @@ A skipped occurrence is still broken. It must not make the queue look finished.
 
 "Remaining" means not repaired, not fixed on canvas, and not skipped.
 
-**Top bar.** The wording marked proposed is new: confirm with Jason.
+**Top bar.** The skip wording was approved by Jason on 2026-11-19.
 
 | State | Top bar | Rescan |
 | --- | --- | --- |
 | Nothing handled | `7 missing variants` | Secondary |
 | Some repaired or fixed | `4 of 7 remaining` | Secondary |
-| Some skipped as well | `3 of 7 remaining, 1 skipped` (proposed wording, confirm with Jason) | Secondary |
+| Some skipped as well | `3 of 7 remaining, 1 skipped` (approved 2026-11-19) | Secondary |
 | None remaining, none skipped | `0 of 7 remaining` | Primary |
-| None remaining, some skipped | `0 of 7 remaining, 3 skipped` (proposed wording, confirm with Jason) | Secondary |
+| None remaining, some skipped | `0 of 7 remaining, 3 skipped` (approved 2026-11-19) | Secondary |
 
 Rescan becomes the primary button only when nothing remains and nothing is skipped.
 
@@ -139,13 +140,13 @@ Rescan becomes the primary button only when nothing remains and nothing is skipp
 | --- | --- | --- |
 | Something remains | The bare number remaining: `3`, then `2` | `2 remaining` |
 | None remaining, all repaired or fixed on canvas | Check icon | `None remaining` (proposed wording, confirm with Jason) |
-| None remaining, at least one skipped | `1 skipped` (proposed wording, confirm with Jason) | Same |
+| None remaining, at least one skipped | `1 skipped` (approved 2026-11-19) | Same |
 
 - Never `2/3`. The same spot says `0/7 done` today, so a fraction reads as "2 of 3 done".
 - While something remains, the header shows only the number remaining, even if some rows are skipped. The skipped rows carry their own badge. (Proposed rule, confirm with Jason.)
 - A subgroup's number always equals the N in `Swap all N` for that bulk swap set.
 
-**Empty details pane.** When nothing remains but some occurrences are skipped, the details pane must not say everything is done. Proposed wording, confirm with Jason:
+**Empty details pane.** When nothing remains but some occurrences are skipped, the details pane must not say everything is done. Built wording; rework requested by Jason on 2026-11-19, and unchanged until he picks new wording:
 
 > **Nothing else to repair**
 > 3 occurrences are skipped and still broken. Open one to repair it, or Rescan to check the file again.
@@ -182,7 +183,7 @@ The three-line note under the list is deleted. Rescan gets the tooltip `Re-check
 
 ### D9. Words — **`Fixed on canvas`**
 
-- An occurrence a re-check finds healthy, without a plugin swap, gets a check icon and the badge `Fixed on canvas`. Not `Resolved`.
+- An occurrence a re-check finds healthy, without a plugin swap, gets a check icon and the badge `Fixed on canvas`. Not `Resolved`. (Jason asked on 2026-11-19 for different wording for the row badge, which may be too long for the list; unchanged until he picks.)
 - `Resolved occurrence` keeps its meaning in `CONTEXT.md`. A repaired occurrence and one fixed on canvas are both resolved.
 - `CONTEXT.md` gains Skipped and Remaining. See [Documentation updates](#documentation-updates).
 
@@ -191,7 +192,7 @@ The three-line note under the list is deleted. Rescan gets the tooltip `Re-check
 **Subgroup headers show only what differs.**
 
 1. Compare the bulk swap sets inside one component set. Show the values of the properties that differ between them, in the set's property order, joined with ` · `. In the example that is `sm` and `md`, not `Brand Heading · sm · Desktop`.
-2. Write `Property=value` when the bare value would be ambiguous: the value also exists under another property of that set, or it reads as a boolean (`true`, `false`, `on`, `off`, `yes`, `no`). (Proposed rule, confirm with Jason.)
+2. Write `Property=value` when the bare value would be ambiguous: the value also exists under another property of that set, or it reads as a boolean (`true`, `false`, `on`, `off`, `yes`, `no`). (Approved by Jason on 2026-11-19.)
 3. If two sets still read the same, label each with its raw orphan name.
 4. The header's tooltip is the full signature, with property names.
 
@@ -224,7 +225,7 @@ The first version left these open. Each answer is a proposal: confirm with Jason
 - **Canceled scan, once work starts.** Before anything is handled: `Scan canceled. 7 missing variants found so far.` After: `Scan canceled. 7 missing variants found so far, 4 remaining.` With skips: `Scan canceled. 7 missing variants found so far, 3 remaining, 1 skipped.` The line keeps saying the scan was canceled.
 - **A bulk set with more than 40 rows inside a multi-set group.** No third level. A bulk-set subgroup is never split again. Its rows show their frame as the label when the frames differ.
 - **Where a shared place is written.** At the highest level every row shares. If every row in the component set is in one place, write it once under the set header. Otherwise, if every row in a subgroup is in one place, write it under that subgroup's header. Otherwise each row shows its own place.
-- **Undoing an accidental Skip.** Skip moves on, so the skipped row is no longer selected. After a skip, the footer's left slot shows the notice `Skipped occurrence 2.` with an `Undo` text button that unskips it and returns to it. Clicking the skipped row and pressing `Unskip` also works.
+- **Undoing an accidental Skip.** Skip moves on, so the skipped row is no longer selected. After a skip, the footer's left slot shows the notice `Skipped occurrence 2.` with an `Undo` text button that unskips it and returns to it. (Rework of the notice's wording requested by Jason on 2026-11-19; unchanged until he picks.) Clicking the skipped row and pressing `Unskip` also works.
 - **Held Space.** Ignore key repeat for `Space`, so holding it skips one occurrence, not the queue.
 - **Space on a row reached by keyboard.** It skips or unskips that row and leaves the current occurrence where it is. That holds when the row is the current occurrence's own: Space there skips it in place, so a second press takes it back. Only the toolbar's `Skip`, and Space with no row focused, move on.
 - **Space or `Skip` on a skipped occurrence.** It unskips and stays put.
@@ -342,6 +343,7 @@ Add the automated results and the Figma Desktop checks listed under Verification
 
 ## Open follow-ups
 
-- Confirm every item marked "proposed". They are collected in D3, D6, D10, the technical corrections, [Cases spelled out](#cases-spelled-out) and the `CONTEXT.md` wording.
+- Jason to pick new wording for the three strings marked "rework requested": the empty pane with skips (D3), the skip notice ([Cases spelled out](#cases-spelled-out)) and the `Fixed on canvas` row badge (D9).
+- Confirm the items still marked "proposed". They are collected in D3, D6, D10, the technical corrections, [Cases spelled out](#cases-spelled-out) and the `CONTEXT.md` wording.
 - Component sets that share a name are drawn as one group today, because grouping is by name. Subgroups are keyed by bulk swap signature, so their rows never merge, but two such sets can still produce the same label. Out of scope here.
-- `Fixed on canvas` is long for a row badge in a narrow list. Check it at the default pane width before settling.
+- `Fixed on canvas` is long for a row badge in a narrow list. At the default 800px width it only just fits the 240px list, and on the selected row it pushes the target cue out of view. Rework requested; see D9.
