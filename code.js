@@ -495,6 +495,9 @@ async function inspectCandidate(node, order, scanContext) {
     classification: classification.classification,
     reason: classification.reason,
     rawOrphanName: classification.rawOrphanName || null,
+    // The component a broken instance last pointed at, so the excluded list
+    // can group by it. Only missing main components and unknowns have one.
+    componentName: classification.componentName || null,
     error: classification.error || null
   });
 
@@ -553,12 +556,18 @@ async function classifyInstance(instance, scanContext) {
 
   const variantProperties = readPlain(() => instance.variantProperties || null);
   if (variantProperties && variantProperties.error) {
+    // A broken instance, so it will be listed as excluded. Read its main
+    // component once, for the name it is listed under. Healthy instances
+    // return below without this read, so a scan pays for it only on the
+    // instances it cannot list.
+    const lastKnown = await getMainComponentResult(instance);
     return {
       classification: isComponentSetError(variantProperties.error) ? "missing-main-component" : "unknown",
       repairable: false,
       reason: isComponentSetError(variantProperties.error)
         ? MISSING_MAIN_COMPONENT_REASON
         : "Variant properties could not be read.",
+      componentName: lastKnown.ok ? componentNameOf(lastKnown.component) : null,
       error: variantProperties.error
     };
   }
@@ -601,6 +610,7 @@ async function classifyInstance(instance, scanContext) {
           classification: "missing-main-component",
           repairable: false,
           reason: MISSING_MAIN_COMPONENT_REASON,
+          componentName: componentNameOf(component),
           error
         };
       }
@@ -619,7 +629,8 @@ async function classifyInstance(instance, scanContext) {
       classification: "unknown",
       repairable: false,
       reason: "Component name does not look like a deleted variant.",
-      rawOrphanName: component.name
+      rawOrphanName: component.name,
+      componentName: component.name
     };
   }
 
@@ -642,7 +653,8 @@ async function classifyInstance(instance, scanContext) {
       classification: "unknown",
       repairable: false,
       reason: "No component set with a matching name is in this file.",
-      rawOrphanName: component.name
+      rawOrphanName: component.name,
+      componentName: component.name
     };
   }
 
@@ -656,7 +668,8 @@ async function classifyInstance(instance, scanContext) {
       classification: "unknown",
       repairable: false,
       reason: "The matching component set has no variants left to swap to.",
-      rawOrphanName: component.name
+      rawOrphanName: component.name,
+      componentName: component.name
     };
   }
 
@@ -681,6 +694,24 @@ async function getMainComponentResult(instance) {
     return { ok: true, component: component || null, error: null };
   } catch (error) {
     return { ok: false, component: null, error: formatError(error) };
+  }
+}
+
+// The name an instance's main component goes by: its component set's name
+// for a variant, else its own. A component in a broken set can throw when
+// read, and then there is no name to give.
+function componentNameOf(component) {
+  try {
+    if (!component) {
+      return null;
+    }
+    const parent = component.parent;
+    if (parent && parent.type === "COMPONENT_SET") {
+      return parent.name || null;
+    }
+    return component.name || null;
+  } catch (error) {
+    return null;
   }
 }
 

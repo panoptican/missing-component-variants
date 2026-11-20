@@ -89,8 +89,9 @@
       }
     },
     // Lets `count` more main-component reads through, then holds the rest.
-    // Healthy variants and missing main components are classified without a
-    // main-component read, so they do not use up the count.
+    // Healthy variants are classified without a main-component read, so they
+    // do not use up the count. Missing main components do: the scan reads
+    // theirs once, for the name the excluded list groups them by.
     readsUntilHold: null,
     holdInspectionsAfter(count) {
       harness.readsUntilHold = count;
@@ -363,7 +364,10 @@
       return component;
     },
     // options.main: the main component node. options.missingMain: reading the
-    // instance throws the way Figma does for a missing main component.
+    // instance throws the way Figma does for a missing main component. With
+    // both, the main component can still be read, as an instance of a
+    // component set that has errors is assumed to allow; this has not been
+    // checked in Figma.
     // options.nested: number of nested instances to place inside it.
     // options.inside: nested instances with a main component of their own,
     // as [{ name, main }]. `id` is for those nested instances only.
@@ -428,6 +432,11 @@
       };
       instance.__setMain = (component) => {
         main = component;
+      };
+      // Mends (false) or breaks (true) the instance the way a fixed or
+      // broken component set would.
+      instance.__setMissingMain = (value) => {
+        settings.missingMain = value;
       };
       for (let index = 0; index < (settings.nested || 0); index += 1) {
         // Layers inside an instance get compound "I…;…" ids in Figma.

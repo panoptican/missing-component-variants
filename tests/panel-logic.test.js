@@ -88,7 +88,55 @@ test("the exclusion summary leaves out healthy instances and missing variants, a
     { classification: "missing-main-component", reason: "No main." }
   ]);
 
-  assert.deepEqual(plain(summary), { count: 3, reasons: [["No set.", 2], ["No main.", 1]] });
+  assert.deepEqual(plain(summary.reasons.map((reason) => [reason.reason, reason.count])), [["No set.", 2], ["No main.", 1]]);
+  assert.equal(summary.count, 3);
+});
+
+// #90: the excluded footer lists the instances under each reason.
+test("each excluded reason lists its instances by the component they last pointed at, in document order", () => {
+  const excluded = (id, reason, componentName, pageOrder, documentOrder) => ({
+    id,
+    classification: reason === "No set." ? "unknown" : "missing-main-component",
+    reason,
+    componentName,
+    pageOrder,
+    documentOrder
+  });
+  const summary = PanelLogic.summarizeExclusions([
+    excluded("icon-on-page-2", "No main.", "Icon", 1, 0),
+    excluded("icon-late", "No main.", "Icon", 0, 5),
+    excluded("nameless", "No main.", null, 0, 1),
+    excluded("avatar", "No main.", "Avatar", 0, 2),
+    excluded("icon-early", "No main.", "Icon", 0, 3),
+    excluded("chip", "No set.", "Chip/sm", 0, 4),
+    { id: "healthy", classification: "healthy-or-nonvariant-instance", reason: "Healthy." }
+  ]);
+
+  // Components by name, with an instance whose component could not be named
+  // last. Inside each, page order and then document order.
+  assert.deepEqual(plain(summary.reasons.map((reason) => [reason.reason, reason.count, reason.groups.map((group) => [group.name, group.items.map((item) => item.id)])])), [
+    ["No main.", 5, [["Avatar", ["avatar"]], ["Icon", ["icon-early", "icon-late", "icon-on-page-2"]], [null, ["nameless"]]]],
+    ["No set.", 1, [["Chip/sm", ["chip"]]]]
+  ]);
+  // A group's key is its reason and its name, so the same component under
+  // two reasons is two groups.
+  const keys = summary.reasons.flatMap((reason) => reason.groups.map((group) => group.key));
+  assert.equal(new Set(keys).size, keys.length);
+});
+
+test("an excluded instance's path runs from its page to the layer that holds it", () => {
+  const crumbs = (...parts) => parts.map(([id, name, type]) => ({ id, name, type }));
+  assert.equal(PanelLogic.excludedPath({
+    pageId: "p",
+    breadcrumb: crumbs(["d", "Document", "DOCUMENT"], ["p", "WIP", "PAGE"], ["f", "Card", "FRAME"], ["g", "Row", "GROUP"], ["i", "Lost icon", "INSTANCE"])
+  }), "WIP / Card / Row");
+  assert.equal(PanelLogic.excludedPath({
+    pageId: "p",
+    pageName: "WIP",
+    breadcrumb: crumbs(["d", "Document", "DOCUMENT"], ["p", "WIP", "PAGE"], ["i", "Loose", "INSTANCE"])
+  }), "WIP");
+  // Without a trail, the page alone.
+  assert.equal(PanelLogic.excludedPath({ pageName: "Archive" }), "Archive");
 });
 
 test("when a scan finishes, the occurrence the user was on stays active if it is still listed", () => {
