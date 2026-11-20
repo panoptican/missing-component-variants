@@ -330,7 +330,7 @@ const NO_SET = "No component set with a matching name is in this file.";
 e2e("each excluded reason opens to its instances by component, and an instance opens a read-only card", async () => {
   const page = await openPanel("excluded");
   await scan(page);
-  assert.deepEqual(await rowNames(page), ["Badge"]);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
 
   // Healthy badge is not excluded. The reasons start closed.
   assert.equal(await page.text(".diagnostics-header span"), "6 excluded or unknown instances");
@@ -401,7 +401,7 @@ e2e("with a card open, Space skips nothing unseen, G goes to the excluded layer,
 
   await page.focusPanel();
   await page.key("Space");
-  assert.equal(await statusText(page), "1 missing variant", "Space did not skip the occurrence behind the card");
+  assert.equal(await statusText(page), "2 missing variants", "Space did not skip the occurrence behind the card");
 
   await selectOnCanvas(page, ["Toolbar"]);
   await page.focusPanel();
@@ -409,14 +409,39 @@ e2e("with a card open, Space skips nothing unseen, G goes to the excluded layer,
   await waitForGoTo(page, "Dismiss");
   assert.equal(await page.text(".excluded-card .excluded-name"), "Dismiss", "the card is still open");
 
+  // N moves on through the queue from the occurrence behind the card.
   await page.focusPanel();
   await page.key("n");
-  await waitForActive(page, "Badge");
+  await waitForActive(page, "CTA");
   assert.equal(await page.ui(() => Boolean(document.querySelector(".excluded-card"))), false);
 
   await openExcludedCard(page, "Back");
   await clickRow(page, "Badge");
   assert.equal(await page.ui(() => Boolean(document.querySelector(".excluded-card"))), false);
+});
+
+// #90, like "a swap answer that arrives after the user moved on": opening a
+// card is moving on.
+e2e("a swap that answers after an excluded instance's card was opened leaves the card and the canvas alone", async () => {
+  const page = await openPanel("excluded");
+  await scan(page);
+  assert.equal(await activeName(page), "Badge");
+  await waitForGoToIdle(page);
+  await page.host(() => window.figma.__harness.holdLookupsOf("Badge"));
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
+
+  await page.click("#show-diagnostics");
+  await openExcludedReason(page, MISSING_MAIN);
+  await openExcludedCard(page, "Back");
+
+  await page.host(() => window.figma.__harness.releaseLookups());
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await sleep(100);
+
+  assert.equal(await page.text(".excluded-card .excluded-name"), "Back", "the card is still open");
+  assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Back"], "the canvas did not move to the next occurrence");
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"], "the answer still marked the occurrence repaired");
 });
 
 // #90
