@@ -226,6 +226,9 @@ e2e("a frame and an instance inside it, both selected, list the instance once", 
   assert.equal(await statusText(page), "2 missing variants");
 });
 
+// The line under the nested count, chosen by Jason on 2026-11-19.
+const NESTED_EXPLAINER = "These sit inside other instances, which the scan doesn't open. To check one, select it and rescan.";
+
 // #45, found in review: skipping an instance as nested must not stop it
 // being scanned when the user also selected it directly.
 e2e("a nested instance the user selected directly is scanned, whichever order the selection is in", async () => {
@@ -233,11 +236,13 @@ e2e("a nested instance the user selected directly is scanned, whichever order th
   await scan(page);
   assert.deepEqual(await rowNames(page), [], "inside Outer it is nested, and not scanned");
   assert.equal(await page.text(".diagnostics-note"), "1 nested instance not scanned");
+  assert.equal(await page.text(".diagnostics-explainer"), NESTED_EXPLAINER, "the count says why, and how to check one");
 
   page = await openPanel("nested", { select: ["Panel", "Inner"] });
   await scan(page);
   assert.deepEqual(await rowNames(page), ["Inner"], "selected after the frame that holds it");
   assert.equal(await page.ui(() => Boolean(document.querySelector(".diagnostics-note"))), false, "and no longer counted as skipped");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".diagnostics-explainer"))), false, "with nothing skipped there is nothing to explain");
 
   page = await openPanel("nested", { select: ["Inner", "Panel"] });
   await scan(page);
@@ -255,6 +260,7 @@ e2e("the excluded footer leaves out healthy instances and counts nested instance
   // One nested instance inside Badge, two inside Healthy badge; their text
   // layers are not instances and are not counted.
   assert.equal(await page.text(".diagnostics-note"), "3 nested instances not scanned");
+  assert.equal(await page.text(".diagnostics-explainer"), NESTED_EXPLAINER);
 
   await page.click("#show-diagnostics");
   await page.waitFor(() => Boolean(document.querySelector(".diagnostics-table")));

@@ -144,7 +144,7 @@ Reorder.
 Group.
 
 - "567 nested instances not scanned" and the excluded count sit in a footer fixed to the bottom of the left pane, in caption style. Today they follow the last row and read like an eighth result.
-- Add one line, on hover or click, saying why nested instances are skipped and what to do about them. The wording needs Jason; I do not know the reason well enough to write it.
+- Add one line saying why nested instances are skipped and what to do about them. Built on 2026-11-20 as plain text under the count, with the wording Jason chose on 2026-11-19: "These sit inside other instances, which the scan doesn't open. To check one, select it and rescan."
 
 ## System choices
 
@@ -296,8 +296,8 @@ If Jason prefers to migrate: do it in the same pass as the redesign so the new p
 2. Fold lower-tier candidates behind "N more". **Taken as accepted** under "do as you suggest"; say so if not.
 3. Button wording "Swap instance" then "Confirm swap". **Taken as accepted** on the same basis.
 4. Adopt UI3. **Accepted.** Route: by hand in `ui.html`. **Decided: build in place.**
-5. What should the nested-instances note say? **Open.**
-6. Run `/emil-color` and `/emil-surfaces` so the two provisional sections get their proper pass. **Open.**
+5. What should the nested-instances note say? **Decided 2026-11-19:** "These sit inside other instances, which the scan doesn't open. To check one, select it and rescan."
+6. Run `/emil-color` and `/emil-surfaces` so the two provisional sections get their proper pass. **Dropped 2026-11-19.**
 
 ## What was built differently
 
@@ -312,4 +312,4 @@ If Jason prefers to migrate: do it in the same pass as the redesign so the new p
 - "N component sets" and the collapse-all button appear only when there are two or more groups.
 - The launch screen's title dropped to 13px. At 18px it was out of scale with an 11px base.
 - Warning icons use `text-warning`, not `icon-warning`. Figma's `icon-warning` is a bright yellow meant for filled icons, and these are outlines.
-- Not built: bulk swap (separate plan), and the explanation for skipped nested instances (waiting on wording).
+- Not built at the time: bulk swap (separate plan, since built), and the explanation for skipped nested instances (built 2026-11-20, see decision 5).
