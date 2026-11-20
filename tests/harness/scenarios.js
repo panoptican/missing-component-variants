@@ -293,8 +293,8 @@
   // Instances the scan cannot list, for browsing the excluded footer. Three
   // instances of "Icon", a set whose errors stop its variants from being
   // read, one on another page; one whose main component is gone; and
-  // deleted variants of sets this file does not have. One missing variant
-  // keeps the queue from being empty.
+  // deleted variants of sets this file does not have. Two missing variants
+  // keep the queue from being empty.
   scenarios.excluded = function () {
     const s = sets();
     const icon = b.componentSet("Icon", [{ Glyph: "Arrow" }, { Glyph: "Close" }]);
@@ -310,6 +310,7 @@
         b.instance("Avatar small", { main: avatar }),
         b.instance("Chip", { main: b.orphanVariant("Chip/sm") }),
         b.instance("Badge", { main: b.orphanVariant("Badge/sm/Pill") }),
+        b.instance("CTA", { main: b.orphanVariant("CTA/Ghost") }),
         b.instance("Healthy badge", { main: s.badge.children[0] })
       ])
     ]);

@@ -571,7 +571,7 @@ What changed:
 
 Automated checks:
 
-- `npm test` passed with 211 tests, 0 failures, and 0 skipped tests, headless Chrome included. New: two unit tests in `tests/panel-logic.test.js` (grouping and order; the page-and-path line), written before the code, and four end-to-end tests (the list and the card; keyboard with the card open; rescan keeps then closes the card; a reason above 40 opens with its groups closed, and the footer keeps its scroll). Two older end-to-end tests read the reason rows through the new markup.
+- `npm test` passed with 212 tests, 0 failures, and 0 skipped tests, headless Chrome included. New: two unit tests in `tests/panel-logic.test.js` (grouping and order; the page-and-path line), written before the code, and five end-to-end tests (the list and the card; keyboard with the card open; a late swap answer leaves the card and the canvas alone; rescan keeps then closes the card; a reason above 40 opens with its groups closed, and the footer keeps its scroll). The late-swap test was checked to fail without its fix. Two older end-to-end tests read the reason rows through the new markup.
 - The first build keyed groups with a NUL separator, which an HTML attribute turns into U+FFFD, so a group above 40 could not be opened. The end-to-end test caught it; keys are now JSON.
 - `node --check code.js` and `git diff --check` passed.
 - Screenshots looked at: `qa/after-90/excluded-card.png` (800 by 960) and `qa/after-90/excluded-card-520.png` (520 by 600, panes stacked, raw error open, no horizontal overflow).
