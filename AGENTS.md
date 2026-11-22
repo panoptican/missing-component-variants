@@ -8,6 +8,7 @@ Missing Component Variants is a Figma plugin that finds component instances whos
 - `tests/`: `core.test.js` and `panel-logic.test.js` (logic), `e2e.test.js` (the real plugin in headless Chrome against the fake Figma document in `tests/harness/`).
 - `community/`: Figma Community listing assets and the scripts that render them.
 - `specs/`: requirements, verification notes, plans and `community-launch.md`.
+- `product-description/`: outside-in user-experience specifications and verification checklists.
 
 ## Checks
 
@@ -17,7 +18,7 @@ node --check code.js
 git diff --check
 ```
 
-`npm test` needs Google Chrome or Chromium for `tests/e2e.test.js`; set `CHROME_PATH` if it is not in a standard place. Without a browser those tests skip, so say so if that happens. The harness cannot show how Figma itself behaves (undo, canvas, libraries); those need a manual pass in Figma Desktop, recorded in `specs/verification.md`. Run the `harness` preview in `.claude/launch.json` and open `/tests/harness/index.html?scenario=basic` to click through the panel.
+`npm test` needs Google Chrome or Chromium for `tests/e2e.test.js`; set `CHROME_PATH` if it is not in a standard place. Without a browser those tests skip, so say so if that happens. The harness cannot show how Figma itself behaves (undo, canvas, libraries); those need a manual pass in Figma Desktop, recorded in `specs/verification.md`. Figma Desktop loads `manifest.json`, `code.js` and `ui.html` live from the folder where the manifest was imported, so branch work in `.claude/worktrees/<name>` keeps the root checkout intact and gives its own `<worktree>/manifest.json` to import when testing unmerged changes. Run the `harness` preview in `.claude/launch.json` and open `/tests/harness/index.html?scenario=basic` to click through the panel.
 
 ## Ship
 
