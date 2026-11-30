@@ -581,3 +581,17 @@ Not verified:
 - **Not run in Figma Desktop.** In particular, whether Figma lets the plugin read the main component of an instance whose component set has errors is assumed by the harness, not checked. If it cannot, those instances group under "Unknown component" and the card says "Unknown".
 - **Scan time on a large file** with many instances of a broken set, where each now costs one more read.
 - **Dark theme** and **real canvas selection and zoom**: the harness logs the selection and zoom calls; it does not show them.
+
+## 2026-11-30 nested-instances explanation, second sentence revised
+
+Jason picked new wording on 2026-11-23, because Rescan does not scan a newly selected nested instance (see the finding above). The line now reads: "These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options." `code.js` is unchanged.
+
+Automated checks:
+
+- A new end-to-end test follows the line step by step in the `nested` scenario: a Current page scan lists nothing, then selecting the nested instance, pressing Scan options, choosing Selection and starting a scan lists it.
+- `npm test`, `node --check code.js` and `git diff --check` passed, headless Chrome included.
+- `SCREENSHOTS=qa/after-309-rev node --test --test-name-pattern="excluded footer leaves out" tests/e2e.test.js` wrote `excluded-footer.png`, which was looked at: at the default 800px width the line wraps to four lines in the 240px list, in the caption grey.
+
+Not verified:
+
+- **Not run in Figma Desktop.** The line's wrap at the 520px minimum width and its colour in the dark theme were not seen.
