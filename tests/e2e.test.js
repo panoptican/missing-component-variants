@@ -226,8 +226,10 @@ e2e("a frame and an instance inside it, both selected, list the instance once", 
   assert.equal(await statusText(page), "2 missing variants");
 });
 
-// The line under the nested count, chosen by Jason on 2026-11-19.
-const NESTED_EXPLAINER = "These sit inside other instances, which the scan doesn't open. To check one, select it and rescan.";
+// The line under the nested count. Jason chose it on 2026-11-19 and revised
+// the second sentence on 2026-11-23: Rescan repeats the scan before it, so
+// "select it and rescan" did not scan the newly selected instance.
+const NESTED_EXPLAINER = "These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options.";
 
 // #45, found in review: skipping an instance as nested must not stop it
 // being scanned when the user also selected it directly.
@@ -248,6 +250,23 @@ e2e("a nested instance the user selected directly is scanned, whichever order th
   await scan(page);
   assert.deepEqual(await rowNames(page), ["Inner"], "selected before the frame that holds it");
   assert.equal(await page.ui(() => Boolean(document.querySelector(".diagnostics-note"))), false);
+});
+
+// The explainer's own instruction, followed step by step.
+e2e("a nested instance is scanned by selecting it, then scanning the selection from Scan options", async () => {
+  const page = await openPanel("nested");
+  await scan(page);
+  assert.deepEqual(await rowNames(page), [], "a page scan does not open the instance that holds it");
+  assert.equal(await page.text(".diagnostics-explainer"), NESTED_EXPLAINER);
+
+  await page.host(() => {
+    window.figma.currentPage.selection = [window.figma.__harness.layer("Inner")];
+  });
+  await page.click("#back");
+  await page.waitFor(() => Boolean(document.getElementById("start-scan")), { label: "scan options" });
+  await page.waitFor(() => !document.querySelector('[data-scope="selection"]').disabled, { label: "the Selection card to be enabled" });
+  await scan(page, "selection");
+  assert.deepEqual(await rowNames(page), ["Inner"], "selected directly, it is scanned");
 });
 
 // #30
