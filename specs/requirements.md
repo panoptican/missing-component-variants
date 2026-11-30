@@ -132,7 +132,7 @@ Each occurrence row stays compact and scannable:
 - Queue position (`1..N`), or a check mark once repaired or fixed on canvas. A skipped row keeps its number.
 - The layer name, always, including when the layer was never renamed and only repeats its component set's name. The redesign first dropped the name there; rows that were a bare number read as if something were missing, so it stays.
 - Page and nearest meaningful parent context, only when it is not already written once above the rows. A place every row shares is written at the highest level that shares it: under the set's header, else under the subgroup's header.
-- A `Repaired`, `Fixed on canvas` or `Skipped` badge when applicable. Those rows are dimmed.
+- A `Repaired`, `Fixed` or `Skipped` badge when applicable. `Fixed` is the row's short form of `Fixed on canvas`, which is its tooltip and what the toolbar tag says. Those rows are dimmed.
 - A target cue on the hovered row and the selected row, since clicking a row goes to its layer.
 - A name for screen readers that starts with its number, which is what tells rows with the same layer name apart: `Occurrence 3, Text blocks`, `Occurrence 2, Hero Subhead, Skipped`.
 
@@ -171,7 +171,7 @@ An occurrence is open until one of three things closes it:
 
 Remaining means open: not repaired, not fixed on canvas, and not skipped. Skips are counted apart from repairs, so a queue of skips never reads as finished.
 
-`Skip` sits in the details toolbar, apart from the swap buttons: it is triage, not repair. Skipping the current occurrence moves on to the next remaining one, like a swap, and leaves a notice (`Skipped occurrence 2.`) with an `Undo` that takes the skip back and returns to it. Clicking a skipped row opens it in place, where `Skip` reads `Unskip`. Unskipping stays put. An occurrence that is repaired or fixed on canvas has no `Skip`. Rows have no checkbox of their own.
+`Skip` sits in the details toolbar, apart from the swap buttons: it is triage, not repair. Skipping the current occurrence moves on to the next remaining one, like a swap, and leaves a notice (`Skipped row 2.`) with an `Undo` that takes the skip back and returns to it. Clicking a skipped row opens it in place, where `Skip` reads `Unskip`. Unskipping stays put. An occurrence that is repaired or fixed on canvas has no `Skip`. Rows have no checkbox of their own.
 
 Closed rows stay visible and dimmed. Do not move them to a separate completed area in v1.
 
@@ -183,7 +183,7 @@ If the current item is still broken, Next should still move forward and leave it
 
 Skips should be preserved by node id across rescans where possible. A skipped occurrence a scan finds again is still `Skipped`, with no extra badge. Do not persist skips across plugin runs in v1.
 
-When nothing remains but some occurrences are skipped, the details pane says so (`Nothing else to repair`, with how many are skipped and still broken), and Rescan is not promoted to the primary button.
+When nothing remains but some occurrences are skipped, the details pane says so (`Skipped occurrences are still broken`, with `Click one in the list to repair it, or Rescan to check the file again.`), and Rescan is not promoted to the primary button.
 
 ## Repaired occurrences
 

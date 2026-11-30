@@ -8,13 +8,13 @@ The goal: every fact in the workspace has one owner. The left pane says how much
 
 - **Built on 2026-11-15** on `feat/workspace-redundancy`, rebased on `main` after PRs 66, 67 and 69 merged. The automated checks pass. It has not been run in Figma Desktop: see [Verification](#verification) and `specs/verification.md`.
 - **The wording marked "proposed" below is what was built.** Each item is still marked, so it can be changed in one place.
-- **Reviewed by Jason on 2026-11-19.** He approved three strings: the top bar's skip count, the skips-only header (`1 skipped`) and the `Property=value` subgroup labels. They are marked approved below. He asked for new wording for three more: the empty details pane with skips, the skip notice, and the `Fixed on canvas` row badge. Those are marked "rework requested" and stay as built until he picks from the options put to him. The other proposed items were not part of that review and are still open.
+- **Reviewed by Jason on 2026-11-19.** He approved three strings: the top bar's skip count, the skips-only header (`1 skipped`) and the `Property=value` subgroup labels. They are marked approved below. He asked for new wording for three more: the empty details pane with skips, the skip notice, and the `Fixed on canvas` row badge. He picked the new wording for all three on 2026-11-23, and it is built: see D3, D9 and [Cases spelled out](#cases-spelled-out). The other proposed items were not part of that review and are still open.
 - **Where the build differs from this plan:**
   - Rows carry no property chips anywhere. Every component set with more than one bulk swap set is now sub-grouped, so the chips had nothing left to say and their code was removed.
   - Every row shows its layer name. Jason reversed the "number alone" rule after seeing it: see [Left pane](#left-pane).
   - The skip notice carries no check icon. A check says something was done, and a skip did nothing to the file.
   - The repaired panel's own "Repaired" heading is gone: the toolbar's tag already says it.
-  - Skipping the last remaining occurrence closes the details pane to the "Nothing else to repair" message, with the Undo notice in it.
+  - Skipping the last remaining occurrence closes the details pane to the "Skipped occurrences are still broken" message, with the Undo notice in it.
   - The memory of "Mark not done" (`keepNotDoneById`) is removed. With no way to un-mark a fixed occurrence, nothing set it.
 - **An earlier draft by another agent** was built on the old `main` against the first version of the plan, and failed 31 of its own tests. It was not used. It is kept, uncommitted work and all, on the local branch `draft/workspace-redundancy-first-plan`.
 - **The first version and its wireframe** are in `~/.gemini/antigravity/brain/00dbd77a-bec7-472c-a32b-fbaf1d7ad692/` (`workspace-redesign-plan.md`, `wireframe.png`, `interface-craft-critique.md`). The wireframe predates the review. Where it disagrees with this file, this file wins.
@@ -146,10 +146,12 @@ Rescan becomes the primary button only when nothing remains and nothing is skipp
 - While something remains, the header shows only the number remaining, even if some rows are skipped. The skipped rows carry their own badge. (Proposed rule, confirm with Jason.)
 - A subgroup's number always equals the N in `Swap all N` for that bulk swap set.
 
-**Empty details pane.** When nothing remains but some occurrences are skipped, the details pane must not say everything is done. Built wording; rework requested by Jason on 2026-11-19, and unchanged until he picks new wording:
+**Empty details pane.** When nothing remains but some occurrences are skipped, the details pane must not say everything is done. Wording picked by Jason on 2026-11-23, replacing "Nothing else to repair" and a body that counted the skips:
 
-> **Nothing else to repair**
-> 3 occurrences are skipped and still broken. Open one to repair it, or Rescan to check the file again.
+> **Skipped occurrences are still broken**
+> Click one in the list to repair it, or Rescan to check the file again.
+
+The text is the same for one skip and for many. The count stays in the top bar and the headers.
 
 ### D4. Suggestions that are only a hint — **Stay unselected, with a prompt**
 
@@ -183,7 +185,7 @@ The three-line note under the list is deleted. Rescan gets the tooltip `Re-check
 
 ### D9. Words — **`Fixed on canvas`**
 
-- An occurrence a re-check finds healthy, without a plugin swap, gets a check icon and the badge `Fixed on canvas`. Not `Resolved`. (Jason asked on 2026-11-19 for different wording for the row badge, which may be too long for the list; unchanged until he picks.)
+- An occurrence a re-check finds healthy, without a plugin swap, gets a check icon and is called `Fixed on canvas`. Not `Resolved`. The row badge is the short form `Fixed`, picked by Jason on 2026-11-23 because the full label is too long for the list; the badge's tooltip, the row's spoken name and the toolbar tag keep `Fixed on canvas`.
 - `Resolved occurrence` keeps its meaning in `CONTEXT.md`. A repaired occurrence and one fixed on canvas are both resolved.
 - `CONTEXT.md` gains Skipped and Remaining. See [Documentation updates](#documentation-updates).
 
@@ -225,7 +227,7 @@ The first version left these open. Each answer is a proposal: confirm with Jason
 - **Canceled scan, once work starts.** Before anything is handled: `Scan canceled. 7 missing variants found so far.` After: `Scan canceled. 7 missing variants found so far, 4 remaining.` With skips: `Scan canceled. 7 missing variants found so far, 3 remaining, 1 skipped.` The line keeps saying the scan was canceled.
 - **A bulk set with more than 40 rows inside a multi-set group.** No third level. A bulk-set subgroup is never split again. Its rows show their frame as the label when the frames differ.
 - **Where a shared place is written.** At the highest level every row shares. If every row in the component set is in one place, write it once under the set header. Otherwise, if every row in a subgroup is in one place, write it under that subgroup's header. Otherwise each row shows its own place.
-- **Undoing an accidental Skip.** Skip moves on, so the skipped row is no longer selected. After a skip, the footer's left slot shows the notice `Skipped occurrence 2.` with an `Undo` text button that unskips it and returns to it. (Rework of the notice's wording requested by Jason on 2026-11-19; unchanged until he picks.) Clicking the skipped row and pressing `Unskip` also works.
+- **Undoing an accidental Skip.** Skip moves on, so the skipped row is no longer selected. After a skip, the footer's left slot shows the notice `Skipped row 2.` (wording picked by Jason on 2026-11-23; the number is the row's) with an `Undo` text button that unskips it and returns to it. Clicking the skipped row and pressing `Unskip` also works.
 - **Held Space.** Ignore key repeat for `Space`, so holding it skips one occurrence, not the queue.
 - **Space on a row reached by keyboard.** It skips or unskips that row and leaves the current occurrence where it is. That holds when the row is the current occurrence's own: Space there skips it in place, so a second press takes it back. Only the toolbar's `Skip`, and Space with no row focused, move on.
 - **Space or `Skip` on a skipped occurrence.** It unskips and stays put.
@@ -267,7 +269,7 @@ End-to-end tests in `tests/e2e.test.js` carry most of this:
 - Counts: top bar and headers in each state in D3, including skipped-only and none remaining.
 - Rescan is primary only when nothing remains and nothing is skipped.
 - `Skip` advances; `Unskip` on a skipped row; a skipped row survives Rescan with no `Still detected`.
-- An occurrence fixed by hand reads `Fixed on canvas` after it is visited.
+- An occurrence fixed by hand reads `Fixed` on its row and `Fixed on canvas` in the toolbar after it is visited.
 - A hint-only suggestion: nothing selected, no yellow note, `Choose a replacement` in the footer, swap buttons disabled.
 - The yellow note still shows for ambiguous, best-guess, not-in-set and nothing-to-suggest occurrences.
 - Arming `Swap all N` shows the target in the footer; `Cancel` clears it.
@@ -292,7 +294,7 @@ Provide before and after screenshots of the workspace for the pull request.
 
 The headless run cannot cover these. Check them in Figma Desktop and record the result in `specs/verification.md`:
 
-- **Dark theme:** the selected row tint, the `Missing value` tag, the `Fixed on canvas` and `Skipped` badges, and the yellow note.
+- **Dark theme:** the selected row tint, the `Missing value` tag, the `Fixed` and `Skipped` badges, the `Fixed on canvas` tag, and the yellow note.
 - **520px minimum width:** the one-line toolbar and the one-row footer, including a long notice and the stacked layout under 540px.
 - **Multi-set scrolling:** two or more component sets with `Collapse all`, the reveal button with the row scrolled out of view, and a set above 40 rows.
 - **Armed and running states:** `Cancel` + `Confirm swap of N` with the target line, and `Applying k of N…`.
@@ -309,7 +311,7 @@ Line numbers are for `specs/requirements.md` on this branch today. They will shi
 | 114 | Raw orphan name stays available in details | Tooltip on the Missing variant row, shown in place when values cannot be parsed |
 | 121 | Each group and subgroup shows its count and done progress | The number remaining, a check, or `N skipped`; no count on a single set's header |
 | 127 | Queue position, or a check mark when done or repaired | Numbers follow displayed order; a check for repaired or fixed on canvas; skipped rows keep their number |
-| 129 | `Repaired` or `Still detected` badge | `Repaired`, `Fixed on canvas` or `Skipped`; `Still detected` is gone |
+| 129 | `Repaired` or `Still detected` badge | `Repaired`, `Fixed` (tooltip `Fixed on canvas`) or `Skipped`; `Still detected` is gone |
 | 132 | Breadcrumb on the location tooltip, collapsible raw orphan name | Sub-path in the toolbar, full trail and raw name as tooltips |
 | 150 | A scan-snapshot note under the list | Removed; Rescan carries a tooltip |
 | 151 | Sticky details header with name, tag, `k of N`, Previous, Next, `Go to layer`; footer with `Mark done` | One toolbar line with the reveal button, sub-path, status tag, `Skip`, Previous, Next; one-row footer |
@@ -343,7 +345,6 @@ Add the automated results and the Figma Desktop checks listed under Verification
 
 ## Open follow-ups
 
-- Jason to pick new wording for the three strings marked "rework requested": the empty pane with skips (D3), the skip notice ([Cases spelled out](#cases-spelled-out)) and the `Fixed on canvas` row badge (D9).
 - Confirm the items still marked "proposed". They are collected in D3, D6, D10, the technical corrections, [Cases spelled out](#cases-spelled-out) and the `CONTEXT.md` wording.
 - Component sets that share a name are drawn as one group today, because grouping is by name. Subgroups are keyed by bulk swap signature, so their rows never merge, but two such sets can still produce the same label. Out of scope here.
-- `Fixed on canvas` is long for a row badge in a narrow list. At the default 800px width it only just fits the 240px list, and on the selected row it pushes the target cue out of view. Rework requested; see D9.
+- The three strings Jason picked on 2026-11-23 (the empty pane with skips, `Skipped row N.` and the `Fixed` row badge) have not been seen in Figma Desktop.
