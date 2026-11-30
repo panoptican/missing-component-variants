@@ -556,3 +556,17 @@ Found while checking:
 Not verified:
 
 - **Not run in Figma Desktop.** The line's wrap at the 520px minimum width and its colour in the dark theme were not seen.
+
+## 2026-11-30 nested-instances explanation, second sentence revised
+
+Jason picked new wording on 2026-11-23, because Rescan does not scan a newly selected nested instance (see the finding above). The line now reads: "These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options." `code.js` is unchanged.
+
+Automated checks:
+
+- A new end-to-end test follows the line step by step in the `nested` scenario: a Current page scan lists nothing, then selecting the nested instance, pressing Scan options, choosing Selection and starting a scan lists it.
+- `npm test`, `node --check code.js` and `git diff --check` passed, headless Chrome included.
+- `SCREENSHOTS=qa/after-309-rev node --test --test-name-pattern="excluded footer leaves out" tests/e2e.test.js` wrote `excluded-footer.png`, which was looked at: at the default 800px width the line wraps to four lines in the 240px list, in the caption grey.
+
+Not verified:
+
+- **Not run in Figma Desktop.** The line's wrap at the 520px minimum width and its colour in the dark theme were not seen.
