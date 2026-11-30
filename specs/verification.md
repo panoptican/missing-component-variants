@@ -529,6 +529,13 @@ Automated checks:
 - `SCREENSHOTS=qa/e2e node --test tests/e2e.test.js` wrote a screenshot per test. The redesign's own are `interleaved-sets`, `interleaved-sets-armed`, `interleaved-sets-skipped`, `identical-occurrences`, `bulk-set-subgroups`, `skipped-occurrence`, `fixed-on-canvas`, `toolbar-sub-path` and `missing-value-no-note`. They were looked at; the skip notice lost its check icon as a result.
 - New scenarios in `tests/harness/scenarios.js`: `interleavedSets` (the plan's seven-occurrence example) and `nestedFrames`.
 
+Wording Jason picked on 2026-11-23, applied on 2026-11-30:
+
+- The empty details pane with skips reads "Skipped occurrences are still broken" with "Click one in the list to repair it, or Rescan to check the file again." The skip notice reads `Skipped row 7.` The row badge for an occurrence fixed on canvas reads `Fixed`, with `Fixed on canvas` as the badge's tooltip; the toolbar tag and the row's spoken name still say `Fixed on canvas`.
+- `npm test` passed with 205 tests, 0 failures, and 0 skipped tests, headless Chrome included. `node --check code.js` and `git diff --check` passed.
+- `SCREENSHOTS=qa/after-361 node --test --test-name-pattern="going to an occurrence that was fixed by hand|interleaved|skip" tests/e2e.test.js` wrote `interleaved-sets-skipped.png` and `fixed-on-canvas.png`, which were looked at beside the same shots from before the change. With `Fixed`, the selected row's target icon is in view again at the default 800px width.
+- Not seen in Figma Desktop, and the badge's tooltip is asserted as an attribute, not seen on screen.
+
 Not verified:
 
 - **Not run in Figma Desktop.** Everything above ran against the fake Figma document in headless Chrome.

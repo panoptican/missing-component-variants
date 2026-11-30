@@ -1130,7 +1130,7 @@ e2e("leaving an occurrence that was fixed by hand marks it Fixed on canvas", asy
 
   await nextAndWaitForCheck(page);
   assert.equal(await rowStatus(page, "CTA"), "fixed");
-  assert.deepEqual(await rowBadges(page, "CTA"), ["Fixed on canvas"]);
+  assert.deepEqual(await rowBadges(page, "CTA"), ["Fixed"]);
   assert.equal(await statusText(page), "5 of 6 remaining");
 });
 
@@ -1164,7 +1164,7 @@ e2e("a skipped occurrence that was then fixed by hand becomes Fixed on canvas wh
   await clickRow(page, "CTA");
   await page.waitFor(() => Boolean(document.querySelector('.result-row[data-layer-name="CTA"][data-status="fixed"]')), { label: "CTA to read as fixed" });
 
-  assert.deepEqual(await rowBadges(page, "CTA"), ["Fixed on canvas"]);
+  assert.deepEqual(await rowBadges(page, "CTA"), ["Fixed"]);
   assert.equal(await activeStatus(page), "Fixed on canvas");
   assert.equal(await page.ui(() => Boolean(document.getElementById("skip"))), false, "an occurrence that is fixed has nothing left to skip");
   assert.equal(await statusText(page), "5 of 6 remaining");
@@ -1414,7 +1414,7 @@ e2e("scan progress and queue changes are announced to screen readers", async () 
 
   await page.click("#skip");
   await waitForActive(page, "CTA");
-  assert.equal(await announced(page), "Skipped occurrence 2.");
+  assert.equal(await announced(page), "Skipped row 2.");
 
   // Every row has a name for a screen reader, and it starts with the row's
   // number, which is what tells rows with the same layer name apart.
@@ -2395,13 +2395,13 @@ e2e("interleaved bulk swap sets are gathered into subgroups, and the queue follo
   await page.waitFor(() => Boolean(document.querySelector(".details-empty")), { label: "nothing left to open" });
   assert.deepEqual(await headerLabels(page, ".subgroup-header"), ["sm ✓", "md 4 skipped"]);
   assert.equal(await statusText(page), "0 of 7 remaining, 4 skipped");
-  assert.equal(await page.text(".details-empty h2"), "Nothing else to repair");
-  assert.equal(await page.text(".details-empty p"), "4 occurrences are skipped and still broken. Open one to repair it, or Rescan to check the file again.");
+  assert.equal(await page.text(".details-empty h2"), "Skipped occurrences are still broken");
+  assert.equal(await page.text(".details-empty p"), "Click one in the list to repair it, or Rescan to check the file again.");
   assert.equal(await page.ui(() => document.getElementById("rescan").classList.contains("primary")), false, "skips alone do not hand over to Rescan");
   await screenshot(page, "interleaved-sets-skipped");
 
   // The last skip can still be taken back from its notice.
-  assert.equal(await noticeText(page), "Skipped occurrence 7.Undo");
+  assert.equal(await noticeText(page), "Skipped row 7.Undo");
   await page.click("#notice-undo");
   await page.waitFor(() => document.getElementById("reveal-active") && document.getElementById("reveal-active").textContent.trim() === "7");
   assert.deepEqual(await headerLabels(page, ".subgroup-header"), ["sm ✓", "md 1"]);
@@ -2831,7 +2831,10 @@ e2e("going to an occurrence that was fixed by hand marks it Fixed on canvas", as
   await clickRow(page, "CTA");
   await waitForChecks(page);
   assert.equal(await rowStatus(page, "CTA"), "fixed");
-  assert.deepEqual(await rowBadges(page, "CTA"), ["Fixed on canvas"]);
+  // The list is narrow, so the row badge is the short form. Its tooltip
+  // and the toolbar tag say it in full.
+  assert.deepEqual(await rowBadges(page, "CTA"), ["Fixed"]);
+  assert.equal(await page.ui(() => document.querySelector('.result-row[data-layer-name="CTA"] .badge').title), "Fixed on canvas");
   assert.equal(await activeStatus(page), "Fixed on canvas");
   assert.equal(await groupProgress(page, "CTA"), "✓", "nothing remains under CTA");
   assert.equal(await announced(page), "CTA was fixed on the canvas.");
@@ -2875,7 +2878,7 @@ e2e("a swap is refused when the occurrence was already fixed by hand", async () 
   assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "the hand fix was not overwritten");
   assert.equal(await noticeText(page), "Badge is no longer a missing variant, so it was not swapped.");
   assert.equal(await rowStatus(page, "Badge"), "fixed");
-  assert.deepEqual(await rowBadges(page, "Badge"), ["Fixed on canvas"]);
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Fixed"]);
   assert.equal(await page.ui(() => Boolean(document.getElementById("cancel-swap"))), false);
 });
 
@@ -2963,7 +2966,7 @@ e2e("a skip kept across a rescan gives way to Fixed on canvas once the layer is 
   await fixByHand(page, "CTA", "CTA");
   await clickRow(page, "CTA");
   await page.waitFor(() => Boolean(document.querySelector('.result-row[data-layer-name="CTA"][data-status="fixed"]')), { label: "CTA to read as fixed" });
-  assert.deepEqual(await rowBadges(page, "CTA"), ["Fixed on canvas"]);
+  assert.deepEqual(await rowBadges(page, "CTA"), ["Fixed"]);
 });
 
 // #40, found in review
@@ -3051,7 +3054,7 @@ e2e("a skipped occurrence reads Fixed on canvas when its swap is refused because
 
   assert.equal(await page.host(() => window.figma.__harness.swaps().length), 0, "the hand fix was not overwritten");
   assert.equal(await rowStatus(page, "Badge"), "fixed");
-  assert.deepEqual(await rowBadges(page, "Badge"), ["Fixed on canvas"]);
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Fixed"]);
 });
 
 // #61
@@ -3218,7 +3221,7 @@ e2e("bulk swap continues past hand-fixed refusals and missing nodes, leaving fai
 
   assert.equal(await noticeText(page), "1 swapped, 1 already healthy (skipped), 1 failed. Check the highlighted occurrence.");
   assert.equal(await rowStatus(page, "Cell 1"), "fixed");
-  assert.deepEqual(await rowBadges(page, "Cell 1"), ["Fixed on canvas"]);
+  assert.deepEqual(await rowBadges(page, "Cell 1"), ["Fixed"]);
   assert.equal(await isRowDone(page, "Cell 2"), false);
   assert.deepEqual(await rowBadges(page, "Cell 3"), ["Repaired"]);
 });
