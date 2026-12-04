@@ -7,7 +7,7 @@ The plugin is built for design-system cleanup work. It scans a selection, the cu
 ## What it does
 
 - Finds high-confidence missing variant occurrences.
-- Excludes missing main components from the repair queue.
+- Excludes missing main components from the repair queue, and lists them, with instances it cannot classify, in a footer under the queue. Each one opens a read-only card and can be revealed in Figma, to fix by hand.
 - Shows grouped results with page and parent context, sub-grouped by bulk swap set when a component set holds more than one, so `Swap all N` points at N rows that sit together.
 - Provides a queue workflow with skip, next/previous navigation, rescan (including automatic rescanning when switching pages during a `Current page` scan), keyboard shortcuts, and Figma viewport navigation.
 - Suggests the closest valid sibling variant using simple property matching, and renders an offline visual preview of the selected replacement variant below the comparison table.
@@ -52,7 +52,7 @@ To click through the panel in a browser without Figma, serve the repo root and o
 python3 -m http.server 8123
 ```
 
-Then open `http://localhost:8123/tests/harness/index.html?scenario=basic`. Other scenarios are `bulkSets`, `interleavedSets`, `large`, `manyPages`, `manyVariants`, `nestedFrames` and `slash`; add `&select=Card|Label` to start with layers selected.
+Then open `http://localhost:8123/tests/harness/index.html?scenario=basic`. Other scenarios are `bulkSets`, `excluded`, `interleavedSets`, `large`, `manyExcluded`, `manyPages`, `manyVariants`, `nestedFrames` and `slash`; add `&select=Card|Label` to start with layers selected.
 
 To save a screenshot of each end-to-end test's final state into the ignored `qa/` folder:
 

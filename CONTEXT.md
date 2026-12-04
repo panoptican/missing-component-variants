@@ -32,6 +32,10 @@ _Avoid_: Resolved (as a badge), done, marked done
 A missing variant occurrence the user set aside without repairing. It is still broken. Bulk swap, Next and Previous pass over it, and it is counted apart from what remains.
 _Avoid_: Done, marked done, resolved
 
+**Excluded instance**:
+An instance the scan looked at and could not put in the queue: its main component is missing, or it could not be classified. It is listed under the queue, read-only, to find and fix by hand. Healthy instances and nested instances are not excluded instances.
+_Avoid_: Diagnostic, skipped instance
+
 **Selected replacement variant**:
 The existing sibling variant that the user chooses as the repair target for one missing variant occurrence or one bulk swap set.
 _Avoid_: Suggested variant, closest match

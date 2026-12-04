@@ -564,6 +564,31 @@ Not verified:
 
 - **Not run in Figma Desktop.** The line's wrap at the 520px minimum width and its colour in the dark theme were not seen.
 
+## 2026-11-20 browse excluded instances (missing main components and unknowns)
+
+Rebuilt the May feature on the current panel, narrowed as Jason decided on 2026-11-19. The plan's status section in `specs/plan-browse-excluded-instances.md` says where the build differs from the May decisions.
+
+What changed:
+
+- **`code.js`.** Each diagnostic carries `componentName`: the set's name, or the component's own, for the component a broken instance last pointed at. An instance whose variant properties cannot be read now has its main component read once for that name. Healthy instances are classified as before, without the read.
+- **Excluded footer.** Each reason opens to its instances, grouped by `componentName` in name order, with "Unknown component" last. Reasons start closed; a reason with more than 40 instances opens with its groups closed. The footer keeps its scroll across redraws. The open reasons and groups, and the card, survive a rescan.
+- **Card.** Clicking an instance goes to it (select and zoom) and shows a read-only card in the details pane: layer name, page and path, reason, last known component, raw error in a closed disclosure, `Reveal in Figma`, `Close`. The active occurrence stays as it was underneath.
+- **Keyboard.** With the card open, `G` goes to the excluded instance and `Space` with nothing focused does nothing. `N`, `P` and a queue row close the card.
+- **Harness.** New scenarios `excluded` and `manyExcluded`; `instance.__setMissingMain()` lets a test mend a broken instance between scans.
+
+Automated checks:
+
+- `npm test` passed with 212 tests, 0 failures, and 0 skipped tests, headless Chrome included. New: two unit tests in `tests/panel-logic.test.js` (grouping and order; the page-and-path line), written before the code, and five end-to-end tests (the list and the card; keyboard with the card open; a late swap answer leaves the card and the canvas alone; rescan keeps then closes the card; a reason above 40 opens with its groups closed, and the footer keeps its scroll). The late-swap test was checked to fail without its fix. Two older end-to-end tests read the reason rows through the new markup.
+- The first build keyed groups with a NUL separator, which an HTML attribute turns into U+FFFD, so a group above 40 could not be opened. The end-to-end test caught it; keys are now JSON.
+- `node --check code.js` and `git diff --check` passed.
+- Screenshots looked at: `qa/after-90/excluded-card.png` (800 by 960) and `qa/after-90/excluded-card-520.png` (520 by 600, panes stacked, raw error open, no horizontal overflow).
+
+Not verified:
+
+- **Not run in Figma Desktop.** In particular, whether Figma lets the plugin read the main component of an instance whose component set has errors is assumed by the harness, not checked. If it cannot, those instances group under "Unknown component" and the card says "Unknown".
+- **Scan time on a large file** with many instances of a broken set, where each now costs one more read.
+- **Dark theme** and **real canvas selection and zoom**: the harness logs the selection and zoom calls; it does not show them.
+
 ## 2026-11-30 nested-instances explanation, second sentence revised
 
 Jason picked new wording on 2026-11-23, because Rescan does not scan a newly selected nested instance (see the finding above). The line now reads: "These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options." `code.js` is unchanged.

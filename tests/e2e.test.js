@@ -282,9 +282,8 @@ e2e("the excluded footer leaves out healthy instances and counts nested instance
   assert.equal(await page.text(".diagnostics-explainer"), NESTED_EXPLAINER);
 
   await page.click("#show-diagnostics");
-  await page.waitFor(() => Boolean(document.querySelector(".diagnostics-table")));
-  const rows = await page.ui(() => Array.from(document.querySelectorAll(".diagnostics-row")).map((row) => Array.from(row.children).map((cell) => cell.textContent.trim())));
-  assert.deepEqual(rows, [["Main component is missing. Only missing variants can be repaired here.", "1"]]);
+  await page.waitFor(() => Boolean(document.querySelector(".excluded-reasons")));
+  assert.deepEqual(await excludedReasons(page), [["Main component is missing. Only missing variants can be repaired here.", "1"]]);
   await screenshot(page, "excluded-footer");
 });
 
@@ -296,11 +295,218 @@ e2e("a healthy library instance with a slash in its name is not reported as unkn
   // Only "Lost icon" is left: "Contact form" comes from a library and is healthy.
   assert.equal(await page.text(".diagnostics-header span"), "1 excluded or unknown instance");
   await page.click("#show-diagnostics");
-  await page.waitFor(() => Boolean(document.querySelector(".diagnostics-table")));
+  await page.waitFor(() => Boolean(document.querySelector(".excluded-reasons")));
   assert.deepEqual(
-    await page.ui(() => Array.from(document.querySelectorAll(".diagnostics-row span:first-child")).map((cell) => cell.textContent.trim())),
+    (await excludedReasons(page)).map(([reason]) => reason),
     ["Main component is missing. Only missing variants can be repaired here."]
   );
+});
+
+// The excluded footer's reasons, as [reason, count], once it is open.
+function excludedReasons(page) {
+  return page.ui(() => Array.from(document.querySelectorAll(".excluded-reason-header")).map((header) => [
+    header.querySelector(".excluded-reason-text").textContent.trim(),
+    header.querySelector(".progress").textContent.trim()
+  ]));
+}
+
+// Under each open reason, its groups as [component, count, layers listed].
+function excludedGroups(page) {
+  return page.ui(() => Array.from(document.querySelectorAll(".excluded-group")).map((group) => [
+    group.querySelector(".subgroup-title").textContent.trim(),
+    group.querySelector(".progress").textContent.trim(),
+    Array.from(group.querySelectorAll(".excluded-row")).map((row) => row.dataset.layerName)
+  ]));
+}
+
+async function openExcludedReason(page, reason) {
+  await page.click(`[data-excluded-reason="${reason}"]`);
+  await page.waitFor((text) => document.querySelector(`[data-excluded-reason="${text}"]`).getAttribute("aria-expanded") === "true", { args: [reason], label: `the "${reason}" reason to open` });
+}
+
+// Clicks an excluded instance's row and waits for its card and its Go to.
+async function openExcludedCard(page, name) {
+  await page.click(`.excluded-row[data-layer-name="${name}"]`);
+  await page.waitFor((layerName) => {
+    const card = document.querySelector(".excluded-card .excluded-name");
+    return Boolean(card) && card.textContent.trim() === layerName;
+  }, { args: [name], label: `the card for "${name}"` });
+  await waitForGoTo(page, name);
+}
+
+// The card's facts, as [label, value] pairs.
+function excludedFacts(page) {
+  return page.ui(() => {
+    const terms = Array.from(document.querySelectorAll(".excluded-facts dt"));
+    return terms.map((term) => [term.textContent.trim(), term.nextElementSibling.textContent.trim()]);
+  });
+}
+
+const MISSING_MAIN = "Main component is missing. Only missing variants can be repaired here.";
+const NO_SET = "No component set with a matching name is in this file.";
+
+// #90
+e2e("each excluded reason opens to its instances by component, and an instance opens a read-only card", async () => {
+  const page = await openPanel("excluded");
+  await scan(page);
+  assert.deepEqual(await rowNames(page), ["Badge", "CTA"]);
+
+  // Healthy badge is not excluded. The reasons start closed.
+  assert.equal(await page.text(".diagnostics-header span"), "6 excluded or unknown instances");
+  await page.click("#show-diagnostics");
+  await page.waitFor(() => Boolean(document.querySelector(".excluded-reasons")));
+  assert.deepEqual(await excludedReasons(page), [[MISSING_MAIN, "3"], [NO_SET, "3"]]);
+  assert.equal(await page.ui(() => document.querySelectorAll(".excluded-row").length), 0);
+
+  // Grouped by the component each last pointed at, in name order; one whose
+  // component could not be read comes last. A place every row in a group
+  // shares is written once.
+  await openExcludedReason(page, MISSING_MAIN);
+  assert.deepEqual(await excludedGroups(page), [["Icon", "2", ["Back", "Dismiss"]], ["Unknown component", "1", ["Lost icon"]]]);
+  assert.equal(await page.text(".excluded-group .excluded-context"), "WIP / Toolbar");
+
+  await openExcludedCard(page, "Back");
+  assert.equal(await page.host(() => window.figma.__harness.log.some((entry) => entry.type === "zoom")), true, "Figma zoomed to it");
+  assert.equal(await page.text(".details .details-path"), "Excluded instance");
+  assert.deepEqual(await excludedFacts(page), [
+    ["Page and path", "WIP / Toolbar"],
+    ["Reason", MISSING_MAIN],
+    ["Last known component", "Icon"]
+  ]);
+  // The raw error is there, folded away.
+  assert.equal(await page.ui(() => document.querySelector(".excluded-error").open), false);
+  assert.equal(await page.text(".excluded-error summary"), "Raw error");
+  assert.equal(await page.text(".excluded-error code"), "Component set for node has existing errors");
+  // Read-only: nothing to swap, skip or step through.
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".details #repair, .details #repair-bulk, .details #skip, .details #nav-next, .details [data-variant-id]"))), false);
+  // Its row is the one on show; the queue's active row is not.
+  assert.equal(await page.ui(() => document.querySelector(".excluded-row.selected").dataset.layerName), "Back");
+  assert.equal(await page.ui(() => Boolean(document.querySelector("#results .result-row.selected"))), false);
+  await screenshot(page, "excluded-card");
+
+  // Reveal in Figma goes to it again after the user has moved on.
+  await selectOnCanvas(page, ["Toolbar"]);
+  await page.click("#excluded-reveal");
+  await waitForGoTo(page, "Back");
+
+  await openExcludedCard(page, "Lost icon");
+  assert.deepEqual((await excludedFacts(page))[2], ["Last known component", "Unknown"]);
+
+  // A deleted variant of a set this file does not have: its component is
+  // the orphan, and there is no error to show.
+  await openExcludedReason(page, NO_SET);
+  assert.deepEqual((await excludedGroups(page)).slice(2), [["Avatar/lg/Round", "2", ["Avatar", "Avatar small"]], ["Chip/sm", "1", ["Chip"]]]);
+  await openExcludedCard(page, "Chip");
+  assert.deepEqual(await excludedFacts(page), [
+    ["Page and path", "WIP / Profile"],
+    ["Reason", NO_SET],
+    ["Last known component", "Chip/sm"]
+  ]);
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".excluded-error"))), false);
+
+  // Close puts the active occurrence back.
+  await page.click("#excluded-close");
+  await waitForActive(page, "Badge");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".excluded-card"))), false);
+});
+
+// #90
+e2e("with a card open, Space skips nothing unseen, G goes to the excluded layer, and N or a queue row closes the card", async () => {
+  const page = await openPanel("excluded");
+  await scan(page);
+  await page.click("#show-diagnostics");
+  await openExcludedReason(page, MISSING_MAIN);
+  await openExcludedCard(page, "Dismiss");
+
+  await page.focusPanel();
+  await page.key("Space");
+  assert.equal(await statusText(page), "2 missing variants", "Space did not skip the occurrence behind the card");
+
+  await selectOnCanvas(page, ["Toolbar"]);
+  await page.focusPanel();
+  await page.key("g");
+  await waitForGoTo(page, "Dismiss");
+  assert.equal(await page.text(".excluded-card .excluded-name"), "Dismiss", "the card is still open");
+
+  // N moves on through the queue from the occurrence behind the card.
+  await page.focusPanel();
+  await page.key("n");
+  await waitForActive(page, "CTA");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".excluded-card"))), false);
+
+  await openExcludedCard(page, "Back");
+  await clickRow(page, "Badge");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".excluded-card"))), false);
+});
+
+// #90, like "a swap answer that arrives after the user moved on": opening a
+// card is moving on.
+e2e("a swap that answers after an excluded instance's card was opened leaves the card and the canvas alone", async () => {
+  const page = await openPanel("excluded");
+  await scan(page);
+  assert.equal(await activeName(page), "Badge");
+  await waitForGoToIdle(page);
+  await page.host(() => window.figma.__harness.holdLookupsOf("Badge"));
+  await page.click("#repair");
+  await page.waitFor(() => window.figma.__harness.received("repair-occurrence").length === 1, { inHost: true });
+
+  await page.click("#show-diagnostics");
+  await openExcludedReason(page, MISSING_MAIN);
+  await openExcludedCard(page, "Back");
+
+  await page.host(() => window.figma.__harness.releaseLookups());
+  await page.waitFor(() => window.figma.__harness.posted("repair-result").length === 1, { inHost: true });
+  await sleep(100);
+
+  assert.equal(await page.text(".excluded-card .excluded-name"), "Back", "the card is still open");
+  assert.deepEqual(await page.host(() => window.figma.__harness.selectionNames()), ["Back"], "the canvas did not move to the next occurrence");
+  assert.deepEqual(await rowBadges(page, "Badge"), ["Repaired"], "the answer still marked the occurrence repaired");
+});
+
+// #90
+e2e("a rescan keeps the excluded list open and its card up, and closes the card once its instance is fixed", async () => {
+  const page = await openPanel("excluded");
+  await scan(page);
+  await page.click("#show-diagnostics");
+  await openExcludedReason(page, MISSING_MAIN);
+  await openExcludedCard(page, "Back");
+
+  await page.click("#rescan");
+  await waitForWorkspace(page);
+  await page.waitFor(() => Boolean(document.querySelector(".excluded-card")), { label: "the card after the rescan" });
+  assert.equal(await page.text(".excluded-card .excluded-name"), "Back");
+  assert.deepEqual(await excludedGroups(page), [["Icon", "2", ["Back", "Dismiss"]], ["Unknown component", "1", ["Lost icon"]]]);
+
+  // Fixed on the canvas: its component set no longer has errors.
+  await page.host(() => {
+    window.figma.__harness.layer("Back").__setMissingMain(false);
+  });
+  await page.click("#rescan");
+  await waitForWorkspace(page);
+  await waitForActive(page, "Badge");
+  assert.equal(await page.ui(() => Boolean(document.querySelector(".excluded-card"))), false);
+  assert.equal(await page.text(".diagnostics-header span"), "5 excluded or unknown instances");
+  assert.deepEqual(await excludedGroups(page), [["Icon", "1", ["Dismiss"]], ["Unknown component", "1", ["Lost icon"]]]);
+});
+
+// #90
+e2e("a reason with more than 40 instances opens with its groups closed", async () => {
+  const page = await openPanel("manyExcluded");
+  await scan(page);
+  await page.click("#show-diagnostics");
+  await openExcludedReason(page, MISSING_MAIN);
+  assert.deepEqual(await excludedGroups(page), [["Icon", "30", []], ["Unknown component", "15", []]]);
+
+  await page.click('.excluded-group-header');
+  await page.waitFor(() => document.querySelectorAll(".excluded-row").length === 30, { label: "the Icon group to open" });
+  // Opening a card keeps the list where it was scrolled.
+  await page.ui(() => {
+    document.getElementById("diagnostics-footer").scrollTop = 200;
+  });
+  const scrolled = await page.ui(() => Math.round(document.getElementById("diagnostics-footer").scrollTop));
+  assert.ok(scrolled > 0, "the excluded list scrolls");
+  await openExcludedCard(page, "Icon 12");
+  assert.equal(await page.ui(() => Math.round(document.getElementById("diagnostics-footer").scrollTop)), scrolled);
 });
 
 // #31, from review: when two sets could explain an orphan name, the one whose
