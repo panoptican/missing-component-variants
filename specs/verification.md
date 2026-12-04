@@ -545,3 +545,35 @@ Not verified:
 - **The raw-name fallback.** No test scenario produces an occurrence whose values cannot be read, so the row that shows the raw name as text has no end-to-end coverage. The tooltip is covered.
 - **Tooltips.** `title` tooltips (Rescan, the reveal button, the subgroup signature, the sub-path trail, `Go to layer (G)`) are asserted as attributes, not seen on screen.
 - **The proposed wording** in the plan is built as written and has not been confirmed by Jason.
+
+## 2026-11-20 nested-instances explanation
+
+Under "N nested instances not scanned" the excluded footer now shows the line Jason chose on 2026-11-19: "These sit inside other instances, which the scan doesn't open. To check one, select it and rescan." It shows whenever the count does, in the footer's caption style. `code.js` is unchanged.
+
+Automated checks:
+
+- `npm test` passed with 205 tests, 0 failures, and 0 skipped tests, headless Chrome included. Two end-to-end tests now check the line: it shows under the count in the `basic` and `nested` scenarios, and is gone when a directly selected nested instance leaves nothing skipped.
+- `node --check code.js` and `git diff --check` passed.
+- `SCREENSHOTS=qa/after-309 node --test --test-name-pattern="excluded footer leaves out" tests/e2e.test.js` wrote `excluded-footer.png`, which was looked at.
+
+Found while checking:
+
+- **Rescan does not scan a newly selected nested instance.** Rescan repeats the scan before it: the page, or the layers originally selected (`getScanRoots` in `code.js`). In the harness, selecting the nested instance and pressing Rescan left it unscanned after both a Current page and a Selection scan. Checking one takes Scan options, then Selection, then Start scan. The line is built as worded; this is flagged for Jason.
+
+Not verified:
+
+- **Not run in Figma Desktop.** The line's wrap at the 520px minimum width and its colour in the dark theme were not seen.
+
+## 2026-11-30 nested-instances explanation, second sentence revised
+
+Jason picked new wording on 2026-11-23, because Rescan does not scan a newly selected nested instance (see the finding above). The line now reads: "These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options." `code.js` is unchanged.
+
+Automated checks:
+
+- A new end-to-end test follows the line step by step in the `nested` scenario: a Current page scan lists nothing, then selecting the nested instance, pressing Scan options, choosing Selection and starting a scan lists it.
+- `npm test`, `node --check code.js` and `git diff --check` passed, headless Chrome included.
+- `SCREENSHOTS=qa/after-309-rev node --test --test-name-pattern="excluded footer leaves out" tests/e2e.test.js` wrote `excluded-footer.png`, which was looked at: at the default 800px width the line wraps to four lines in the 240px list, in the caption grey.
+
+Not verified:
+
+- **Not run in Figma Desktop.** The line's wrap at the 520px minimum width and its colour in the dark theme were not seen.

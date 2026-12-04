@@ -72,7 +72,7 @@ For Selection scope, scanning should include all descendants inside selected fra
 
 The scanner should not descend into ordinary component instances. If broken instances exist inside an instance, the plugin should not surface them from that instance. The user should select or inspect the actual main component source instead.
 
-The excluded-instances footer under the queue shows how many nested instances were skipped on its own count line, alongside a collapsible summary of other excluded or unknown instances.
+The excluded-instances footer under the queue shows how many nested instances were skipped on its own count line, alongside a collapsible summary of other excluded or unknown instances. Under the count, one line says why and how to check one: "These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options." An instance the user selects directly is scanned, even when it sits inside another instance.
 
 ## Detection requirements
 
@@ -333,3 +333,4 @@ Decided across May and November 2026:
   - Counts count down what remains. `Mark done` became `Skip`, which moves on, sits in the toolbar and is counted apart from repairs. `Done` and `Still detected` are gone; a hand fix reads `Fixed on canvas`.
   - The two-row details header became a one-line toolbar, and the three-line footer became one row.
   - Removed: the `Go to layer` button (`G`, or clicking the row again), the raw orphan name disclosure (now a tooltip and a fallback), the scan note under the list (now the Rescan tooltip), the overrides note, the swap summary, and the note above the candidates in the routine missing-value case.
+- **The nested count explains itself** (decided 2026-11-19, second sentence revised 2026-11-23). Under "N nested instances not scanned" the footer always shows "These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options." The first wording ended "select it and rescan", but Rescan repeats the scan before it and would not scan the newly selected instance. The first version's choice of a count line over a hover explanation stands: the explanation is plain text under the count, not a tooltip.

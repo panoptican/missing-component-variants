@@ -798,6 +798,13 @@
       text-wrap: pretty;
     }
 
+    /* The nested count and the line under it that explains it read as one
+       note, in the footer's caption style. */
+    .diagnostics-explainer {
+      margin: 0;
+      text-wrap: pretty;
+    }
+
     /* Details: one line of controls, the comparison, then the decision. The
        list owns what the occurrence is and where, so the line does not
        repeat it. */
@@ -3674,10 +3681,17 @@
             </div>
           `;
       // Nested instances are not excluded candidates; the scan never looks
-      // inside an instance. They get their own count.
+      // inside an instance. They get their own count, and a line that says
+      // why and how to check one: an instance selected directly is scanned
+      // (getScanCandidates in code.js).
       const nestedNote = nestedCount === 0
         ? ""
-        : `<div class="diagnostics-note">${formatCount(nestedCount)} nested instance${nestedCount === 1 ? "" : "s"} not scanned</div>`;
+        : `
+          <div class="diagnostics-nested">
+            <div class="diagnostics-note">${formatCount(nestedCount)} nested instance${nestedCount === 1 ? "" : "s"} not scanned</div>
+            <p class="diagnostics-explainer">These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options.</p>
+          </div>
+        `;
       return `
         <div class="diagnostics-footer">
           ${header}
