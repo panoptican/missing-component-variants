@@ -2986,7 +2986,15 @@
       // A skipped occurrence is still to do, so it keeps its number. Only one
       // that is repaired or fixed trades it for a check.
       const closed = status === "repaired" || status === "fixed";
-      const badge = status === "open" ? "" : `<span class="badge">${escapeHtml(PanelLogic.statusLabel(status))}</span>`;
+      // "Fixed on canvas" is too long for the list, so the row badge says
+      // "Fixed" and carries the full label as its tooltip. The toolbar tag
+      // and the row's spoken name keep the full label.
+      const fullLabel = PanelLogic.statusLabel(status);
+      const badge = status === "open"
+        ? ""
+        : status === "fixed"
+          ? `<span class="badge" title="${escapeHtml(fullLabel)}">Fixed</span>`
+          : `<span class="badge">${escapeHtml(fullLabel)}</span>`;
       return `
         <button class="result-row ${isActive ? "selected" : ""} ${status === "open" ? "" : "done"}" type="button" data-row-id="${escapeHtml(item.id)}" data-layer-name="${escapeHtml(item.name)}" data-status="${status}" aria-label="${escapeHtml(spoken)}"${isActive ? ` aria-current="true" title="Go to layer (G)"` : ""}${isBulkBusy ? " disabled" : ""}>
           <span class="row-index" aria-hidden="true">${closed ? iconCheck() : formatCount(position)}</span>
@@ -3005,9 +3013,11 @@
         // are still broken, so the pane must not read as finished.
         const listed = state.findings.length > 0;
         const skipped = queueCounts().skipped;
-        const heading = skipped > 0 ? "Nothing else to repair" : "Nothing left to repair";
+        // The top bar and the group headers already say how many are skipped,
+        // so this says only what skipped means and what to do next.
+        const heading = skipped > 0 ? "Skipped occurrences are still broken" : "Nothing left to repair";
         const body = skipped > 0
-          ? `${formatCount(skipped)} occurrence${skipped === 1 ? " is" : "s are"} skipped and still broken. Open one to repair it, or Rescan to check the file again.`
+          ? "Click one in the list to repair it, or Rescan to check the file again."
           : listed
             ? "Every occurrence listed is repaired or fixed. Rescan to check the file again."
             : "Rescan to check the file again, or go back to scan options to scan somewhere else.";
@@ -4239,7 +4249,7 @@
       // The skipped row is usually no longer the one on screen, so the way to
       // take the skip back travels with the message. Held through the Go to
       // above.
-      holdStatus(`Skipped occurrence ${position}.`, "info", { undoSkipId: id });
+      holdStatus(`Skipped row ${position}.`, "info", { undoSkipId: id });
     }
 
     // Takes back the skip the notice on screen is about, and returns to that
