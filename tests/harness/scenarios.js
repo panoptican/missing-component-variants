@@ -290,5 +290,51 @@
     }
   };
 
+  // Instances the scan cannot list, for browsing the excluded footer. Three
+  // instances of "Icon", a set whose errors stop its variants from being
+  // read, one on another page; one whose main component is gone; and
+  // deleted variants of sets this file does not have. Two missing variants
+  // keep the queue from being empty.
+  scenarios.excluded = function () {
+    const s = sets();
+    const icon = b.componentSet("Icon", [{ Glyph: "Arrow" }, { Glyph: "Close" }]);
+    const avatar = b.orphanVariant("Avatar/lg/Round");
+    const wip = b.page("WIP", [
+      b.frame("Toolbar", [
+        b.instance("Back", { main: icon.children[0], missingMain: true }),
+        b.instance("Dismiss", { main: icon.children[1], missingMain: true }),
+        b.instance("Lost icon", { missingMain: true })
+      ]),
+      b.frame("Profile", [
+        b.instance("Avatar", { main: avatar }),
+        b.instance("Avatar small", { main: avatar }),
+        b.instance("Chip", { main: b.orphanVariant("Chip/sm") }),
+        b.instance("Badge", { main: b.orphanVariant("Badge/sm/Pill") }),
+        b.instance("CTA", { main: b.orphanVariant("CTA/Ghost") }),
+        b.instance("Healthy badge", { main: s.badge.children[0] })
+      ])
+    ]);
+    const archive = b.page("Archive", [
+      b.frame("Old toolbar", [b.instance("Old back", { main: icon.children[0], missingMain: true })])
+    ]);
+    return [wip, archive, b.page("Components", [s.badge, s.tableCell, s.cta, icon])];
+  };
+
+  // More excluded instances under one reason than the list opens at once:
+  // 30 of "Icon" and 15 whose main component is gone.
+  scenarios.manyExcluded = function () {
+    const s = sets();
+    const icon = b.componentSet("Icon", [{ Glyph: "Arrow" }, { Glyph: "Close" }]);
+    const layers = [];
+    for (let index = 1; index <= 30; index += 1) {
+      layers.push(b.instance(`Icon ${index}`, { main: icon.children[0], missingMain: true }));
+    }
+    for (let index = 1; index <= 15; index += 1) {
+      layers.push(b.instance(`Lost ${index}`, { missingMain: true }));
+    }
+    layers.push(b.instance("Badge", { main: b.orphanVariant("Badge/sm/Pill") }));
+    return [b.page("WIP", [b.frame("Grid", layers)]), b.page("Components", [s.badge, s.tableCell, s.cta, icon])];
+  };
+
   window.FakeFigma.scenarios = scenarios;
 })();

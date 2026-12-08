@@ -785,16 +785,125 @@
       gap: var(--space-8);
     }
 
-    .diagnostics-table {
+    /* Each reason opens to the instances it covers, grouped by the
+       component they last pointed at. Headers and rows are list rows like
+       the queue's, set out a little into the footer's padding so their
+       text lines up with the headline above. */
+    .excluded-reasons,
+    .excluded-reason,
+    .excluded-group {
       display: grid;
-      gap: var(--space-4);
+      gap: 1px;
+      min-width: 0;
     }
 
-    .diagnostics-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: var(--space-8);
+    .excluded-reason-header,
+    .excluded-group-header,
+    .excluded-row {
+      width: calc(100% + var(--space-8));
+      height: auto;
+      min-height: var(--control-height);
+      margin: 0 calc(-1 * var(--space-4));
+      border-color: transparent;
+      justify-content: flex-start;
+      text-align: left;
+    }
+
+    .excluded-reason-header:focus-visible,
+    .excluded-group-header:focus-visible,
+    .excluded-row:focus-visible {
+      outline-offset: -2px;
+    }
+
+    /* A reason is a sentence, so it wraps; the caret and the count sit on
+       its first line. */
+    .excluded-reason-header {
+      align-items: flex-start;
+      padding: var(--space-4);
       color: var(--figma-color-text);
+      white-space: normal;
+    }
+
+    .excluded-reason-text {
+      flex: 1 1 auto;
+      min-width: 0;
+      text-wrap: pretty;
+    }
+
+    .excluded-group-header {
+      padding: 0 var(--space-4) 0 var(--space-20);
+      color: var(--figma-color-text);
+    }
+
+    /* Lines up with the row names below it, which are set out 4px. */
+    .excluded-context.group-context {
+      padding: 0 var(--space-4) var(--space-4) 36px;
+    }
+
+    .excluded-row.result-row {
+      padding: 0 var(--space-4) 0 40px;
+    }
+
+    /* The card for an excluded instance: what the scan found and where the
+       layer is. Read-only. */
+    .excluded-card {
+      gap: var(--space-12);
+    }
+
+    .excluded-name {
+      padding: 0 var(--space-8);
+      font-size: inherit;
+      font-weight: var(--font-weight-bold);
+      overflow-wrap: anywhere;
+    }
+
+    .excluded-facts {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: var(--space-8) var(--space-16);
+      margin: 0;
+      padding: 0 var(--space-8);
+    }
+
+    .excluded-facts dt {
+      color: var(--figma-color-text-secondary);
+    }
+
+    .excluded-facts dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+      text-wrap: pretty;
+    }
+
+    .excluded-error {
+      padding: 0 var(--space-8);
+    }
+
+    .excluded-error summary {
+      width: max-content;
+      color: var(--figma-color-text-secondary);
+      cursor: pointer;
+    }
+
+    .excluded-error summary:hover {
+      color: var(--figma-color-text);
+    }
+
+    .excluded-error code {
+      display: block;
+      margin-top: var(--space-4);
+      border-radius: var(--border-radius-6);
+      padding: var(--space-8);
+      background: var(--figma-color-bg-secondary);
+      font-family: var(--font-family-code);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    /* The nested count and the line under it that explains it read as one
+       note, in the footer's caption style. */
+    .diagnostics-explainer {
+      margin: 0;
       text-wrap: pretty;
     }
 
@@ -1530,22 +1639,71 @@
 
       // What the excluded footer reports: instances the scan looked at and
       // could not list. Healthy instances are not excluded, and missing
-      // variants are in the queue, so neither is counted.
+      // variants are in the queue, so neither is counted. What is left has a
+      // missing main component or is unknown.
+      //
+      // Each reason, most common first, holds its instances grouped by the
+      // component they last pointed at (`componentName` from code.js), so
+      // the user can go and look at them. Groups are in name order, with
+      // instances whose component could not be named (name null) last.
+      // Inside a group, page order and then document order, as in the queue.
       function summarizeExclusions(diagnostics) {
-        const reasonCounts = new Map();
+        const reasons = new Map();
         let count = 0;
         for (const diagnostic of diagnostics || []) {
           if (diagnostic.classification === "missing-variant" || diagnostic.classification === "healthy-or-nonvariant-instance") {
             continue;
           }
           const reason = diagnostic.reason || "Could not be classified.";
-          reasonCounts.set(reason, (reasonCounts.get(reason) || 0) + 1);
+          if (!reasons.has(reason)) {
+            reasons.set(reason, { reason, count: 0, byName: new Map() });
+          }
+          const entry = reasons.get(reason);
+          const name = diagnostic.componentName || null;
+          if (!entry.byName.has(name)) {
+            entry.byName.set(name, []);
+          }
+          entry.byName.get(name).push(diagnostic);
+          entry.count += 1;
           count += 1;
         }
+        const byPlace = (a, b) => (a.pageOrder - b.pageOrder) || (a.documentOrder - b.documentOrder);
+        const byName = (a, b) => {
+          if (a.name === null || b.name === null) {
+            return a.name === b.name ? 0 : a.name === null ? 1 : -1;
+          }
+          return a.name.localeCompare(b.name);
+        };
         return {
           count,
-          reasons: Array.from(reasonCounts.entries()).sort((a, b) => b[1] - a[1])
+          reasons: Array.from(reasons.values())
+            .sort((a, b) => b.count - a.count)
+            .map((entry) => ({
+              reason: entry.reason,
+              count: entry.count,
+              groups: Array.from(entry.byName.entries())
+                .map(([name, items]) => ({
+                  // A reason's text and a component's name can hold any
+                  // character. JSON keeps the two apart, and survives being
+                  // written into an HTML attribute and read back.
+                  key: JSON.stringify([entry.reason, name]),
+                  name,
+                  items: items.slice().sort(byPlace)
+                }))
+                .sort(byName)
+            }))
         };
+      }
+
+      // Where an excluded instance is: its page, then each layer down to the
+      // one that holds it. The instance's own name is said elsewhere.
+      function excludedPath(item) {
+        const crumbs = Array.isArray(item.breadcrumb) ? item.breadcrumb : [];
+        const pageIndex = crumbs.findIndex((part) => part.type === "PAGE" || part.id === item.pageId);
+        if (pageIndex === -1) {
+          return item.pageName || "";
+        }
+        return crumbs.slice(pageIndex, -1).map((part) => part.name).filter(Boolean).join(" / ");
       }
 
       // A set with more candidates than this folds its lower tier away. Up to
@@ -1851,6 +2009,7 @@
         chooseActiveAfterScan,
         countStatuses,
         displayOrder,
+        excludedPath,
         formatCount,
         groupFindings,
         headerCount,
@@ -1959,6 +2118,15 @@
       goToSeq: 0,
       statusHeldThroughGoTo: 0,
       diagnosticsExpanded: false,
+      // The excluded footer's reasons the user opened, by reason text, and
+      // the component groups inside them the user opened or closed, by key.
+      // Like the queue's groups they are kept across a rescan.
+      openExcludedReasons: {},
+      collapsedExcludedGroups: {},
+      // The excluded instance whose read-only card the details pane shows in
+      // place of the active occurrence, or null. The active occurrence stays
+      // as it was, so closing the card goes back to it.
+      excludedId: null,
       // The message about the last swap, check, skip, or Go to: { text, tone },
       // plus { undoSkipId } when it can take a skip back.
       notice: null,
@@ -1977,12 +2145,15 @@
     // A redraw rebuilds the controls, so focus is carried over by something
     // that survives it: the control's id, or the data attribute that names its
     // row, variant, group, or scope.
-    const FOCUS_ATTRIBUTES = ["data-row-id", "data-variant-id", "data-group-name", "data-subgroup-key", "data-scope", "data-page-id"];
+    const FOCUS_ATTRIBUTES = ["data-row-id", "data-variant-id", "data-group-name", "data-subgroup-key", "data-scope", "data-page-id", "data-excluded-id", "data-excluded-reason", "data-excluded-group"];
     // Controls that replace each other. When one is gone, its stand-in gets focus.
     const FOCUS_FALLBACKS = {
       "show-diagnostics": "hide-diagnostics",
       "hide-diagnostics": "show-diagnostics",
-      "cancel-swap": "repair-bulk"
+      "cancel-swap": "repair-bulk",
+      // Closing an excluded instance's card puts the active occurrence back,
+      // and with it the way back to its row.
+      "excluded-close": "reveal-active"
     };
 
     // A held key counts as one press. Enter repeats while it is held, and each
@@ -2059,6 +2230,7 @@
         state.findings = reconcileFindings(message.payload.findings);
         state.diagnostics = message.payload.diagnostics;
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
+        keepExcludedCardIfListed();
         const carried = showCarriedNotice();
         selectSuggestedVariantForActive();
         expandActiveContainers();
@@ -2072,6 +2244,7 @@
         state.findings = reconcileFindings(message.payload.findings);
         state.diagnostics = message.payload.diagnostics;
         state.skippedNestedInstances = message.payload.skippedNestedInstances;
+        keepExcludedCardIfListed();
         if (state.findings.length === 0) {
           // An empty workspace would say "no missing variants found", which a
           // canceled scan cannot claim. Go back to scan options instead.
@@ -2189,7 +2362,11 @@
       // Re-centers the canvas on the current occurrence and re-checks it, as
       // clicking its row again does. Useful after panning away, or after an
       // undo on the canvas.
-      if (event.key.toLowerCase() === "g" && state.activeId) {
+      if (event.key.toLowerCase() === "g" && excludedItem()) {
+        // With an excluded instance's card open, G goes to that layer.
+        event.preventDefault();
+        requestGoTo(state.excludedId);
+      } else if (event.key.toLowerCase() === "g" && state.activeId) {
         event.preventDefault();
         activate(state.activeId, true);
       }
@@ -2222,7 +2399,9 @@
         // too. Otherwise Space skips the current occurrence and moves on.
         if (onRow) {
           toggleSkip(control.dataset.rowId, { stay: true });
-        } else {
+        } else if (!excludedItem()) {
+          // With an excluded instance's card open the current occurrence is
+          // not on screen, and Space must not skip it unseen.
           toggleSkip(state.activeId);
         }
       }
@@ -2266,7 +2445,7 @@
     function drawNotice() {
       const slot = document.getElementById("notice-slot");
       if (slot) {
-        slot.innerHTML = renderFooterSlot(activeItem());
+        slot.innerHTML = renderFooterSlot(excludedItem() ? null : activeItem());
         const noticeFooter = slot.closest(".details-footer.notice-only");
         if (noticeFooter) {
           noticeFooter.hidden = !state.notice;
@@ -2532,6 +2711,9 @@
       state.collapsedGroups = {};
       state.collapsedSubgroups = {};
       state.diagnosticsExpanded = false;
+      state.openExcludedReasons = {};
+      state.collapsedExcludedGroups = {};
+      state.excludedId = null;
       state.scanPartial = false;
       state.notice = null;
       state.moreVariantsFor = null;
@@ -2740,9 +2922,16 @@
       // position, or every action would throw the user back to the top.
       const previousResults = document.getElementById("results");
       const previousDetailsBody = document.querySelector(".details-body");
+      const previousFooter = document.getElementById("diagnostics-footer");
       const resultsScrollTop = previousResults ? previousResults.scrollTop : 0;
+      // The excluded list scrolls on its own, under the queue.
+      const footerScrollTop = previousFooter ? previousFooter.scrollTop : 0;
+      // An excluded instance's card stands in for the active occurrence
+      // while it is open.
+      const excluded = excludedItem();
+      const shownId = excluded ? excluded.id : state.activeId;
       // The details pane keeps its place only while it shows the same occurrence.
-      const sameDetails = previousDetailsBody && previousDetailsBody.dataset.itemId === String(state.activeId);
+      const sameDetails = previousDetailsBody && previousDetailsBody.dataset.itemId === String(shownId);
       const detailsScrollTop = sameDetails ? previousDetailsBody.scrollTop : 0;
       const groups = groupFindings();
       // Room for the widest queue position, so the row names line up.
@@ -2755,12 +2944,16 @@
             ${renderDiagnostics()}
           </section>
           <div class="panel-splitter" id="panel-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize panels" aria-valuemin="${RESULTS_WIDTH.min}" aria-valuemax="${RESULTS_WIDTH.max}" aria-valuenow="${Math.round(state.resultsWidth)}" title="Drag, or use the arrow keys, to resize panels"></div>
-          <section class="details" aria-label="Selected occurrence">${renderDetails()}</section>
+          <section class="details" aria-label="${excluded ? "Selected excluded instance" : "Selected occurrence"}">${excluded ? renderExcludedCard(excluded) : renderDetails()}</section>
         </div>
       `;
       wireWorkspace();
 
       document.getElementById("results").scrollTop = resultsScrollTop;
+      const footer = document.getElementById("diagnostics-footer");
+      if (footer) {
+        footer.scrollTop = footerScrollTop;
+      }
       const detailsBody = document.querySelector(".details-body");
       if (detailsBody) {
         detailsBody.scrollTop = detailsScrollTop;
@@ -2978,7 +3171,9 @@
     // the number.
     function renderResultRow(item, placeIsShared) {
       const status = statusOf(item.id);
-      const isActive = item.id === state.activeId;
+      // While an excluded instance's card is open the details pane is about
+      // that instance, so no queue row is drawn as the one on show.
+      const isActive = item.id === state.activeId && !excludedItem();
       const isBulkBusy = Boolean(state.activeBulkRepair);
       const position = positionOf(item.id);
       const label = PanelLogic.rowLabel(item, placeIsShared);
@@ -2986,7 +3181,15 @@
       // A skipped occurrence is still to do, so it keeps its number. Only one
       // that is repaired or fixed trades it for a check.
       const closed = status === "repaired" || status === "fixed";
-      const badge = status === "open" ? "" : `<span class="badge">${escapeHtml(PanelLogic.statusLabel(status))}</span>`;
+      // "Fixed on canvas" is too long for the list, so the row badge says
+      // "Fixed" and carries the full label as its tooltip. The toolbar tag
+      // and the row's spoken name keep the full label.
+      const fullLabel = PanelLogic.statusLabel(status);
+      const badge = status === "open"
+        ? ""
+        : status === "fixed"
+          ? `<span class="badge" title="${escapeHtml(fullLabel)}">Fixed</span>`
+          : `<span class="badge">${escapeHtml(fullLabel)}</span>`;
       return `
         <button class="result-row ${isActive ? "selected" : ""} ${status === "open" ? "" : "done"}" type="button" data-row-id="${escapeHtml(item.id)}" data-layer-name="${escapeHtml(item.name)}" data-status="${status}" aria-label="${escapeHtml(spoken)}"${isActive ? ` aria-current="true" title="Go to layer (G)"` : ""}${isBulkBusy ? " disabled" : ""}>
           <span class="row-index" aria-hidden="true">${closed ? iconCheck() : formatCount(position)}</span>
@@ -3005,9 +3208,11 @@
         // are still broken, so the pane must not read as finished.
         const listed = state.findings.length > 0;
         const skipped = queueCounts().skipped;
-        const heading = skipped > 0 ? "Nothing else to repair" : "Nothing left to repair";
+        // The top bar and the group headers already say how many are skipped,
+        // so this says only what skipped means and what to do next.
+        const heading = skipped > 0 ? "Skipped occurrences are still broken" : "Nothing left to repair";
         const body = skipped > 0
-          ? `${formatCount(skipped)} occurrence${skipped === 1 ? " is" : "s are"} skipped and still broken. Open one to repair it, or Rescan to check the file again.`
+          ? "Click one in the list to repair it, or Rescan to check the file again."
           : listed
             ? "Every occurrence listed is repaired or fixed. Rescan to check the file again."
             : "Rescan to check the file again, or go back to scan options to scan somewhere else.";
@@ -3653,8 +3858,8 @@
               <span>${headline}</span>
               <button id="hide-diagnostics" class="link" type="button">Hide</button>
             </div>
-            <div class="diagnostics-table">
-              ${excluded.reasons.map(([reason, count]) => `<div class="diagnostics-row"><span>${escapeHtml(reason)}</span><span>${formatCount(count)}</span></div>`).join("")}
+            <div class="excluded-reasons">
+              ${excluded.reasons.map((reason) => renderExcludedReason(reason)).join("")}
             </div>
           `
           : `
@@ -3664,16 +3869,179 @@
             </div>
           `;
       // Nested instances are not excluded candidates; the scan never looks
-      // inside an instance. They get their own count.
+      // inside an instance. They get their own count, and a line that says
+      // why and how to check one: an instance selected directly is scanned
+      // (getScanCandidates in code.js).
       const nestedNote = nestedCount === 0
         ? ""
-        : `<div class="diagnostics-note">${formatCount(nestedCount)} nested instance${nestedCount === 1 ? "" : "s"} not scanned</div>`;
+        : `
+          <div class="diagnostics-nested">
+            <div class="diagnostics-note">${formatCount(nestedCount)} nested instance${nestedCount === 1 ? "" : "s"} not scanned</div>
+            <p class="diagnostics-explainer">These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options.</p>
+          </div>
+        `;
       return `
-        <div class="diagnostics-footer">
+        <div class="diagnostics-footer" id="diagnostics-footer">
           ${header}
           ${nestedNote}
         </div>
       `;
+    }
+
+    // A reason the scan gave for leaving instances out, with how many. Every
+    // excluded instance has a missing main component or is unknown, so every
+    // reason opens, to the instances grouped by the component they last
+    // pointed at. Reasons start closed: opening the list should not pour
+    // hundreds of rows into it.
+    function renderExcludedReason(reason) {
+      const open = Boolean(state.openExcludedReasons[reason.reason]);
+      const isBulkBusy = Boolean(state.activeBulkRepair);
+      // A long reason's groups start closed, apart from the one holding the
+      // instance whose card is open, like the queue's subgroups.
+      const startCollapsed = reason.count > SUBGROUPS_CLOSED_ABOVE;
+      return `
+        <section class="excluded-reason">
+          <button class="excluded-reason-header" type="button" data-excluded-reason="${escapeHtml(reason.reason)}" aria-expanded="${open ? "true" : "false"}"${isBulkBusy ? " disabled" : ""}>
+            <span class="group-caret ${open ? "" : "is-collapsed"}" aria-hidden="true">${chevronIcon()}</span>
+            <span class="excluded-reason-text">${escapeHtml(reason.reason)}</span>
+            <span class="progress">${formatCount(reason.count)}</span>
+          </button>
+          ${open ? reason.groups.map((group) => renderExcludedGroup(group, startCollapsed)).join("") : ""}
+        </section>
+      `;
+    }
+
+    function excludedGroupName(group) {
+      return group.name === null ? "Unknown component" : group.name;
+    }
+
+    function renderExcludedGroup(group, startCollapsed) {
+      const stored = state.collapsedExcludedGroups[group.key];
+      const holdsCard = group.items.some((item) => item.id === state.excludedId);
+      const collapsed = stored === undefined ? startCollapsed && !holdsCard : stored;
+      const isBulkBusy = Boolean(state.activeBulkRepair);
+      const place = sharedRowMeta(group.items);
+      return `
+        <section class="excluded-group">
+          <button class="excluded-group-header" type="button" data-excluded-group="${escapeHtml(group.key)}" aria-expanded="${collapsed ? "false" : "true"}"${isBulkBusy ? " disabled" : ""}>
+            <span class="group-caret ${collapsed ? "is-collapsed" : ""}" aria-hidden="true">${chevronIcon()}</span>
+            <span class="subgroup-title">${escapeHtml(excludedGroupName(group))}</span>
+            <span class="progress">${formatCount(group.items.length)}</span>
+          </button>
+          ${collapsed ? "" : `
+            ${place ? `<div class="group-context excluded-context">${escapeHtml(place)}</div>` : ""}
+            ${group.items.map((item) => renderExcludedRow(item, Boolean(place))).join("")}
+          `}
+        </section>
+      `;
+    }
+
+    // An excluded instance: its layer's name and, unless the group says it
+    // once, its place. Clicking it goes to the layer and opens its card.
+    // There is nothing to repair here, so it has no number and no status.
+    function renderExcludedRow(item, placeIsShared) {
+      const label = PanelLogic.rowLabel(item, placeIsShared);
+      const isOpen = item.id === state.excludedId;
+      const isBulkBusy = Boolean(state.activeBulkRepair);
+      const spoken = [label.title, label.meta].filter(Boolean).join(", ");
+      return `
+        <button class="result-row excluded-row ${isOpen ? "selected" : ""}" type="button" data-excluded-id="${escapeHtml(item.id)}" data-layer-name="${escapeHtml(item.name)}" aria-label="${escapeHtml(spoken)}"${isOpen ? ` aria-current="true" title="Reveal in Figma"` : ""}${isBulkBusy ? " disabled" : ""}>
+          <span class="row-title">${escapeHtml(label.title)}</span>
+          ${label.meta ? `<span class="row-meta">${escapeHtml(label.meta)}</span>` : ""}
+          <span class="row-target" aria-hidden="true">${iconTarget()}</span>
+        </button>
+      `;
+    }
+
+    // The excluded instance whose card is open, while it is still listed as
+    // excluded. A rescan can find it healthy, or a missing variant, or gone.
+    function excludedItem() {
+      if (!state.excludedId) {
+        return null;
+      }
+      const item = (state.diagnostics || []).find((diagnostic) => diagnostic.id === state.excludedId);
+      if (!item || item.classification === "missing-variant" || item.classification === "healthy-or-nonvariant-instance") {
+        return null;
+      }
+      return item;
+    }
+
+    // After a scan: the card stays open if its instance is still excluded,
+    // with its reason and group open so its row can be seen. Otherwise it
+    // closes, and the details pane shows the active occurrence again.
+    function keepExcludedCardIfListed() {
+      const item = excludedItem();
+      if (!item) {
+        state.excludedId = null;
+        return;
+      }
+      state.diagnosticsExpanded = true;
+      state.openExcludedReasons[item.reason || "Could not be classified."] = true;
+    }
+
+    // The read-only card for an excluded instance. It says what the scan
+    // found and where the layer is, and offers to go to it. Nothing here
+    // swaps or repairs.
+    function renderExcludedCard(item) {
+      const path = PanelLogic.excludedPath(item);
+      const component = item.componentName || "Unknown";
+      const error = item.error
+        ? `
+          <details class="excluded-error">
+            <summary>Raw error</summary>
+            <code>${escapeHtml(item.error)}</code>
+          </details>
+        `
+        : "";
+      return `
+        <div class="details-toolbar">
+          <span class="details-path">Excluded instance</span>
+          <span class="details-actions">
+            <button id="excluded-reveal" type="button">Reveal in Figma</button>
+            <button class="quiet" id="excluded-close" type="button">Close</button>
+          </span>
+        </div>
+        <div class="details-body excluded-card" data-item-id="${escapeHtml(item.id)}">
+          <h2 class="excluded-name">${escapeHtml(item.name || "Unnamed layer")}</h2>
+          <dl class="excluded-facts">
+            <dt>Page and path</dt>
+            <dd>${escapeHtml(path)}</dd>
+            <dt>Reason</dt>
+            <dd>${escapeHtml(item.reason || "Could not be classified.")}</dd>
+            <dt>Last known component</dt>
+            <dd>${escapeHtml(component)}</dd>
+          </dl>
+          ${error}
+        </div>
+        <div class="details-footer notice-only"${state.notice ? "" : " hidden"}>
+          <div class="footer-slot" id="notice-slot">${renderFooterSlot(null)}</div>
+        </div>
+      `;
+    }
+
+    // Opens an excluded instance's card and goes to its layer: Figma
+    // selects it and zooms to it. The active occurrence is left as it was.
+    function openExcludedCard(id) {
+      if (state.activeBulkRepair) {
+        return;
+      }
+      state.excludedId = id;
+      // An armed bulk swap named a set on the occurrence the user has left.
+      state.pendingSwap = null;
+      state.notice = null;
+      requestGoTo(id);
+      render();
+      const item = excludedItem();
+      if (item) {
+        announce(`${item.name}, excluded. ${item.reason || ""}`.trim());
+      }
+    }
+
+    function closeExcludedCard() {
+      state.excludedId = null;
+      state.notice = null;
+      render({ revealActive: true });
+      announceActive();
     }
 
     function missingVariantStatusLabel(status) {
@@ -3767,6 +4135,34 @@
         state.diagnosticsExpanded = false;
         render();
       });
+
+      for (const header of main.querySelectorAll("[data-excluded-reason]")) {
+        header.addEventListener("click", () => {
+          const reason = header.dataset.excludedReason;
+          state.openExcludedReasons[reason] = !state.openExcludedReasons[reason];
+          render();
+        });
+      }
+
+      for (const header of main.querySelectorAll("[data-excluded-group]")) {
+        header.addEventListener("click", () => {
+          // The header says how it is drawn now, whether the user chose that
+          // or it started that way.
+          state.collapsedExcludedGroups[header.dataset.excludedGroup] = header.getAttribute("aria-expanded") === "true";
+          render();
+        });
+      }
+
+      for (const row of main.querySelectorAll("[data-excluded-id]")) {
+        row.addEventListener("click", () => openExcludedCard(row.dataset.excludedId));
+      }
+
+      bind("excluded-reveal", () => {
+        if (state.excludedId) {
+          requestGoTo(state.excludedId);
+        }
+      });
+      bind("excluded-close", () => closeExcludedCard());
       setupPanelSplitter();
     }
 
@@ -4094,7 +4490,10 @@
       state.activeBulkRepair = null;
       state.selectedVariantId = null;
       state.collapsedSubgroups = {};
-      state.diagnosticsExpanded = false;
+      // The excluded list stays open, and its card stays up, through a
+      // rescan: fixing an excluded instance on the canvas and rescanning to
+      // see it gone is how the list is used. The card closes after the scan
+      // if its instance is no longer excluded (keepExcludedCardIfListed).
       state.loadingTitle = "Loading instances";
       state.loadingDetail = "Checking instances before results appear.";
       state.loadingWhere = "";
@@ -4129,6 +4528,8 @@
       if (state.activeBulkRepair) {
         return;
       }
+      // Going to an occurrence puts it back in the details pane.
+      state.excludedId = null;
       // Going back to the occurrence that is already active (its row, or G)
       // is navigation, not a new decision: the replacement the user chose,
       // and an armed swap, stay as they are.
@@ -4239,7 +4640,7 @@
       // The skipped row is usually no longer the one on screen, so the way to
       // take the skip back travels with the message. Held through the Go to
       // above.
-      holdStatus(`Skipped occurrence ${position}.`, "info", { undoSkipId: id });
+      holdStatus(`Skipped row ${position}.`, "info", { undoSkipId: id });
     }
 
     // Takes back the skip the notice on screen is about, and returns to that
@@ -4602,7 +5003,7 @@
       // Is the user still on the occurrence this answer is about? If they have
       // gone to another occurrence, back to scan options, or started a rescan,
       // the answer still updates the list, but it must not move them or the canvas.
-      const stillThere = state.activeId === payload.nodeId && currentScreen() === "workspace";
+      const stillThere = state.activeId === payload.nodeId && currentScreen() === "workspace" && !excludedItem();
       if (!payload.ok && payload.refused) {
         handleRefusedSwap(payload);
         return;

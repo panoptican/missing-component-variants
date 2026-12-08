@@ -72,7 +72,11 @@ For Selection scope, scanning should include all descendants inside selected fra
 
 The scanner should not descend into ordinary component instances. If broken instances exist inside an instance, the plugin should not surface them from that instance. The user should select or inspect the actual main component source instead.
 
-The excluded-instances footer under the queue shows how many nested instances were skipped on its own count line, alongside a collapsible summary of other excluded or unknown instances.
+The excluded-instances footer under the queue lists what the scan looked at and could not put in the queue: instances with a missing main component, and unknown instances. Healthy instances are not listed. The footer shows the total and opens to the reasons, each with a count, most common first. Each reason opens to its instances, grouped by the component they last pointed at, in name order, with instances whose component could not be read last as "Unknown component". Reasons start closed; a reason with more than 40 instances starts with its groups closed. The list stays open across a rescan.
+
+Clicking an excluded instance selects it and zooms to it in Figma, and the details pane shows a read-only card in place of the current occurrence: the layer name, its page and path, the reason, the last known component name, the raw error folded away when there is one, `Reveal in Figma` and `Close`. Nothing on the card swaps or repairs. The current occurrence stays as it was: `Close`, a queue row, `N` or `P` puts it back. While the card is open `G` goes to the excluded instance, and `Space` with no control focused does nothing, so it cannot skip an occurrence that is not on screen. A rescan keeps the card while its instance is still excluded, and closes it once the instance is fixed, becomes a missing variant, or is gone.
+
+The footer also shows how many nested instances were skipped on its own count line. Under the count, one line says why and how to check one: "These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options." An instance the user selects directly is scanned, even when it sits inside another instance.
 
 ## Detection requirements
 
@@ -132,7 +136,7 @@ Each occurrence row stays compact and scannable:
 - Queue position (`1..N`), or a check mark once repaired or fixed on canvas. A skipped row keeps its number.
 - The layer name, always, including when the layer was never renamed and only repeats its component set's name. The redesign first dropped the name there; rows that were a bare number read as if something were missing, so it stays.
 - Page and nearest meaningful parent context, only when it is not already written once above the rows. A place every row shares is written at the highest level that shares it: under the set's header, else under the subgroup's header.
-- A `Repaired`, `Fixed on canvas` or `Skipped` badge when applicable. Those rows are dimmed.
+- A `Repaired`, `Fixed` or `Skipped` badge when applicable. `Fixed` is the row's short form of `Fixed on canvas`, which is its tooltip and what the toolbar tag says. Those rows are dimmed.
 - A target cue on the hovered row and the selected row, since clicking a row goes to its layer.
 - A name for screen readers that starts with its number, which is what tells rows with the same layer name apart: `Occurrence 3, Text blocks`, `Occurrence 2, Hero Subhead, Skipped`.
 
@@ -152,7 +156,7 @@ The plugin opens compact at `800 by 480` on scan options (and while scanning fro
 
 The primary workspace layout is two-pane with a draggable and keyboard-adjustable splitter:
 
-- Left pane: grouped results list with an excluded/skipped footer. It carries no standing note about the scan.
+- Left pane: grouped results list with an excluded/skipped footer. It carries no standing note about the scan. In the footer, each reason for excluding instances opens to list them by the component they last pointed at; clicking one selects it in Figma and shows its read-only card in the right pane.
 - Right pane: a sticky one-line toolbar, a scrolling comparison body, and a sticky one-row decision footer.
   - The toolbar holds the occurrence's number, which is also the button that shows its row in the list; the frames between the page and the nearest frame, when there are any, with the full trail as tooltip; a `Repaired`, `Fixed on canvas` or `Skipped` tag; `Skip`; and `Previous`/`Next`. It does not repeat the component set, the layer name, the page and frame, or `k of N`.
   - The footer holds the swap buttons on the right. Its left side holds one thing at a time, the first that applies: a notice; what an armed `Swap all N` will swap to (`Swap 3 to Heading · sm · Desktop?`); `Choose a replacement` or `No replacement available` while nothing is chosen. Otherwise it is empty: the comparison shows the swap and the buttons say its scope. Text there wraps and is never cut off.
@@ -171,7 +175,7 @@ An occurrence is open until one of three things closes it:
 
 Remaining means open: not repaired, not fixed on canvas, and not skipped. Skips are counted apart from repairs, so a queue of skips never reads as finished.
 
-`Skip` sits in the details toolbar, apart from the swap buttons: it is triage, not repair. Skipping the current occurrence moves on to the next remaining one, like a swap, and leaves a notice (`Skipped occurrence 2.`) with an `Undo` that takes the skip back and returns to it. Clicking a skipped row opens it in place, where `Skip` reads `Unskip`. Unskipping stays put. An occurrence that is repaired or fixed on canvas has no `Skip`. Rows have no checkbox of their own.
+`Skip` sits in the details toolbar, apart from the swap buttons: it is triage, not repair. Skipping the current occurrence moves on to the next remaining one, like a swap, and leaves a notice (`Skipped row 2.`) with an `Undo` that takes the skip back and returns to it. Clicking a skipped row opens it in place, where `Skip` reads `Unskip`. Unskipping stays put. An occurrence that is repaired or fixed on canvas has no `Skip`. Rows have no checkbox of their own.
 
 Closed rows stay visible and dimmed. Do not move them to a separate completed area in v1.
 
@@ -183,7 +187,7 @@ If the current item is still broken, Next should still move forward and leave it
 
 Skips should be preserved by node id across rescans where possible. A skipped occurrence a scan finds again is still `Skipped`, with no extra badge. Do not persist skips across plugin runs in v1.
 
-When nothing remains but some occurrences are skipped, the details pane says so (`Nothing else to repair`, with how many are skipped and still broken), and Rescan is not promoted to the primary button.
+When nothing remains but some occurrences are skipped, the details pane says so (`Skipped occurrences are still broken`, with `Click one in the list to repair it, or Rescan to check the file again.`), and Rescan is not promoted to the primary button.
 
 ## Repaired occurrences
 
@@ -333,3 +337,5 @@ Decided across May and November 2026:
   - Counts count down what remains. `Mark done` became `Skip`, which moves on, sits in the toolbar and is counted apart from repairs. `Done` and `Still detected` are gone; a hand fix reads `Fixed on canvas`.
   - The two-row details header became a one-line toolbar, and the three-line footer became one row.
   - Removed: the `Go to layer` button (`G`, or clicking the row again), the raw orphan name disclosure (now a tooltip and a fallback), the scan note under the list (now the Rescan tooltip), the overrides note, the swap summary, and the note above the candidates in the routine missing-value case.
+- **Excluded instances can be browsed, read-only** (decided 2026-11-19, `specs/plan-browse-excluded-instances.md`). Jason narrowed the May plan to the reasons that need a person: missing main components and unknowns. Each reason opens to its instances by last known component, and an instance opens a card and goes to the layer. No swap, repair or skip for them, and they stay out of Next and Previous. To have a name to group by, the scan reads the main component of an instance whose variant properties cannot be read; healthy instances are classified without that read, as before.
+- **The nested count explains itself** (decided 2026-11-19, second sentence revised 2026-11-23). Under "N nested instances not scanned" the footer always shows "These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options." The first wording ended "select it and rescan", but Rescan repeats the scan before it and would not scan the newly selected instance. The first version's choice of a count line over a hover explanation stands: the explanation is plain text under the count, not a tooltip.

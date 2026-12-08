@@ -529,6 +529,13 @@ Automated checks:
 - `SCREENSHOTS=qa/e2e node --test tests/e2e.test.js` wrote a screenshot per test. The redesign's own are `interleaved-sets`, `interleaved-sets-armed`, `interleaved-sets-skipped`, `identical-occurrences`, `bulk-set-subgroups`, `skipped-occurrence`, `fixed-on-canvas`, `toolbar-sub-path` and `missing-value-no-note`. They were looked at; the skip notice lost its check icon as a result.
 - New scenarios in `tests/harness/scenarios.js`: `interleavedSets` (the plan's seven-occurrence example) and `nestedFrames`.
 
+Wording Jason picked on 2026-11-23, applied on 2026-11-30:
+
+- The empty details pane with skips reads "Skipped occurrences are still broken" with "Click one in the list to repair it, or Rescan to check the file again." The skip notice reads `Skipped row 7.` The row badge for an occurrence fixed on canvas reads `Fixed`, with `Fixed on canvas` as the badge's tooltip; the toolbar tag and the row's spoken name still say `Fixed on canvas`.
+- `npm test` passed with 205 tests, 0 failures, and 0 skipped tests, headless Chrome included. `node --check code.js` and `git diff --check` passed.
+- `SCREENSHOTS=qa/after-361 node --test --test-name-pattern="going to an occurrence that was fixed by hand|interleaved|skip" tests/e2e.test.js` wrote `interleaved-sets-skipped.png` and `fixed-on-canvas.png`, which were looked at beside the same shots from before the change. With `Fixed`, the selected row's target icon is in view again at the default 800px width.
+- Not seen in Figma Desktop, and the badge's tooltip is asserted as an attribute, not seen on screen.
+
 Not verified:
 
 - **Not run in Figma Desktop.** Everything above ran against the fake Figma document in headless Chrome.
@@ -538,3 +545,60 @@ Not verified:
 - **The raw-name fallback.** No test scenario produces an occurrence whose values cannot be read, so the row that shows the raw name as text has no end-to-end coverage. The tooltip is covered.
 - **Tooltips.** `title` tooltips (Rescan, the reveal button, the subgroup signature, the sub-path trail, `Go to layer (G)`) are asserted as attributes, not seen on screen.
 - **The proposed wording** in the plan is built as written and has not been confirmed by Jason.
+
+## 2026-11-20 nested-instances explanation
+
+Under "N nested instances not scanned" the excluded footer now shows the line Jason chose on 2026-11-19: "These sit inside other instances, which the scan doesn't open. To check one, select it and rescan." It shows whenever the count does, in the footer's caption style. `code.js` is unchanged.
+
+Automated checks:
+
+- `npm test` passed with 205 tests, 0 failures, and 0 skipped tests, headless Chrome included. Two end-to-end tests now check the line: it shows under the count in the `basic` and `nested` scenarios, and is gone when a directly selected nested instance leaves nothing skipped.
+- `node --check code.js` and `git diff --check` passed.
+- `SCREENSHOTS=qa/after-309 node --test --test-name-pattern="excluded footer leaves out" tests/e2e.test.js` wrote `excluded-footer.png`, which was looked at.
+
+Found while checking:
+
+- **Rescan does not scan a newly selected nested instance.** Rescan repeats the scan before it: the page, or the layers originally selected (`getScanRoots` in `code.js`). In the harness, selecting the nested instance and pressing Rescan left it unscanned after both a Current page and a Selection scan. Checking one takes Scan options, then Selection, then Start scan. The line is built as worded; this is flagged for Jason.
+
+Not verified:
+
+- **Not run in Figma Desktop.** The line's wrap at the 520px minimum width and its colour in the dark theme were not seen.
+
+## 2026-11-20 browse excluded instances (missing main components and unknowns)
+
+Rebuilt the May feature on the current panel, narrowed as Jason decided on 2026-11-19. The plan's status section in `specs/plan-browse-excluded-instances.md` says where the build differs from the May decisions.
+
+What changed:
+
+- **`code.js`.** Each diagnostic carries `componentName`: the set's name, or the component's own, for the component a broken instance last pointed at. An instance whose variant properties cannot be read now has its main component read once for that name. Healthy instances are classified as before, without the read.
+- **Excluded footer.** Each reason opens to its instances, grouped by `componentName` in name order, with "Unknown component" last. Reasons start closed; a reason with more than 40 instances opens with its groups closed. The footer keeps its scroll across redraws. The open reasons and groups, and the card, survive a rescan.
+- **Card.** Clicking an instance goes to it (select and zoom) and shows a read-only card in the details pane: layer name, page and path, reason, last known component, raw error in a closed disclosure, `Reveal in Figma`, `Close`. The active occurrence stays as it was underneath.
+- **Keyboard.** With the card open, `G` goes to the excluded instance and `Space` with nothing focused does nothing. `N`, `P` and a queue row close the card.
+- **Harness.** New scenarios `excluded` and `manyExcluded`; `instance.__setMissingMain()` lets a test mend a broken instance between scans.
+
+Automated checks:
+
+- `npm test` passed with 212 tests, 0 failures, and 0 skipped tests, headless Chrome included. New: two unit tests in `tests/panel-logic.test.js` (grouping and order; the page-and-path line), written before the code, and five end-to-end tests (the list and the card; keyboard with the card open; a late swap answer leaves the card and the canvas alone; rescan keeps then closes the card; a reason above 40 opens with its groups closed, and the footer keeps its scroll). The late-swap test was checked to fail without its fix. Two older end-to-end tests read the reason rows through the new markup.
+- The first build keyed groups with a NUL separator, which an HTML attribute turns into U+FFFD, so a group above 40 could not be opened. The end-to-end test caught it; keys are now JSON.
+- `node --check code.js` and `git diff --check` passed.
+- Screenshots looked at: `qa/after-90/excluded-card.png` (800 by 960) and `qa/after-90/excluded-card-520.png` (520 by 600, panes stacked, raw error open, no horizontal overflow).
+
+Not verified:
+
+- **Not run in Figma Desktop.** In particular, whether Figma lets the plugin read the main component of an instance whose component set has errors is assumed by the harness, not checked. If it cannot, those instances group under "Unknown component" and the card says "Unknown".
+- **Scan time on a large file** with many instances of a broken set, where each now costs one more read.
+- **Dark theme** and **real canvas selection and zoom**: the harness logs the selection and zoom calls; it does not show them.
+
+## 2026-11-30 nested-instances explanation, second sentence revised
+
+Jason picked new wording on 2026-11-23, because Rescan does not scan a newly selected nested instance (see the finding above). The line now reads: "These sit inside other instances, which the scan doesn't open. To check one, select it, then scan the selection from Scan options." `code.js` is unchanged.
+
+Automated checks:
+
+- A new end-to-end test follows the line step by step in the `nested` scenario: a Current page scan lists nothing, then selecting the nested instance, pressing Scan options, choosing Selection and starting a scan lists it.
+- `npm test`, `node --check code.js` and `git diff --check` passed, headless Chrome included.
+- `SCREENSHOTS=qa/after-309-rev node --test --test-name-pattern="excluded footer leaves out" tests/e2e.test.js` wrote `excluded-footer.png`, which was looked at: at the default 800px width the line wraps to four lines in the 240px list, in the caption grey.
+
+Not verified:
+
+- **Not run in Figma Desktop.** The line's wrap at the 520px minimum width and its colour in the dark theme were not seen.
