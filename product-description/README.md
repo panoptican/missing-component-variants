@@ -87,7 +87,7 @@ Progress is tracked in the [coverage table](#coverage) below.
 ### Scope decisions
 
 - **Product and surface.** The Missing Component Variants plugin (`manifest.json` id `missing-component-variants`), run from Figma Desktop through `Plugins > Development` on a Figma design file, in the default configuration. One plugin session at a time, one user, unless a document says otherwise.
-- **Source of truth.** The plugin repo at `/Users/jason/Projects/figma-plugins/missing-component-variants`, branch `main`, commit `96a9abc`. It is read-only reference material.
+- **Source of truth.** The plugin repo at `..`, branch `main`, commit `96a9abc`. It is read-only reference material.
 - **Where to run it.** Figma Desktop, `Plugins > Development > Import plugin from manifest...` with the repo's `manifest.json`, then `Plugins > Development > Missing Component Variants`. The reference file for the first verification pass is a duplicate of "❖ Design System Next", page "↳ WIP", which holds 55 missing variant occurrences across four component sets.
 - **Bulk swap is out of scope.** It exists only on the unmerged `feat/bulk-instance-swap` branch (commit `37300a5`). `CONTEXT.md` on `main` already describes it; these documents do not, and say so where it matters. Add documents for it once it is merged.
 - **Browse excluded instances is out of scope.** `specs/plan-browse-excluded-instances.md` is a plan with no code on `main`. The [excluded instances](results/excluded-instances.md) document describes the footer as it is.
@@ -170,7 +170,7 @@ Status is one of `not started`, `drafted`, or `verified`.
 
 ## Reference
 
-The source of truth is the Missing Component Variants plugin repo at `/Users/jason/Projects/figma-plugins/missing-component-variants` (GitHub: `panoptican/missing-component-variants`). The relevant locations are:
+The source of truth is the Missing Component Variants plugin repo at `..` (GitHub: `panoptican/missing-component-variants`). The relevant locations are:
 
 - `manifest.json`: the plugin's identity, its editor type (Figma design only), dynamic page loading, and no network access.
 - `code.js`: the main thread. The message handler near the top; `runScan`, `getScanRoots`, and `getScanCandidates` (what is scanned); `classifyInstance` and its helpers (what counts as a missing variant); `scoreClosestVariant` (the suggestion); `goToNode`, `checkOccurrence`, and `repairOccurrence` (navigation, the background check, and the swap).

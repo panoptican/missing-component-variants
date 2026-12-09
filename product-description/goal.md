@@ -4,7 +4,7 @@ You are working in the `missing-component-variants-product-description` repo. Re
 
 ## Source of truth
 
-The plugin repo is checked out at `/Users/jason/Projects/missing-component-variants`, branch `main`, commit `96a9abc`. Describe the experience of running the plugin from Figma Desktop (`Plugins > Development > Missing Component Variants`) on a design file, in the default configuration, with nothing customized. Bulk swap (branch `feat/bulk-instance-swap`) and browsing excluded instances (`specs/plan-browse-excluded-instances.md`) are out of scope; `CONTEXT.md` mentions bulk swap, but `main` does not have it.
+The plugin repo is checked out at `..`, branch `main`, commit `96a9abc`. Describe the experience of running the plugin from Figma Desktop (`Plugins > Development > Missing Component Variants`) on a design file, in the default configuration, with nothing customized. Bulk swap (branch `feat/bulk-instance-swap`) and browsing excluded instances (`specs/plan-browse-excluded-instances.md`) are out of scope; `CONTEXT.md` mentions bulk swap, but `main` does not have it.
 
 For each document, read in this order before writing:
 
