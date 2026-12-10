@@ -36,7 +36,7 @@ Ask Jason for a Figma file containing the fixtures listed in `specs/probe-plan.m
 
 ## 2026-05-14 real-file detection probe
 
-Tested against Jason's Figma file `Test` (`[private file key removed]`) through Figma Console MCP and the live Plugin API.
+Tested against Jason's Figma file `Test` through Figma Console MCP and the live Plugin API.
 
 Observed fixtures:
 
@@ -103,7 +103,7 @@ Automated checks:
 - `npm test` passed.
 - `node --check code.js` passed.
 
-Figma Console MCP smoke checks against disposable file `Test` (`[private file key removed]`):
+Figma Console MCP smoke checks against disposable file `Test`:
 
 - Local component search found the expected `Button` component set with 63 variants.
 - Current-page scan simulation inspected 130 candidate instances and reported 409 skipped nested instance nodes.
@@ -135,7 +135,7 @@ Fix and checks:
 
 ## 2026-05-15 large-file scan responsiveness pass
 
-Jason tested the plugin against `❖ Design System Public Web (Copy)` (`[private file key removed]`) and reported that starting a scan locked the file with no progress indication for several minutes.
+Jason tested the plugin against a duplicate of a large design-system file and reported that starting a scan locked the file with no progress indication for several minutes.
 
 Root causes found:
 
@@ -155,10 +155,9 @@ Fixes:
 
 Figma Console MCP evidence:
 
-- Active file was `❖ Design System Public Web (Copy)`.
 - Manual recursive traversal over the first five pages timed out after 30 seconds.
 - `findAllWithCriteria` over sampled pages returned quickly enough to report page-level progress; the sampled first five pages completed in about 3.7 seconds with 96 accepted candidate instances and 677 skipped nested override instances.
-- The `Design System` page showed 42 accepted top-level candidates after filtering virtual nested override instances.
+- One sampled page showed 42 accepted top-level candidates after filtering virtual nested override instances.
 
 Automated checks:
 
@@ -168,7 +167,7 @@ Automated checks:
 
 ## 2026-05-15 large-file navigation fix
 
-Jason reported that clicking a missing-variant row and the explicit `Go to` button did not navigate to the occurrence in `❖ Design System Public Web (Copy)`.
+Jason reported that clicking a missing-variant row and the explicit `Go to` button did not navigate to the occurrence in the large design-system file.
 
 Fixes:
 
@@ -178,9 +177,8 @@ Fixes:
 
 Figma Console MCP evidence:
 
-- Located `_Video actions bar` missing-variant source instances on page `↳ Video`.
-- Ran the hardened navigation path against node `9264:576679`.
-- Result: current page switched to `↳ Video`, selection became `_Video actions bar` (`9264:576679`), and viewport focused on containing component `Size=md` (`9264:576755`).
+- Ran the updated navigation path against a missing-variant instance on another page.
+- Figma switched to that page, selected the instance, and focused the viewport on its containing component.
 
 Automated checks:
 
@@ -192,7 +190,7 @@ Automated checks:
 
 Jason asked which specific feature was the source of the scan slowness after a one-page scan appeared to run for over an hour and may have crashed Figma.
 
-Measured in `❖ Design System Public Web (Copy)` on page `↳ Table`:
+Measured in the large design-system file on page `↳ Table`:
 
 - Candidate discovery was not the bottleneck: `findAllWithCriteria({ types: ["INSTANCE"] })` found 941 raw instances in about 14 ms and filtered them to 402 top-level candidates in about 40 ms.
 - Reading `variantProperties` was not intrinsically slow when batched: 50 candidates took about 2 ms without per-candidate yielding.

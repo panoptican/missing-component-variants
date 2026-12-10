@@ -44,4 +44,4 @@ Current expected result:
 - The plugin is scoped to missing variants only. Missing main components are intentionally excluded.
 - Repair uses Figma's native `swapComponent()` behavior. It should be described as careful and undoable, not as guaranteed perfect override preservation.
 - Bulk repair should stay out of the first Community submission unless separately verified.
-- Private/client screenshots, including Design System file screenshots, should not be used in listing media.
+- Use public or synthetic examples for listing screenshots.

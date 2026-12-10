@@ -16,7 +16,7 @@ Priorities: **P1** is an established fact, a claim many documents depend on, or 
 
 ## How to run a pass
 
-1. Open Figma Desktop. Import the plugin with `Plugins > Development > Import plugin from manifest...` and the plugin repo's `manifest.json`, if it is not imported already. Open a duplicate of the reference file ("❖ Design System Next (Copy)") and go to the page "↳ WIP". Work only in a duplicate: several items swap instances.
+1. Open Figma Desktop. Import the plugin with `Plugins > Development > Import plugin from manifest...` and the plugin repo's `manifest.json`, if it is not imported already. Open a duplicate of the reference file and go to the page "↳ WIP". Work only in a duplicate: several items swap instances.
 2. Confirm the commit. Every document says `Verified against missing-component-variants commit 96a9abc`. Run `git rev-parse --short HEAD` in the plugin repo; if it differs, the documents describe a different build and some failures will be drift, not defects. Make sure `main` is checked out, not `feat/bulk-instance-swap`.
 3. Run the plugin with `Plugins > Development > Missing Component Variants`. Close the panel and run it again whenever an item's setup says "fresh session".
 4. Keep the documents open beside Figma. Read the linked section before each item; the item is a summary, the section is the claim.
@@ -48,6 +48,6 @@ It cannot click the panel, read the panel's text, or observe the status line, so
 
 ## Results so far
 
-A first pass was run on 2026-11-04 against commit `96a9abc`, by driving Figma Desktop through the Figma Console MCP bridge on the duplicated reference file ("❖ Design System Next (Copy) (Copy)", page "↳ WIP"). It covered only what the bridge can observe, as described above: the plugin's own scan and classification logic run against the page, the file operations behind Go to, and one swap (then reversed by swapping back to the orphan). It did not open the plugin's panel, so nothing about what the panel shows, its timing, its keyboard handling, or its status line was checked.
+A first pass was run on 2026-11-04 against commit `96a9abc`, by driving Figma Desktop through the Figma Console MCP bridge on the “↳ WIP” page of the duplicated reference file. It covered only what the bridge can observe, as described above: the plugin's own scan and classification logic run against the page, the file operations behind Go to, and one swap (then reversed by swapping back to the orphan). It did not open the plugin's panel, so nothing about what the panel shows, its timing, its keyboard handling, or its status line was checked.
 
 The three checklists hold 362 items, 136 of them P1. 24 items carry a "pass (bridge)" result, each saying what the bridge confirmed and that the panel was not checked; no item failed. Every other item is `—`. The bridge results back four triage entries: B-03 (in part), B-04, B-08, and B-09 (in part). No document is marked `verified`, because no document has had its P1 and P2 items run in the panel.

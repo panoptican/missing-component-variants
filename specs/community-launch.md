@@ -91,7 +91,7 @@ Both are rendered from the HTML in `community/source/` with `node community/rend
 
 ### Recommended carousel
 
-Use public or synthetic files only. Do not use private Design System/client screenshots.
+Use public or synthetic files only.
 
 1. Problem state: a Figma instance with a deleted/missing selected variant.
 2. Scan setup: Selection, Current page, and Whole file.
