@@ -1,6 +1,22 @@
-.DS_Store
+# Local Figma files and generated test output
+*.fig
 /qa/
+/coverage/
+/test-results/
+/playwright-report/
+
+# Local dependencies and configuration
+node_modules/
+.env
+.env.*
+!.env.example
+npm-debug.log*
+
+# Editor and agent state
+.DS_Store
+/.idea/
 /.agents/
+/.codex/
 /.claude/worktrees/
 /.claude/settings.local.json
 /.impeccable/
