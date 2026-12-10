@@ -4,7 +4,7 @@
 
 Find instances left behind by a deleted variant and swap them to a replacement.
 
-## Description
+## Plugin description
 
 You deleted a variant last week. Today you found an instance that still looks exactly like it. How many more are in the file?
 
@@ -15,6 +15,12 @@ Swap one instance, or review how many lost the same variant and confirm the whol
 Try it at the pickup counter in the playground. Sam’s oat cortado is ready, but order 408 still has a badge that says “Lost in transit.” Give it the Ready badge, then try fixing three specials buttons in one go.
 
 The plugin is free and runs locally in Figma. [Report a bug or request a feature](https://github.com/panoptican/missing-component-variants/issues).
+
+## Playground file description
+
+Sam’s oat cortado is ready, but the pickup board still says “Lost in transit.” The café deleted that variant from its Order Badge component set. Order 408 still uses it.
+
+Duplicate this file and run Missing Component Variants on the Pickup counter page. Find order 408 and swap its badge to Ready · Small. Then open Menu specials to try a bulk repair. Three buttons share the same deleted style, so you can choose one replacement and swap all three together.
 
 ## Publishing files
 
