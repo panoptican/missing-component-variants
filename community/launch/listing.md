@@ -30,7 +30,14 @@ The plugin is free and runs locally in Figma. [Report a bug or request a feature
 
 The PNGs are 1920 × 1080 apart from the icons. The walkthrough uses the shipped panel and scan and repair code in the browser harness with the playground’s orders. The two views of the pickup orders come from Figma, before and after a native swap on a temporary copy. The first page of the playground still has the missing badge.
 
-The Community and playground thumbnails show the shipped plugin’s replacement picker with Ready · Small selected. Their type and layout are editable on the Thumbnail page. Built-in ImageGen produced the printed plugin icon. [Cover artwork in Figma](https://www.figma.com/design/k6OSQHlvKTOO9vgdu1mVlc/Missing-Component-Variants-Playground?node-id=11-1387).
+The Community and playground covers pair Bean Counter Coffee’s illustrated cup with the shipped replacement picker. The cup carries order 408, the missing badge visitors repair on the first page. The type, status comparison and checker stripe are editable in Figma. Built-in ImageGen produced the cup and plugin icon. [Cover artwork in Figma](https://www.figma.com/design/k6OSQHlvKTOO9vgdu1mVlc/Missing-Component-Variants-Playground?node-id=11-1387) · [Transparent mascot artwork](../source/bean-counter-cup.png).
+
+<details>
+<summary>ImageGen prompt for the Bean Counter mascot</summary>
+
+Use case: illustration-story. Make ONE isolated, screenprint-ready, very flat vintage American diner mascot illustration for a fictional espresso counter, on a transparent background. Full body, complete silhouette with clear negative space, square image. A jaunty little ceramic demitasse cup full of coffee in mid-stride, running toward the right, with two bendy legs and huge simple comic shoes. The broad low cup is the character's head and torso, a single open C-shaped handle on the left, two expressive oval eyes and a broad sideways grin. A small gloved hand lifts a clearly recognizable wide cream paper order slip over its head on the upper right. On that slip, in big ultramarine block numerals, ONLY the exact text “408”. Other arm swings freely. One elegant curl of steam and a couple of brisk motion strokes. Authentic hand-inked 1940s menu matchbook illustration, witty confident silhouette, bold varied contour, slightly tilted action pose, legible at 90 pixels. Use exactly three solid spot inks: deep ultramarine blue outlines and shadows (#202C79), warm ivory cup and gloves (#FFF3D8), tomato red shoes and accent (#F45137). Use ivory opaque fills inside the silhouette. Zero gradients, shading, texture, halftone, 3-D bevel, glossy highlights or drop shadows. No surrounding poster, signage, backdrop, logo lettering, decorative badge, caption, additional words, or watermark. The whole character fits comfortably in the canvas.
+
+</details>
 
 <details>
 <summary>ImageGen prompt for the icon</summary>
