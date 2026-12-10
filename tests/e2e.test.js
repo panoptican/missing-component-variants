@@ -2455,8 +2455,6 @@ e2e("a Selection rescan that fails with nothing selected falls back to Current p
   assert.equal(await page.ui(() => document.getElementById("start-scan").disabled), false, "Current page can be scanned");
 });
 
-// The workspace redesign: specs/proposal-workspace-hierarchy.md.
-
 e2e("the details toolbar holds the way back to the row and the queue controls, and repeats nothing the list says", async () => {
   const page = await openPanel("basic");
   await scan(page);

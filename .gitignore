@@ -17,7 +17,22 @@ npm-debug.log*
 /.idea/
 /.agents/
 /.codex/
-/.claude/worktrees/
-/.claude/settings.local.json
+/.claude/
 /.impeccable/
 /skills-lock.json
+
+# Internal plans, audits and agent instructions
+/specs/
+/product-description/
+/docs/agents/
+/AGENTS.md
+/CLAUDE.md
+/CONTEXT.md
+
+# Superseded Community artwork and its render scripts
+/community/assets/
+/community/capture-panel.js
+/community/render.js
+/community/source/*.html
+/community/source/icon.png
+/community/source/panel*.png

@@ -41,4 +41,4 @@ git diff --check
 
 The browser tests run the plugin against a simulated Figma document. They skip if Chrome is unavailable. To click through the same fixtures, run `python3 -m http.server 8123 --bind 127.0.0.1` from the repo root and open `http://127.0.0.1:8123/tests/harness/index.html?scenario=basic`. For a bulk swap or excluded instance, change the scenario to `bulkSets` or `excluded`. To save screenshots from the tests, run `SCREENSHOTS=qa/e2e node --test tests/e2e.test.js`.
 
-Use Figma Desktop to check native undo, canvas navigation, and override behavior. The [verification notes](specs/verification.md) record those checks. The [Community submission packet](community/launch/listing.md) contains the listing copy and artwork.
+Use Figma Desktop to check native undo, canvas navigation, and override behavior. The [Community submission packet](community/launch/listing.md) contains the listing copy and artwork.
