@@ -1,0 +1,33 @@
+name: Bug report
+description: Report a problem scanning a file, finding an instance, or applying a swap.
+labels: [bug]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: If you used the playground, include the page and layer name. If you used your own file, describe a small example you can share publicly.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect, and what happened?
+      description: Include any message from the plugin. If a swap changed an override, say which one.
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Which scan scope did you use?
+      options:
+        - Selection
+        - Current page
+        - Whole file
+        - I didn’t reach the scan
+        - Unsure
+  - type: input
+    id: environment
+    attributes:
+      label: Where were you running Figma?
+      placeholder: For example, Figma Desktop on macOS or Chrome on Windows
