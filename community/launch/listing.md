@@ -28,16 +28,9 @@ The plugin is free and runs locally in Figma. [Report a bug or request a feature
 
 ## Production notes
 
-The PNGs are 1920 × 1080 apart from the icons. The walkthrough uses the shipped panel and scan and repair code in the browser harness with the playground’s orders. The two views of Sam’s ticket come from Figma, before and after a native swap on a temporary copy. The first page of the playground still has the missing badge.
+The PNGs are 1920 × 1080 apart from the icons. The walkthrough uses the shipped panel and scan and repair code in the browser harness with the playground’s orders. The two views of the pickup orders come from Figma, before and after a native swap on a temporary copy. The first page of the playground still has the missing badge.
 
-The cover typography and layout are editable on the Thumbnail page. Built-in ImageGen produced the espresso-machine image and printed icon. [Cover artwork in Figma](https://www.figma.com/design/k6OSQHlvKTOO9vgdu1mVlc/Missing-Component-Variants-Playground?node-id=11-1387).
-
-<details>
-<summary>ImageGen prompt for the espresso machine</summary>
-
-Use case: product-mockup. Create the photographic hero artwork for a design tool about replacing a missing variant, set in a late-night espresso bar. Square or slightly portrait composition, no typography or other graphics will be added over the photograph. Extremely art-directed macro still life of a vintage commercial espresso machine's sloping piano-key control panel, glamorous heavy oxblood / black cherry enamel body, aged brushed stainless-steel bezel, warm ivory square bakelite pushbuttons in a small orderly grid. One conspicuous empty dark square socket in the middle-right foreground, revealing a satisfying tiny metal switch stem; directly above that exact empty space a single saffron-yellow square bakelite keycap hovers completely separate about one key-height in the air, tilted enough to see its edge and a little of its underside. The yellow key has ONE clean black line pictogram of a coffee cup. The other cream keys have simple, understated black cup pictograms. Low three-quarter macro view. Make both the key and its matching opening unmistakable from a distance. Rich dark burgundy seamless studio backdrop; the control surface comes diagonally from bottom left and continues beyond crop at lower right. Top third mostly dark atmosphere around the floating key. Warm cinematic side light, deep occlusion shadows, authentic worn edges and satin steel, razor sharp details, editorial industrial product photography, analog coffee equipment catalog circa 1978. Sophisticated, purposeful and tactile. Fill composition with the object. No people, hands, text, numbers, labels, arrows, frames, logos, watermark, typography, schematic or infographic.
-
-</details>
+The Community and playground thumbnails show the shipped plugin’s replacement picker with Ready · Small selected. Their type and layout are editable on the Thumbnail page. Built-in ImageGen produced the printed plugin icon. [Cover artwork in Figma](https://www.figma.com/design/k6OSQHlvKTOO9vgdu1mVlc/Missing-Component-Variants-Playground?node-id=11-1387).
 
 <details>
 <summary>ImageGen prompt for the icon</summary>
