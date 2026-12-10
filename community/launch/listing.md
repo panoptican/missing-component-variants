@@ -23,14 +23,14 @@ The plugin is free and runs locally in Figma. [Report a bug or request a feature
 - [Replacement preview](02-review.png)
 - [Playground preview](03-playground.png)
 - [Bulk-swap preview](04-bulk-swap.png)
-- [Silent walkthrough](05-walkthrough.mp4)
+- [Illustrated walkthrough](05-walkthrough.mp4)
 - [Editable Figma playground](https://www.figma.com/design/k6OSQHlvKTOO9vgdu1mVlc/Missing-Component-Variants-Playground?node-id=2-82) and [custom file thumbnail](https://www.figma.com/design/k6OSQHlvKTOO9vgdu1mVlc/Missing-Component-Variants-Playground?node-id=11-1409)
 
 ## Production notes
 
-The PNGs are 1920 × 1080 apart from the icons. The walkthrough uses the shipped panel and scan and repair code in the browser harness with the playground’s orders. The two views of the pickup orders come from Figma, before and after a native swap on a temporary copy. The first page of the playground still has the missing badge.
+The PNGs are 1920 × 1080 apart from the icons. The walkthrough shows illustrated controls as the shipped plugin scans and repairs order 408 in the browser harness. Its before-and-after order lists come from Figma, where the native swap ran on a temporary copy.
 
-The Community and playground covers pair Bean Counter Coffee’s illustrated cup with the shipped replacement picker. The cup carries order 408, the missing badge visitors repair on the first page. The type, status comparison and checker stripe are editable in Figma. Built-in ImageGen produced the cup and plugin icon. [Cover artwork in Figma](https://www.figma.com/design/k6OSQHlvKTOO9vgdu1mVlc/Missing-Component-Variants-Playground?node-id=11-1387) · [Transparent mascot artwork](../source/bean-counter-cup.png).
+The cup carries the order number visitors repair on the first page. The missing-variant warning, replacement choices, swap button and pointing glove are editable Figma layers. The bulk-swap drawing shows three menu buttons changing to Primary · Medium. Built-in ImageGen produced the cup and plugin icon. [Community cover](https://www.figma.com/design/k6OSQHlvKTOO9vgdu1mVlc/Missing-Component-Variants-Playground?node-id=11-1387) · [Carousel and walkthrough artwork](https://www.figma.com/design/k6OSQHlvKTOO9vgdu1mVlc/Missing-Component-Variants-Playground?node-id=17-2491) · [Transparent mascot artwork](../source/bean-counter-cup.png).
 
 <details>
 <summary>ImageGen prompt for the Bean Counter mascot</summary>
