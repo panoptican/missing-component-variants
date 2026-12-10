@@ -70,6 +70,6 @@ Figma Community comments are also expected after launch, but GitHub issues are t
 
 ## Community launch status
 
-The current launch packet lives in `specs/community-launch.md`.
+The [Community submission packet](community/launch/listing.md) includes the listing copy, icon, thumbnail, previews, walkthrough, and editable Figma playground.
 
-Before submitting to Figma Community, replace the development manifest `id` with the real Figma-generated plugin id, complete the final Figma Desktop manual QA pass, and prepare the listing media described in the launch packet.
+Before submitting to Figma Community, replace the development manifest `id` with the real Figma-generated plugin id and complete the final Figma Desktop manual QA pass. See the [launch checklist](specs/community-launch.md).

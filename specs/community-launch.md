@@ -1,5 +1,7 @@
 # Figma Community launch packet
 
+Use the [December 9 submission packet](../community/launch/listing.md) for the current tagline, description, icon, thumbnail, carousel, walkthrough, and Figma playground. The earlier copy and media directions below are retained for reference.
+
 ## Launch position
 
 Launch `Missing Component Variants` as a free v1 Figma Community plugin.
@@ -12,8 +14,7 @@ GitHub issues are the formal support path. Figma Community comments should still
 
 - Replace the development manifest id `missing-component-variants` with the real Figma-generated plugin id before publishing.
 - Complete final manual QA inside Figma Desktop and record results in `specs/verification.md`.
-- Create listing media: icon, thumbnail, carousel images/video, and optional playground file.
-- Confirm the listing publisher identity and support contact in Figma's publish modal.
+- In the publish modal, use Jason’s personal Figma profile and the repository’s GitHub issues for support.
 
 ## Code readiness checklist
 
@@ -35,7 +36,7 @@ GitHub issues are the formal support path. Figma Community comments should still
   - one-at-a-time repair, scoped bulk swap (`Swap all N`), single-batch Cmd+Z undo, and post-swap reinspection
   - missing-main-component and unknown cases remaining excluded from repair
 
-## Listing copy
+## Earlier listing copy
 
 ### Name
 
@@ -79,7 +80,7 @@ Community comments are welcome for quick feedback, but GitHub issues are easier 
 
 missing variant, component variants, design system cleanup, Figma components, deleted variants, component maintenance, design systems, instance swap
 
-## Listing media
+## Earlier listing media
 
 ### Required
 
